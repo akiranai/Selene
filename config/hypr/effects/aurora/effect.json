@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "events": [
+    "open",
+    "close"
+  ],
+  "bounds": [
+    0.08,
+    0.7,
+    0.08,
+    0.05
+  ],
+  "blur_mask": true,
+  "helpers": [
+    "selene-fx.glsl"
+  ],
+  "parameters": {
+    "radius": {
+      "type": "float",
+      "default": 10,
+      "min": 0,
+      "max": 64
+    },
+    "uGold": {
+      "type": "vec3",
+      "default": [
+        0.886,
+        0.725,
+        0.416
+      ],
+      "min": 0,
+      "max": 1
+    },
+    "uStarlight": {
+      "type": "vec3",
+      "default": [
+        0.749,
+        0.89,
+        1.0
+      ],
+      "min": 0,
+      "max": 1
+    },
+    "uAstral": {
+      "type": "vec3",
+      "default": [
+        0.353,
+        0.29,
+        0.612
+      ],
+      "min": 0,
+      "max": 1
+    },
+    "uVoid": {
+      "type": "vec3",
+      "default": [
+        0.024,
+        0.031,
+        0.094
+      ],
+      "min": 0,
+      "max": 1
+    },
+    "uCyan": {
+      "type": "vec3",
+      "default": [
+        0.561,
+        0.816,
+        1.0
+      ],
+      "min": 0,
+      "max": 1
+    },
+    "uAurora": {
+      "type": "vec3",
+      "default": [
+        0.498,
+        0.863,
+        0.69
+      ],
+      "min": 0,
+      "max": 1
+    },
+    "uMagenta": {
+      "type": "vec3",
+      "default": [
+        0.616,
+        0.357,
+        0.824
+      ],
+      "min": 0,
+      "max": 1
+    }
+  },
+  "meshes": {
+    "pieces": {
+      "primitive": "triangles",
+      "count": 6,
+      "instances": 9000
+    }
+  },
+  "passes": [
+    {
+      "name": "pieces",
+      "phase": "render",
+      "vertex": "aurora.vert",
+      "fragment": "aurora.frag",
+      "mesh": "pieces",
+      "outputs": [
+        "output"
+      ],
+      "blend": "premultiplied",
+      "clear": true
+    }
+  ]
+}

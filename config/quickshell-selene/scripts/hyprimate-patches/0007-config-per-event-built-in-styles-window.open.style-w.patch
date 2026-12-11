@@ -1,0 +1,140 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Selene <selene@localhost>
+Date: Fri, 4 Dec 2026 12:53:54 +0100
+Subject: [PATCH] config: per-event built-in styles window.open.style /
+ window.close.style (selene-local)
+
+---
+ config/generated/config_generated.hpp          | 8 ++++++++
+ config/generated/config_settings_generated.hpp | 1 +
+ config/settings.json                           | 2 ++
+ docs/configuration.md                          | 2 ++
+ src/plugin/PluginRuntime.cpp                   | 6 ++++++
+ tests/nested/hyprland.lua                      | 2 ++
+ 6 files changed, 21 insertions(+)
+
+diff --git a/config/generated/config_generated.hpp b/config/generated/config_generated.hpp
+index dfd72d9..46fac76 100644
+--- a/config/generated/config_generated.hpp
++++ b/config/generated/config_generated.hpp
+@@ -580,6 +580,8 @@ struct SConfigValues {
+     SP<Config::Values::CStringValue> m_style;
+     SP<Config::Values::CStringValue> m_openEffect;
+     SP<Config::Values::CStringValue> m_closeEffect;
++    SP<Config::Values::CStringValue> m_openStyle;
++    SP<Config::Values::CStringValue> m_closeStyle;
+     SP<Config::Values::CStringValue> m_openEffectParameters;
+     SP<Config::Values::CStringValue> m_closeEffectParameters;
+     SP<Config::Values::CFloatValue> m_openEffectDuration;
+@@ -1272,6 +1274,8 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
+         },});
+     values.m_openEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:effect", "Replaces the built-in opening style with a custom shader effect package. Give the path to its `effect.json`; an empty string uses `window.style`.", "");
+     values.m_closeEffect = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:effect", "Replaces the built-in closing style with a custom shader effect package. Give the path to its `effect.json`; an empty string uses `window.style`.", "");
++    values.m_openStyle = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:style", "Chooses a different built-in style for opening only (selene-local): `liquid`, `paper`, `cloth`, `swarm`, `bubble`, `smoke`, `burn` or `construction`; an empty string uses `window.style`. A custom `open.effect` still takes precedence.", "");
++    values.m_closeStyle = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:style", "Chooses a different built-in style for closing only (selene-local): `liquid`, `paper`, `cloth`, `swarm`, `bubble`, `smoke`, `burn` or `construction`; an empty string uses `window.style`. A custom `close.effect` still takes precedence.", "");
+     values.m_openEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:open:effect_parameters", "Changes the opening shader effect using JSON text that overrides parameters declared by its package.", "{}");
+     values.m_closeEffectParameters = makeShared<Config::Values::CStringValue>("plugin:hyprimate:window:close:effect_parameters", "Changes the closing shader effect using JSON text that overrides parameters declared by its package.", "{}");
+     values.m_openEffectDuration = makeShared<Config::Values::CFloatValue>("plugin:hyprimate:window:open:effect_duration", "Sets how long the custom opening effect lasts, in milliseconds. Zero falls back to Hyprland's own opening animation.", 600.0F,
+@@ -1918,6 +1922,8 @@ inline void registerConfigValues(HANDLE handle, SConfigValues& values) {
+      || !HyprlandAPI::addConfigValueV2(handle, values.m_style)
+      || !HyprlandAPI::addConfigValueV2(handle, values.m_openEffect)
+      || !HyprlandAPI::addConfigValueV2(handle, values.m_closeEffect)
++     || !HyprlandAPI::addConfigValueV2(handle, values.m_openStyle)
++     || !HyprlandAPI::addConfigValueV2(handle, values.m_closeStyle)
+      || !HyprlandAPI::addConfigValueV2(handle, values.m_openEffectParameters)
+      || !HyprlandAPI::addConfigValueV2(handle, values.m_closeEffectParameters)
+      || !HyprlandAPI::addConfigValueV2(handle, values.m_openEffectDuration)
+@@ -2443,6 +2449,8 @@ inline SConfig readConfig(const SConfigValues& values) {
+     config.style = detail::parse_style(values.m_style->value());
+     config.open.effect = values.m_openEffect->value();
+     config.close.effect = values.m_closeEffect->value();
++    config.open.style = values.m_openStyle->value();
++    config.close.style = values.m_closeStyle->value();
+     config.open.effectParameters = values.m_openEffectParameters->value();
+     config.close.effectParameters = values.m_closeEffectParameters->value();
+     config.open.effectDuration = detail::clamp_float(values.m_openEffectDuration->value(), 0.0F, 60000.0F);
+diff --git a/config/generated/config_settings_generated.hpp b/config/generated/config_settings_generated.hpp
+index c388758..98eabd1 100644
+--- a/config/generated/config_settings_generated.hpp
++++ b/config/generated/config_settings_generated.hpp
+@@ -549,6 +549,7 @@ struct SWallpaperSettings {
+ 
+ struct STransitionConfig {
+     std::string effect;
++    std::string style;
+     std::string effectParameters;
+     double effectDuration{};
+     bool enabled{};
+diff --git a/config/settings.json b/config/settings.json
+index d7439d4..e5688bf 100644
+--- a/config/settings.json
++++ b/config/settings.json
+@@ -88,6 +88,8 @@
+   {"path":"window.style", "member":"m_style", "type":"string", "default":"liquid", "choices":["liquid","paper","cloth","swarm","bubble","smoke","burn","construction"], "internal_choices":["shader"], "style_options_inherit":true, "description":"Chooses the window animation: `liquid` flows like water, `paper` crumples, `cloth` drapes like a curtain, `swarm` scatters into little creatures, `bubble` becomes a soap bubble, `smoke` turns to smoke, `burn` burns away like a page, and `construction` has a tiny crew build the window."},
+   {"path":"window.open.effect", "member":"m_openEffect", "type":"string", "default":"", "description":"Replaces the built-in opening style with a custom shader effect package. Give the path to its `effect.json`; an empty string uses `window.style`."},
+   {"path":"window.close.effect", "member":"m_closeEffect", "type":"string", "default":"", "description":"Replaces the built-in closing style with a custom shader effect package. Give the path to its `effect.json`; an empty string uses `window.style`."},
++  {"path":"window.open.style", "member":"m_openStyle", "type":"string", "default":"", "description":"Chooses a different built-in style for opening only (selene-local): `liquid`, `paper`, `cloth`, `swarm`, `bubble`, `smoke`, `burn` or `construction`; an empty string uses `window.style`. A custom `open.effect` still takes precedence."},
++  {"path":"window.close.style", "member":"m_closeStyle", "type":"string", "default":"", "description":"Chooses a different built-in style for closing only (selene-local): `liquid`, `paper`, `cloth`, `swarm`, `bubble`, `smoke`, `burn` or `construction`; an empty string uses `window.style`. A custom `close.effect` still takes precedence."},
+   {"path":"window.open.effect_parameters", "member":"m_openEffectParameters", "type":"string", "default":"{}", "description":"Changes the opening shader effect using JSON text that overrides parameters declared by its package."},
+   {"path":"window.close.effect_parameters", "member":"m_closeEffectParameters", "type":"string", "default":"{}", "description":"Changes the closing shader effect using JSON text that overrides parameters declared by its package."},
+   {"path":"window.open.effect_duration", "member":"m_openEffectDuration", "type":"float", "default":600, "min":0, "max":60000, "description":"Sets how long the custom opening effect lasts, in milliseconds. Zero falls back to Hyprland's own opening animation."},
+diff --git a/docs/configuration.md b/docs/configuration.md
+index d2e630e..14df327 100644
+--- a/docs/configuration.md
++++ b/docs/configuration.md
+@@ -645,6 +645,7 @@ hl.config({
+                 style = "liquid",
+                 open = {
+                     effect = "",
++                    style = "",
+                     effect_parameters = "{}",
+                     effect_duration = 600,
+                     enabled = true,
+@@ -667,6 +668,7 @@ hl.config({
+                 },
+                 close = {
+                     effect = "",
++                    style = "",
+                     effect_parameters = "{}",
+                     effect_duration = 600,
+                     options = {
+diff --git a/src/plugin/PluginRuntime.cpp b/src/plugin/PluginRuntime.cpp
+index cb38656..25faa2e 100644
+--- a/src/plugin/PluginRuntime.cpp
++++ b/src/plugin/PluginRuntime.cpp
+@@ -344,6 +344,12 @@ void CPluginRuntime::Impl::configure(bool refresh_effects) {
+             }
+         }
+     });
++    // selene-local: per-event built-in styles (window.open.style / window.close.style);
++    // a custom effect package for that event still wins.
++    if (!event_styles[0] && !m_config.open.style.empty())
++        event_styles[0] = hyprimate::config::detail::parse_style(m_config.open.style);
++    if (!event_styles[1] && !m_config.close.style.empty())
++        event_styles[1] = hyprimate::config::detail::parse_style(m_config.close.style);
+     m_animations.configure({.style = m_config.style,
+         .open_style = event_styles[0],
+         .close_style = event_styles[1],
+diff --git a/tests/nested/hyprland.lua b/tests/nested/hyprland.lua
+index 34e24e1..4903bbb 100644
+--- a/tests/nested/hyprland.lua
++++ b/tests/nested/hyprland.lua
+@@ -163,6 +163,7 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
+ --                 style = "liquid",
+ --                 open = {
+ --                     effect = "",
++--                     style = "",
+ --                     effect_parameters = "{}",
+ --                     effect_duration = 600,
+ --                     enabled = true,
+@@ -185,6 +186,7 @@ hl.window_rule({ name = "suppress-maximize-events", match = { class = ".*" }, su
+ --                 },
+ --                 close = {
+ --                     effect = "",
++--                     style = "",
+ --                     effect_parameters = "{}",
+ --                     effect_duration = 600,
+ --                     options = {
+-- 
+2.56.1
+

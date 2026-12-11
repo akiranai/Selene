@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Build/update the hyprimate Hyprland plugin (window open/close shader effects).
+# Selene's seven effects (stardust, comet, aurora, moonrise, dawn, constellation, void)
+# are hyprimate effect packages in ~/.config/hypr/effects/; hyprland.lua loads the .so
+# by hand and selects the packages from selene.json (Settings ▸ Motion).
+#
+# Builds against the SYSTEM Hyprland headers - re-run after every Hyprland upgrade,
+# including pkgrel-only rebuilds (a stale .so refuses to load; hyprland.lua then just
+# falls back to native animations).
+#
+# Pinned to a known-good upstream commit (override: HYPRIMATE_REF=<rev>), plus Selene's
+# local fixes in hyprimate-patches/ (applied as commits on a selene-local branch):
+#  - upstream only compiles ContinuationConsumer.cpp in WASM builds, but the non-WASM
+#    continuation host references it too (unresolved symbols at load time);
+#  - GL errors left pending by Hyprland/other plugins made effect preparation fail
+#    ("external effect open: entering program preparation: GLES error 1282");
+#  - custom shader effects opted out of blurred windows, and every Selene window is
+#    translucent + blurred, so they never played - lifted like the built-in styles;
+#    opening windows keep Hyprland's plain blur rectangle under the effect (stock
+#    Hyprland can't pair an animated window with an animated blur matte);
+#  - packages that declare blur_mask are replayed on Hyprland's blur-matte callback, so
+#    an opening window's frosted blur follows the effect instead of popping in at the end;
+#  - built-in styles get per-event choices (window.open.style / window.close.style),
+#    so open and close can each use a different built-in;
+#  - windows with Hyprland's no_anim rule get no open/close effect (Steam's menus are
+#    separate XWayland windows, so every menu hover replayed the effect).
+set -euo pipefail
+
+REPO="https://github.com/JustinBacher/hyprimate"
+REF="${HYPRIMATE_REF:-481139bf2fb64962008e6f89365ee6cf6e8275b0}"
+SRC="$HOME/.local/src/ext/hyprimate"
+OUT="$HOME/.local/share/hyprland-plugins"
+
+for t in git cmake ninja pkg-config; do
+    command -v "$t" >/dev/null 2>&1 || { echo "missing build tool: $t" >&2; exit 1; }
+done
+pkg-config --exists hyprland || { echo "Hyprland headers not found (pkg-config hyprland)" >&2; exit 1; }
+
+if [ ! -d "$SRC/.git" ]; then
+    mkdir -p "$(dirname "$SRC")"
+    git clone "$REPO" "$SRC"
+fi
+PATCHES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/hyprimate-patches"
+git -C "$SRC" fetch --quiet origin
+# rebuild the selene-local branch unless it already carries every patch on top of REF
+if [ "$(git -C "$SRC" rev-parse --abbrev-ref HEAD)" != selene-local ] \
+   || ! git -C "$SRC" merge-base --is-ancestor "$REF" HEAD \
+   || [ "$(git -C "$SRC" rev-list --count "$REF"..HEAD)" -ne "$(ls "$PATCHES"/*.patch | wc -l)" ]; then
+    git -C "$SRC" checkout --quiet -B selene-local "$REF"
+    git -C "$SRC" -c user.name=selene -c user.email=selene@localhost am --quiet "$PATCHES"/*.patch
+fi
+
+cmake -S "$SRC" -B "$SRC/build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF
+cmake --build "$SRC/build" --target hyprimate
+
+SO="$(find "$SRC/build" -name 'hyprimate.so' -type f -print -quit)"
+[ -n "$SO" ] || { echo "build produced no hyprimate.so" >&2; exit 1; }
+mkdir -p "$OUT"
+install -m755 "$SO" "$OUT/hyprimate.so"
+echo "installed: $OUT/hyprimate.so"
+echo "load now:  hyprctl plugin load $OUT/hyprimate.so && hyprctl reload"

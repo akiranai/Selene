@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Selene <selene@localhost>
+Date: Fri, 4 Dec 2026 12:21:30 +0100
+Subject: [PATCH 5/5] shader: accept close pre-blur for plain effect packages
+ (selene-local)
+
+---
+ src/window/shader/ShaderLiveStyle.cpp | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/window/shader/ShaderLiveStyle.cpp b/src/window/shader/ShaderLiveStyle.cpp
+index ccf99cd..b6260c7 100644
+--- a/src/window/shader/ShaderLiveStyle.cpp
++++ b/src/window/shader/ShaderLiveStyle.cpp
+@@ -448,8 +448,10 @@ bool SShaderModule::mapped_blur_safe(const State &) noexcept {
+ }
+ 
+ bool SShaderModule::close_blur_safe(const State &state) noexcept {
+-    // This is an explicit native presentation policy, not a fallback matte.
+-    return close_uses_native_blur(state) && state.renderer && state.renderer->supports_blur();
++    // selene-local: accept Hyprland's pre-blur on translucent closes like the built-in
++    // styles (upstream allowed it only for window-lifecycle packages with native blur).
++    if (close_uses_native_blur(state)) return state.renderer && state.renderer->supports_blur();
++    return true;
+ }
+ 
+ bool SShaderModule::close_uses_native_blur(const State &state) noexcept {
+-- 
+2.56.1
+

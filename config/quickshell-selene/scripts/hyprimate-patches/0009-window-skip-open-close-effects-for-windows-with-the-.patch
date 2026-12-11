@@ -1,0 +1,41 @@
+From f63423c5d4d7d771e5def4cf0a706c9f1ccf2088 Mon Sep 17 00:00:00 2001
+From: selene <selene@localhost>
+Date: Thu, 10 Dec 2026 21:00:24 +0100
+Subject: [PATCH] window: skip open/close effects for windows with the no_anim
+ rule (selene-local)
+
+---
+ src/plugin/PluginRuntime.cpp | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/src/plugin/PluginRuntime.cpp b/src/plugin/PluginRuntime.cpp
+index 25faa2e..8fc4240 100644
+--- a/src/plugin/PluginRuntime.cpp
++++ b/src/plugin/PluginRuntime.cpp
+@@ -154,7 +154,10 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
+     configure();
+ 
+     m_open = Event::bus()->m_events.window.openLate.listen([this](const PHLWINDOW &window) {
+-        if (window) {
++        // A window with Hyprland's no_anim rule gets no open/close effect either: untracked
++        // windows are skipped by close(), so menus and popups can opt out with one rule.
++        if (window && !(window->m_ruleApplicator &&
++                          window->m_ruleApplicator->noAnim().valueOrDefault())) {
+             m_animations.track(PHLWINDOWREF{window});
+         }
+     });
+@@ -210,7 +213,10 @@ CPluginRuntime::Impl::Impl(HANDLE handle) : m_handle(handle) {
+         configure();
+     });
+     for (const auto &window : Desktop::windowState()->windows()) {
+-        if (window) {
++        // A window with Hyprland's no_anim rule gets no open/close effect either: untracked
++        // windows are skipped by close(), so menus and popups can opt out with one rule.
++        if (window && !(window->m_ruleApplicator &&
++                          window->m_ruleApplicator->noAnim().valueOrDefault())) {
+             m_animations.track(PHLWINDOWREF{window});
+         }
+     }
+-- 
+2.56.1
+

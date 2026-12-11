@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Selene <selene@localhost>
+Date: Fri, 4 Dec 2026 12:39:04 +0100
+Subject: [PATCH] shader: draw blurred opening windows with the native blur
+ matte (selene-local)
+
+---
+ src/window/hyprland/AnimationTransformer.cpp | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/src/window/hyprland/AnimationTransformer.cpp b/src/window/hyprland/AnimationTransformer.cpp
+index fc18e59..bf79213 100644
+--- a/src/window/hyprland/AnimationTransformer.cpp
++++ b/src/window/hyprland/AnimationTransformer.cpp
+@@ -452,7 +452,11 @@ SWindowTransformBuffer CAnimationTransformer::transform(CRenderContext &ctx,
+             m_content_source.framebuffer.lock() != ctx.m_data.currentFB);
+     // A host matte callback is not proof that its color and matte will be
+     // consumed together. Return the native rasters on both callbacks instead.
+-    if (SHADER && (BLUR_MASK || m_content_source.requires_blur)) {
++    // selene-local: stock Hyprland cannot pair an animated colour raster with its blur
++    // matte, so upstream hands blurred opening windows back to the native animation.
++    // Draw the colour anyway and keep the native matte: the window's frosted backdrop
++    // shows as its plain rounded rectangle under the effect (close already does this).
++    if (SHADER && BLUR_MASK) {
+         if (!BLUR_MASK) m_scene_candidate.reset();
+         return {.framebuffer = input.framebuffer, .box = input.box, .success = false};
+     }
+-- 
+2.56.1
+

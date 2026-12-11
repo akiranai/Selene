@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Selene <selene@localhost>
+Date: Fri, 4 Dec 2026 12:20:15 +0100
+Subject: [PATCH 4/5] shader: allow custom shader effects on blurred windows
+ (selene-local)
+
+---
+ src/window/hyprland/AnimationTransformer.cpp | 1 -
+ src/window/shader/ShaderLiveStyle.cpp        | 4 ++--
+ src/window/shader/ShaderStyle.hpp            | 3 ++-
+ 3 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/src/window/hyprland/AnimationTransformer.cpp b/src/window/hyprland/AnimationTransformer.cpp
+index 8c18cda..fc18e59 100644
+--- a/src/window/hyprland/AnimationTransformer.cpp
++++ b/src/window/hyprland/AnimationTransformer.cpp
+@@ -327,7 +327,6 @@ bool CAnimationTransformer::active() const {
+     const auto WINDOW = m_window.lock();
+     const auto frame = m_animations.mapped_view(m_handle);
+     return WINDOW && frame && frame->running && !frame->native_presentation &&
+-        (m_handle.style != hyprimate::config::Style::Shader || !m_port.mapped_blur_required(m_window)) &&
+         (m_handle.style != hyprimate::config::Style::Construction || construction_source_fits(*WINDOW));
+ }
+ 
+diff --git a/src/window/shader/ShaderLiveStyle.cpp b/src/window/shader/ShaderLiveStyle.cpp
+index 4a9aa76..ccf99cd 100644
+--- a/src/window/shader/ShaderLiveStyle.cpp
++++ b/src/window/shader/ShaderLiveStyle.cpp
+@@ -440,11 +440,11 @@ bool SShaderModule::requests_large_sweep(const Resources &resources, MotionKind
+ }
+ 
+ bool SShaderModule::supports_open_blur(const Resources &) noexcept {
+-    return false;
++    return true;  // selene-local: Selene windows are translucent + blurred
+ }
+ 
+ bool SShaderModule::mapped_blur_safe(const State &) noexcept {
+-    return false;
++    return true;  // selene-local
+ }
+ 
+ bool SShaderModule::close_blur_safe(const State &state) noexcept {
+diff --git a/src/window/shader/ShaderStyle.hpp b/src/window/shader/ShaderStyle.hpp
+index ee6fbfd..4ac34c0 100644
+--- a/src/window/shader/ShaderStyle.hpp
++++ b/src/window/shader/ShaderStyle.hpp
+@@ -85,7 +85,8 @@ struct SShaderModule {
+     static constexpr auto KIND = hyprimate::config::Style::Shader;
+     static constexpr bool FIXED_CLOSE_PLACEMENT = true;
+     static constexpr bool DRAWS_UNDER_BLUR = false;
+-    static constexpr bool DRAWS_MAPPED_UNDER_BLUR = false;
++    // selene-local: run on blurred (translucent) windows like the built-in styles do
++    static constexpr bool DRAWS_MAPPED_UNDER_BLUR = true;
+     static constexpr bool EXCLUSIVE_OPEN = true;
+     static constexpr bool PUBLIC_CLOSE_ONLY = true;
+     static constexpr bool PUBLIC_MAPPED_ONLY = true;
+-- 
+2.56.1
+

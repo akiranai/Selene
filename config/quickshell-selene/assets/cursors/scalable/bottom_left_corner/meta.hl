@@ -1,0 +1,6 @@
+resize_algorithm = none
+hotspot_x = 0.1875
+hotspot_y = 0.8125
+nominal_size = 0.75
+define_size = 0, bottom_left_corner.svg
+define_override = ll_angle

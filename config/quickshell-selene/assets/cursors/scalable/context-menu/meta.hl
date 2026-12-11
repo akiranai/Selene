@@ -1,0 +1,5 @@
+resize_algorithm = none
+hotspot_x = 0.0629
+hotspot_y = 0.0625
+nominal_size = 0.75
+define_size = 0, context-menu.svg

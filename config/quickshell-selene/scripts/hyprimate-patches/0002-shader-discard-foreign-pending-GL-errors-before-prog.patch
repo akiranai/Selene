@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Selene <selene@localhost>
+Date: Fri, 4 Dec 2026 12:09:56 +0100
+Subject: [PATCH 2/5] shader: discard foreign pending GL errors before program
+ preparation
+
+---
+ src/shader/GlesProgram.cpp | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/src/shader/GlesProgram.cpp b/src/shader/GlesProgram.cpp
+index 85aa3cf..b1f0ec5 100644
+--- a/src/shader/GlesProgram.cpp
++++ b/src/shader/GlesProgram.cpp
+@@ -1178,6 +1178,9 @@ namespace hyprimate::shader {
+             integer(GL_MAJOR_VERSION) < 3) {
+             return fail(error, "native effects require a current GLES 3.0 context");
+         }
++        // selene-local: drop errors left pending by other GL users of the shared context
++        // (Hyprland/other plugins never glGetError) — they are not ours to fail on.
++        discard_errors();
+         if (!gl_ok(error, "entering program preparation")) {
+             return false;
+         }
+-- 
+2.56.1
+

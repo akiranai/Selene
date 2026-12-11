@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Selene <selene@localhost>
+Date: Fri, 4 Dec 2026 12:10:09 +0100
+Subject: [PATCH 3/5] shader: discard foreign pending GL errors at every entry
+ check
+
+---
+ src/shader/GlesRuntime.cpp | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/src/shader/GlesRuntime.cpp b/src/shader/GlesRuntime.cpp
+index d517e2d..be0396a 100644
+--- a/src/shader/GlesRuntime.cpp
++++ b/src/shader/GlesRuntime.cpp
+@@ -784,7 +784,8 @@ namespace hyprimate::shader {
+                             return fail(error, begun.error());
+                         }
+                         batch = std::move(*begun);
+-                        if (!gl_ok(error, "entering shader compute batch")) {
++                        discard_errors();  // selene-local: foreign pending errors aren't ours
++        if (!gl_ok(error, "entering shader compute batch")) {
+                             batch = {};
+                             discard_errors();
+                             faulted = phase != Phase::Render;
+@@ -968,6 +969,7 @@ namespace hyprimate::shader {
+                 return true;
+             }
+         }
++        discard_errors();  // selene-local: foreign pending errors aren't ours
+         if (!gl_ok(error, "entering instance preparation")) {
+             return false;
+         }
+@@ -1092,6 +1094,7 @@ namespace hyprimate::shader {
+         if (!can_update_continuation_buffers())
+             return fail(error, "continuation buffer update is not eligible");
+         // Context identity is a host precondition; GL names cannot prove it.
++        discard_errors();  // selene-local: foreign pending errors aren't ours
+         if (!gl_ok(error, "entering continuation buffer update")) return false;
+         if (!glGetString(GL_VERSION)) return fail(error, "continuation buffer update requires a current GLES context");
+         const auto &self = *m_impl;
+@@ -1926,6 +1929,7 @@ namespace hyprimate::shader {
+             return fail(error, "invalid or aliased lower-scene crop");
+         if (program.package.environment.used() && source.environment.interactions.size() > MAX_INTERACTIONS)
+             return fail(error, "environment interaction batch exceeds the per-step limit");
++        discard_errors();  // selene-local: foreign pending errors aren't ours
+         if (!gl_ok(error, "entering native shader draw")) {
+             return false;
+         }
+-- 
+2.56.1
+

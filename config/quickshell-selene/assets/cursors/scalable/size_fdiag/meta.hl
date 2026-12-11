@@ -1,0 +1,8 @@
+resize_algorithm = none
+hotspot_x = 0.4688
+hotspot_y = 0.4688
+nominal_size = 0.75
+define_size = 0, size_fdiag.svg
+define_override = nw-resize
+define_override = nwse-resize
+define_override = se-resize
