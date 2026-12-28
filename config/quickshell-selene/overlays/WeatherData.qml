@@ -18,48 +18,103 @@ QtObject {
     readonly property string unit: Config.weatherUnit
     readonly property string place: Config.weatherPlace
 
-    // current
-    property real temp: 0
-    property real feels: 0
-    property int humidity: 0
-    property real pressure: 0
-    property string pressureTrend: "↔"
-    property real windSpeed: 0
-    property int windDir: 0
-    property int code: 0
-    property bool live: false
+    // The last answer is kept as it came, in °C. All below is worked out of it and of the hour that is running: so the unit and the
+    // words are right at once when they are changed, and after some hours without an answer the rings still begin with now.
+    property var _raw: null
+    property double _top: 0          // when the running hour began, ms
+    readonly property var _now: _raw ? _raw.current : ({ temperature_2m: 0, apparent_temperature: 0, relativehumidity_2m: 0, surface_pressure: 0, windspeed_10m: 0, winddirection_10m: 0, weathercode: 0, is_day: 1 })
+    readonly property int _off: _raw && _raw.utc_offset_seconds !== undefined ? _raw.utc_offset_seconds : -60 * new Date().getTimezoneOffset()
+    function _clock(ms) { return new Date(ms + _off * 1000).toISOString() }      // what the clocks of the place show, "2026-12-27T02:41…"
+    readonly property int _first: _raw ? _raw.hourly.time.indexOf(_clock(_top).slice(0, 13) + ":00") : -1      // the running hour among the hours
+    function _deg(c) { return unit === "fahrenheit" ? c * 9 / 5 + 32 : c }
+    function tick() {
+        _top = Math.floor((Date.now() + _off * 1000) / 3600000) * 3600000 - _off * 1000
+        old = Date.now() - readAt > 3 * 3600000
+        if (Date.now() - _kpAt > 3 * 3600000) kp = -1
+    }
 
-    property var hourly: []     // next 24h: [{hour,temp,code,precip,cloud}]
-    property var daily: []      // 7 days: [{dow,high,low,code,precip}]
-    property var astro: []      // [{kind,label,time,frac}] sun/moon rise/set in next 24h
-    property var photo: []      // 4 night segments: [{from,to,color,q}]
-    property string bestPhoto: ""
+    // current
+    readonly property real temp: _deg(_now.temperature_2m)
+    readonly property real feels: _deg(_now.apparent_temperature)
+    readonly property int humidity: Math.round(_now.relativehumidity_2m)
+    readonly property real pressure: Math.round(_now.surface_pressure)
+    readonly property string pressureTrend: { var d = _first < 3 ? 0 : pressure - _raw.hourly.surface_pressure[_first - 3]; return d > 1 ? "↗" : d < -1 ? "↘" : "↔" }      // against three hours ago
+    readonly property real windSpeed: Math.round(_now.windspeed_10m)
+    readonly property int windDir: _now.winddirection_10m
+    readonly property int code: live ? _now.weathercode : -1        // -1 = nothing is known
+    readonly property bool isDay: _now.is_day !== 0
+    // true while the numbers are at most three hours old; a PC that lost its connection shows "--" after that
+    readonly property bool live: readAt > 0 && !old
+    property double readAt: 0
+    property bool old: false
+    readonly property string asOf: { var c = _clock(readAt); return dowFr[new Date(c.slice(0, 10) + "T12:00:00").getDay()] + " " + Config.hm(c.slice(11, 16)) }      // when the last answer came
+    property Timer ageCheck: Timer { interval: 60000; repeat: true; running: w.readAt > 0; onTriggered: w.tick() }
+
+    function _hour(j) {
+        var H = _raw.hourly, c = H.weathercode[j], p = H.precipitation[j]
+        return { hour: +H.time[j].slice(11, 13), temp: _deg(H.temperature_2m[j]), code: c, precip: p, cloud: H.cloudcover[j], sev: severity(c, p, H.windspeed_10m ? H.windspeed_10m[j] : 0) }
+    }
+    // next 24h: [{hour,temp,code,precip,cloud,sev}]
+    readonly property var hourly: { var out = []; for (var j = _first; j >= 0 && j < _raw.hourly.time.length && out.length < 24; j++) out.push(_hour(j)); return out }
+    // 7 days from today on: [{dow,high,low,code,precip,hours}], each with its own hours (Météore's strip)
+    readonly property var daily: {
+        var out = [], D = _raw ? _raw.daily : { time: [] }, today = _clock(_top).slice(0, 10)
+        D.time.forEach(function(day, n) {
+            if (day < today) return
+            var hours = []; _raw.hourly.time.forEach(function(t, j) { if (t.slice(0, 10) === day) hours.push(_hour(j)) })
+            out.push({ dow: dowFr[new Date(day + "T12:00:00").getDay()], high: Math.round(_deg(D.temperature_2m_max[n])), low: Math.round(_deg(D.temperature_2m_min[n])), code: D.weathercode[n], precip: D.precipitation_sum[n], hours: hours })
+        })
+        return out
+    }
+    // [{kind,label,time,frac}] sun/moon rise/set in the 24h of the ring, which begins at the running hour like its dots and marks; time "14:05"
+    readonly property var astro: {
+        var out = [], D = _raw ? _raw.daily : null; if (!D) return out
+        function add(kind, label, ms) { var f = (ms - _top) / 86400000; if (f >= 0 && f < 1 && !out.some(function(e) { return e.kind === kind })) out.push({ kind: kind, label: label, time: _clock(ms).slice(11, 16), frac: f }) }
+        D.sunrise.forEach(function(t, n) { add("sunrise", "☀", Date.parse(t + "Z") - _off * 1000); add("sunset", "☀", Date.parse(D.sunset[n] + "Z") - _off * 1000) })
+        for (var k = 0; k < 2; k++) { var e = SkyData.crossing("moon", "Lune", _top, k === 0); if (e) add(k ? "moonset" : "moonrise", "☽", e.ms) }
+        return out
+    }
+    // The night that is running or comes next, from 22 to 6 o'clock, in four parts [{from,to,q,past}]: q 0..3 from the clouds, a bright
+    // moon above them takes one away
+    readonly property var photo: {
+        var out = [], h = +_clock(_top).slice(11, 13), from = _first - h + (h < 6 ? -2 : 22)
+        for (var k = 0; k < 4 && _first >= 0 && from >= 0 && from + 7 < _raw.hourly.time.length; k++) {
+            var j = from + 2 * k, mid = new Date(_top + (j + 1 - _first) * 3600000), a = (_raw.hourly.cloudcover[j] + _raw.hourly.cloudcover[j + 1]) / 2
+            var q = a < 25 ? 3 : a < 55 ? 2 : a < 85 ? 1 : 0
+            if (q > 0 && LunarConsoleState.illumAt(mid) > 0.6 && SkyData.moonAltAt(mid) > 0) q--
+            out.push({ from: (22 + 2 * k) % 24, to: 2 * k || 24, q: q, past: j + 1 < _first })
+        }
+        return out
+    }
+    function photoCol(q) { return q === 3 ? Theme.aurora : q === 2 ? Theme.crystal : q === 1 ? Theme.gold : Theme.rose }
+    readonly property string bestPhoto: {
+        var b = null; photo.forEach(function(s) { if (!s.past && (!b || s.q > b.q)) b = s })
+        return !b ? "" : b.q < 2 ? Config.t("meteore.photo_poor") : Config.hour(b.from) + "–" + Config.hour(b.to % 24) + " " + Config.t(b.q === 3 ? "meteore.photo_excellent" : "meteore.photo_good")
+    }
 
     // planetary K-index (geomagnetic activity) from NOAA SWPC — drives the aurora indicator.
     property real kp: -1        // -1 = unavailable
-    property string kpTime: ""
+    property double _kpAt: 0
 
-    // WMO weathercode → {cond, color, glyph}
+    // WMO weathercode → {cond, color, glyph}; \uFE0E = the plain sign, not the coloured emoji
     function decode(c) {
         if (c === 0)                 return {cond:Config.t("meteore.cond_clear"),       col: Theme.gold,      g:"☀"}
         if (c === 1)                 return {cond:Config.t("meteore.cond_mostly_clear"), col: Theme.gold,      g:"☀"}
-        if (c === 2)                 return {cond:Config.t("meteore.cond_partly"),      col: Theme.starlight, g:"⛅"}
+        if (c === 2)                 return {cond:Config.t("meteore.cond_partly"),      col: Theme.starlight, g:"⛅\uFE0E"}
         if (c === 3)                 return {cond:Config.t("meteore.cond_overcast"),    col: Theme.crystal,   g:"☁"}
-        if (c === 45 || c === 48)    return {cond:Config.t("meteore.cond_fog"),         col: Theme.nebula,    g:"▒"}
+        if (c === 45 || c === 48)    return {cond:Config.t("meteore.cond_fog"),         col: Theme.mist,      g:"≡"}
         if (c >= 51 && c <= 67)      return {cond:Config.t("meteore.cond_rain"),        col: Theme.rose,      g:"☂"}
         if (c >= 71 && c <= 77)      return {cond:Config.t("meteore.cond_snow"),        col: Theme.moonstone, g:"❄"}
         if (c >= 80 && c <= 82)      return {cond:Config.t("meteore.cond_showers"),     col: Theme.rose,      g:"☂"}
         if (c >= 85 && c <= 86)      return {cond:Config.t("meteore.cond_snow"),        col: Theme.moonstone, g:"❄"}
-        if (c >= 95)                 return {cond:Config.t("meteore.cond_storm"),       col: Theme.magenta,   g:"⚡"}
+        if (c >= 95)                 return {cond:Config.t("meteore.cond_storm"),       col: Theme.magenta,   g:"⚡\uFE0E"}
         return {cond:"—", col: Theme.crystal, g:"☁"}
     }
-    // severe-weather classification from data we already fetch — 0 none · 1 watch · 2 severe.
-    // wind is the current 10m wind (km/h); per-hour wind isn't in the hourly pull, so gusty
-    // conditions colour the whole disc as a watch.
+    // severe-weather classification of one hour — 0 none · 1 watch · 2 severe. wind: km/h
     function severity(code, precip, wind) {
         if (code >= 95) return 2                                    // thunderstorm
         if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) return 1   // snow
-        if (code >= 80 && code <= 82) return 1                      // violent showers
+        if (code === 82) return 1                                   // violent showers
         if ((precip || 0) > 5) return 1                             // heavy precip (mm/h)
         if ((wind || 0) > 50) return 1                              // gale
         return 0
@@ -67,23 +122,38 @@ QtObject {
     readonly property color severeWatchCol:  Theme.gold
     readonly property color severeAlertCol:  Theme.magenta
 
-    function tempColor(t) {
+    function tempColor(t) {      // t in the user's unit
+        if (unit === "fahrenheit") t = (t - 32) / 1.8
         if (t < 0)  return Theme.tint(Theme.cyan, 1)
         if (t < 10) return Theme.cyan
         if (t < 18) return Theme.teal
         if (t < 25) return Theme.gold
         if (t < 32) return Theme.rose
-        return "#e0556a"
+        return Qt.hsva(Theme.rose.hsvHue, 0.62, 0.9, 1)      // a deeper rose
     }
     readonly property var dowFr: [Config.t("meteore.dow_sun"),Config.t("meteore.dow_mon"),Config.t("meteore.dow_tue"),Config.t("meteore.dow_wed"),Config.t("meteore.dow_thu"),Config.t("meteore.dow_fri"),Config.t("meteore.dow_sat")]
 
-    function fetch() { if (!Config.has("curl")) return; feed.running = true; kpFeed.running = true; kpForecastFeed.running = true }
+    // for the bar, the lake, the lock and the wallpapers: every 15 min, again a minute after a failure, at once for a new place
+    property Timer barTick: Timer {
+        interval: 900000; running: Config.has("curl"); repeat: true; triggeredOnStart: true
+        onTriggered: w.feed.running = true
+    }
+    property Timer retry: Timer { interval: 60000; onTriggered: w.feed.running = true }
+    readonly property string where: lat + " " + lon
+    onWhereChanged: { _raw = null; readAt = 0; barChange.restart() }      // nothing of the old place under the name of the new one
+    property Timer barChange: Timer { interval: 200; onTriggered: if (Config.has("curl")) w.feed.running = true }
+
+    function fetch() { tick(); if (!Config.has("curl")) return; feed.running = true; kpFeed.running = true; kpForecastFeed.running = true }
 
     // ── NOAA 3-day Kp outlook — the forecast product is an array of objects
     // {time_tag, kp, observed: "observed"|"estimated"|"predicted", noaa_scale},
-    // spanning past observed days too; we keep today onward and reduce to
-    // per-UTC-day maxima (today / D+1 / D+2).
-    property var kpOutlook: []          // [{label, maxKp}]
+    // spanning past observed days too (times in UTC); we keep today onward and reduce to
+    // the maxima of our days (today / D+1 / D+2).
+    property var _kpDays: []            // [["2026-12-27", max Kp]]
+    readonly property var kpOutlook: {  // [{label, maxKp}] from today on
+        var today = Qt.formatDate(new Date(_top || Date.now()), "yyyy-MM-dd")
+        return _kpDays.filter(function(d) { return d[0] >= today }).slice(0, 3).map(function(d) { return { label: d[0] === today ? Config.t("meteore.kp_today") : dowFr[new Date(d[0] + "T12:00:00").getDay()], maxKp: d[1] } })
+    }
     property Process kpForecastFeed: Process {
         running: false
         command: ["sh","-c","curl -sf --max-time 8 --connect-timeout 4 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json'"]
@@ -92,23 +162,10 @@ QtObject {
         onExited: function() {
             try {
                 var arr = JSON.parse(kpForecastFeed.buf)
-                var today = new Date().toISOString().substring(0, 10)
-                var byDay = ({}), order = []
-                for (var i = 0; i < arr.length; i++) {
-                    var t = arr[i].time_tag, k = parseFloat(arr[i].kp)
-                    if (isNaN(k) || !t) continue
-                    var day = ("" + t).substring(0, 10)            // UTC date
-                    if (day < today) continue                      // past days are history, not outlook
-                    if (!(day in byDay)) { byDay[day] = 0; order.push(day) }
-                    if (k > byDay[day]) byDay[day] = k
-                }
-                var out = []
-                for (var j = 0; j < Math.min(3, order.length); j++) {
-                    var d = new Date(order[j] + "T12:00:00Z")
-                    out.push({ label: j === 0 ? Config.t("meteore.kp_today") : w.dowFr[d.getDay()], maxKp: byDay[order[j]] })
-                }
-                w.kpOutlook = out
-            } catch (e) { w.kpOutlook = [] }                       // degrade to current-Kp only
+                var byDay = ({})
+                arr.forEach(function(e) { var k = parseFloat(e.kp), day = Qt.formatDate(new Date(("" + e.time_tag).replace(" ", "T") + "Z"), "yyyy-MM-dd"); if (!isNaN(k) && day) byDay[day] = Math.max(byDay[day] || 0, k) })
+                w._kpDays = Object.keys(byDay).sort().map(function(d) { return [d, byDay[d]] })
+            } catch (e) { }                                        // no answer: the days that are known stay
             kpForecastFeed.buf = ""
         }
     }
@@ -124,118 +181,35 @@ QtObject {
             try {
                 var arr = JSON.parse(kpFeed.buf)
                 if (arr && arr.length) {
-                    var row = arr[arr.length - 1]
-                    var k = parseFloat(row.Kp)
-                    w.kp = isNaN(k) ? -1 : k
-                    w.kpTime = row.time_tag || ""
+                    var k = parseFloat(arr[arr.length - 1].Kp)
+                    if (!isNaN(k)) { w.kp = k; w._kpAt = Date.now() }
                 }
-            } catch (e) { w.kp = -1 }
+            } catch (e) { }                                        // no answer: the last one holds for three hours, as long as it was meant for
             kpFeed.buf = ""
         }
     }
 
     property Process feed: Process {
         running: false
-        command: ["sh","-c",
-            "curl -sf --max-time 8 --connect-timeout 4 'https://api.open-meteo.com/v1/forecast?latitude=" + w.lat + "&longitude=" + w.lon +
-            "&current=temperature_2m,relativehumidity_2m,apparent_temperature,surface_pressure,weathercode,windspeed_10m,winddirection_10m" +
-            "&hourly=temperature_2m,weathercode,precipitation,cloudcover,surface_pressure" +
+        command: ["curl", "-sf", "--max-time", "8", "--connect-timeout", "4",
+            "https://api.open-meteo.com/v1/forecast?latitude=" + w.lat + "&longitude=" + w.lon +
+            "&current=temperature_2m,relativehumidity_2m,apparent_temperature,surface_pressure,weathercode,windspeed_10m,winddirection_10m,is_day" +
+            "&hourly=temperature_2m,weathercode,precipitation,cloudcover,surface_pressure,windspeed_10m" +
             "&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_sum,sunrise,sunset" +
-            "&timezone=auto&forecast_days=7&temperature_unit=" + w.unit + "'"]
+            "&timezone=auto&past_days=1&forecast_days=7"]      // yesterday: at night the pressure of three hours ago stands there
         property string buf: ""
+        property string asked: ""
+        onRunningChanged: if (running) asked = w.where
         stdout: SplitParser { splitMarker: ""; onRead: function(t){ feed.buf += t } }
         onExited: function() {
-            try { w.parse(JSON.parse(feed.buf)) } catch(e) { console.warn("Météore parse:", e) }
+            if (asked !== w.where) { feed.buf = ""; w.barChange.restart(); return }      // another place meanwhile
+            try { w.parse(JSON.parse(feed.buf)) } catch(e) { console.warn("Météore parse:", e); w.retry.restart() }
             feed.buf = ""
         }
     }
 
-    function hourOf(iso)  { return parseInt(iso.slice(11,13)) }
-    function hmOf(iso)    { return iso.slice(11,16) }
-
     function parse(d) {
-        var cur = d.current, H = d.hourly, D = d.daily
-        temp = cur.temperature_2m; feels = cur.apparent_temperature
-        humidity = Math.round(cur.relativehumidity_2m); pressure = Math.round(cur.surface_pressure)
-        windSpeed = Math.round(cur.windspeed_10m); windDir = cur.winddirection_10m; code = cur.weathercode
-
-        // index of the current hour within the hourly arrays
-        var key = cur.time.slice(0,13)
-        var idx = 0; for (var i=0;i<H.time.length;i++) if (H.time[i].slice(0,13) === key) { idx = i; break }
-
-        // pressure trend vs 3h ago
-        if (idx >= 3) { var dp = pressure - H.surface_pressure[idx-3]; pressureTrend = dp > 1 ? "↗" : dp < -1 ? "↘" : "↔" }
-
-        // next 24h
-        var hh = []
-        for (var k=0; k<24 && idx+k < H.time.length; k++) {
-            var j = idx+k
-            hh.push({ hour: hourOf(H.time[j]), temp: H.temperature_2m[j], code: H.weathercode[j],
-                      precip: H.precipitation[j], cloud: H.cloudcover[j] })
-        }
-        hourly = hh
-
-        // 7-day — each day also carries its own hourly slice (Météore's hover strip)
-        var hoursFor = ({})
-        for (var hi2=0; hi2<H.time.length; hi2++) {
-            var dk = H.time[hi2].slice(0,10)
-            if (!hoursFor[dk]) hoursFor[dk] = []
-            hoursFor[dk].push({ hour: hourOf(H.time[hi2]), temp: H.temperature_2m[hi2],
-                                code: H.weathercode[hi2], precip: H.precipitation[hi2] })
-        }
-        var dd = []
-        for (var n=0; n<D.time.length; n++) {
-            var dt = new Date(D.time[n] + "T12:00:00")
-            dd.push({ dow: dowFr[dt.getDay()], high: Math.round(D.temperature_2m_max[n]),
-                      low: Math.round(D.temperature_2m_min[n]), code: D.weathercode[n], precip: D.precipitation_sum[n],
-                      hours: hoursFor[D.time[n]] || [] })
-        }
-        daily = dd
-
-        // astro events in the next 24h: sun (Open-Meteo) + moon (SkyData sampling)
-        var now = new Date()
-        var ev = []
-        function frac(t) { var h = t.getHours() + t.getMinutes()/60; var dh = ((t - now)/3600000); return dh } // hours from now
-        function pushIfSoon(kind, label, t) { var dh = (t - now)/3600000; if (dh >= -0.2 && dh <= 24) ev.push({kind:kind, label:label, time: hmStr(t), frac: dh/24}) }
-        // sunrise/sunset for today + tomorrow
-        for (var s=0; s<2 && s<D.sunrise.length; s++) {
-            pushIfSoon("sunrise","☀", new Date(D.sunrise[s]))
-            pushIfSoon("sunset", "☀", new Date(D.sunset[s]))
-        }
-        // moonrise / moonset by sampling altitude every 12 min over next 24h
-        var prev = SkyData.moonAltAt(now), pt = now
-        for (var m=1; m<=120; m++) {
-            var tt = new Date(now.getTime() + m*12*60000)
-            var alt = SkyData.moonAltAt(tt)
-            if (prev < 0 && alt >= 0) ev.push({kind:"moonrise", label:"☽", time: hmStr(tt), frac: (tt-now)/86400000})
-            if (prev >= 0 && alt < 0) ev.push({kind:"moonset",  label:"☽", time: hmStr(tt), frac: (tt-now)/86400000})
-            prev = alt
-        }
-        astro = ev
-
-        // photo conditions — 4 night chunks tonight, quality from cloud cover (+ moon glare)
-        var segs = []
-        var moonBright = SkyData.moonAltAt(now) > 0 && LunarConsoleState.illumAt(now) > 0.6
-        var chunks = [ {from:22,to:24}, {from:0,to:2}, {from:2,to:4}, {from:4,to:6} ]
-        for (var ci=0; ci<chunks.length; ci++) {
-            var c = chunks[ci], sum = 0, cnt = 0
-            for (var hi=0; hi<hourly.length; hi++) {
-                var hr = hourly[hi].hour
-                var inChunk = (c.from < c.to) ? (hr >= c.from && hr < c.to) : (hr >= c.from || hr < c.to)
-                if (inChunk) { sum += hourly[hi].cloud; cnt++ }
-            }
-            var avg = cnt ? sum/cnt : 100
-            var q = avg < 25 ? 3 : avg < 55 ? 2 : avg < 85 ? 1 : 0
-            if (moonBright && q > 0) q--          // full-ish moon degrades DSO quality
-            var col = q===3 ? Theme.aurora : q===2 ? Theme.crystal : q===1 ? Theme.gold : Theme.rose
-            segs.push({ from:c.from, to:c.to, q:q, color:col })
-        }
-        photo = segs
-        var bw = null
-        for (var pi=0; pi<segs.length; pi++) if (!bw || segs[pi].q > bw.q) bw = segs[pi]
-        bestPhoto = (bw && bw.q >= 2) ? (("0"+(bw.from%24)).slice(-2) + "h–" + ("0"+(bw.to%24)).slice(-2) + "h "
-                    + (bw.q===3?Config.t("meteore.photo_excellent"):Config.t("meteore.photo_good"))) : Config.t("meteore.photo_poor")
-        live = true
+        if (!d.current || !d.hourly || !d.daily) throw "no weather in the answer"
+        _raw = d; readAt = Date.now(); tick()
     }
-    function hmStr(t) { return ("0"+t.getHours()).slice(-2) + ":" + ("0"+t.getMinutes()).slice(-2) }
 }

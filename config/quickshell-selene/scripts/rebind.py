@@ -8,17 +8,18 @@
 #   rebind.py --line N --combo "SUPER + SHIFT + X"     reassign one binding's key combo
 #   rebind.py --line N --delete                        comment out one binding
 #   rebind.py --add --combo "SUPER + X" --exec "CMD" [--label "Text"]   add a new exec binding
-#   rebind.py --reset                                  restore hyprland.lua to the first-use snapshot
+#   rebind.py --reset                                  undo every change made here, and nothing else
 #
 # Prints a JSON line: {"ok": true} or {"ok": false, "error": "..."}.
-# On the first mutation ever, snapshots the whole file to ~/.config/selene/defaults/ so --reset
-# can restore a known-good baseline.
-import re, os, sys, json, argparse, subprocess, tempfile, shutil
+# Every change is noted in ~/.local/state/selene/binds.json (the line as it was, the line as it is),
+# so --reset puts back those lines only: the rest of the file is the user's.
+import re, os, sys, json, argparse, subprocess, tempfile, time
 
 LUA  = os.path.expanduser("~/.config/hypr/hyprland.lua")
 BAK  = LUA + ".rebind-bak"
-SNAP = os.path.expanduser("~/.config/selene/defaults/hyprland-original.lua")
+NOTES = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"), "selene/binds.json")
 SUBMAP_MARKER = "SHORTCUT-CAPTURE SUBMAP"
+ADDED = "-- Selene custom bind\n"
 
 def fail(msg):
     print(json.dumps({"ok": False, "error": msg})); sys.exit(1)
@@ -38,10 +39,26 @@ def read_lines():
     if not os.path.exists(LUA): fail("hyprland.lua introuvable")
     return open(LUA, encoding="utf-8").read().splitlines(keepends=True)
 
-def ensure_snapshot(lines):
-    if not os.path.exists(SNAP):
-        os.makedirs(os.path.dirname(SNAP), exist_ok=True)
-        with open(SNAP, "w", encoding="utf-8") as f: f.writelines(lines)
+def notes():
+    try:
+        n = json.load(open(NOTES, encoding="utf-8"))
+        return [e for e in n if isinstance(e, dict) and "now" in e and "was" in e]
+    except Exception: return []
+
+def save_notes(n):
+    os.makedirs(os.path.dirname(NOTES), exist_ok=True)
+    tmp = NOTES + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f: json.dump(n, f, indent=1, ensure_ascii=False)
+    os.replace(tmp, NOTES)
+
+def note(was, now):   # was None = a line we added
+    n = notes()
+    for e in n:
+        if e["now"] == was:
+            e["now"] = now
+            break
+    else: n.append({"was": was, "now": now})
+    save_notes([e for e in n if e["was"] != e["now"]])
 
 def write_lines(lines):
     # one-slot backup + atomic replace
@@ -50,11 +67,29 @@ def write_lines(lines):
     with os.fdopen(fd, "w", encoding="utf-8") as f: f.writelines(lines)
     os.replace(tmp, LUA)
 
-def reload():
-    try:
-        subprocess.run(["hyprctl", "reload"], timeout=8,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except Exception: pass
+def hypr(*a):
+    try: return subprocess.run(["hyprctl", *a], timeout=8, capture_output=True, text=True).stdout
+    except Exception: return ""
+
+def errors():
+    return {l.strip() for l in hypr("configerrors").splitlines() if l.strip() and l.strip() != "no errors"}
+
+def reload(undo=None):
+    """Reloads Hyprland; when that brings a new error, puts `undo` (lines, notes) back and says so."""
+    hypr("reload"); time.sleep(0.3)
+    new = errors() - (undo[2] if undo else set())
+    if new and undo:
+        write_lines(undo[0]); save_notes(undo[1]); hypr("reload")
+        fail("Hyprland refused the change, nothing was kept: " + sorted(new)[0][:200])
+
+def statement(lines, i):
+    """Index after the last line of the call that starts on line i (its brackets closed)."""
+    depth = 0
+    for j in range(i, min(i + 40, len(lines))):
+        code = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', "", lines[j]).split("--")[0]
+        depth += sum(code.count(c) for c in "({") - sum(code.count(c) for c in ")}")
+        if depth <= 0: return j + 1
+    fail("impossible d'analyser la ligne hl.bind")
 
 def main():
     ap = argparse.ArgumentParser()
@@ -67,17 +102,22 @@ def main():
     ap.add_argument("--reset", action="store_true")
     a = ap.parse_args()
 
-    # ---- reset: restore the first-use snapshot ----
-    if a.reset:
-        if not os.path.exists(SNAP): fail("no reference snapshot")
-        try:
-            with open(BAK, "w", encoding="utf-8") as f: f.writelines(read_lines())
-            shutil.copyfile(SNAP, LUA)
-        except Exception as e: fail("restore failed: %s" % e)
-        reload(); ok()
+    lines = read_lines(); undo = (list(lines), notes(), errors())   # before writing: Hyprland reloads by itself
 
-    lines = read_lines()
-    ensure_snapshot(lines)
+    # ---- reset: put back the lines this editor changed ----
+    if a.reset:
+        gone = 0
+        for e in reversed(notes()):
+            if e["now"] not in lines: gone += 1; continue      # edited by hand since: leave it
+            i = lines.index(e["now"])
+            if e["was"] is not None: lines[i] = e["was"]
+            else:
+                del lines[i]
+                if i and lines[i-1] == ADDED: del lines[i-1]; i -= 1
+                if i < len(lines) and lines[i] == "\n": del lines[i]
+                elif i == len(lines) and i and lines[i-1] == "\n": del lines[i-1]   # it was added at the very end
+        write_lines(lines); save_notes([]); reload()
+        print(json.dumps({"ok": True, "left": gone})); return
 
     # ---- add: append a new exec binding before the submap section ----
     if a.add:
@@ -97,10 +137,10 @@ def main():
                 while ins > 0 and lines[ins-1].lstrip().startswith("---"): ins -= 1  # back over header dashes
                 break
         if ins is None:
-            lines.append("\n-- Selene custom binds\n"); lines.append(newline)
+            lines += ["\n", ADDED, newline]
         else:
-            lines[ins:ins] = ["-- Selene custom bind\n", newline, "\n"]
-        write_lines(lines); reload(); ok()
+            lines[ins:ins] = [ADDED, newline, "\n"]
+        write_lines(lines); note(None, newline); reload(undo); ok()
 
     # ---- per-line ops need a valid hl.bind line ----
     if a.line is None: fail("ligne manquante")
@@ -111,7 +151,13 @@ def main():
     if "code:" in line or "mouse" in line.lower(): fail("ce raccourci n'est pas modifiable")
 
     if a.delete:
-        lines[idx] = ("-- " + line) if not line.lstrip().startswith("--") else line
+        # a binding may run over several lines: all of it goes, or the file no longer loads
+        end = idx + 1 if line.lstrip().startswith("--") else statement(lines, idx)
+        for j in range(idx, end):
+            if not lines[j].lstrip().startswith("--"): lines[j] = "-- " + lines[j]
+        write_lines(lines)
+        for j in range(idx, end): note(undo[0][j], lines[j])
+        reload(undo); ok()
     else:
         if not a.combo.strip(): fail("combinaison vide")
         lua_combo = combo_to_lua(a.combo)
@@ -120,7 +166,7 @@ def main():
         if n == 0: fail("impossible d'analyser la ligne hl.bind")
         lines[idx] = new_line
 
-    write_lines(lines); reload(); ok()
+    write_lines(lines); note(line, lines[idx]); reload(undo); ok()
 
 if __name__ == "__main__":
     main()

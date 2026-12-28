@@ -40,7 +40,7 @@ Singleton {
             if (!n.name) continue
             var s = Math.round((n.signalStrength <= 1 ? n.signalStrength * 100 : n.signalStrength))
             if (!best[n.name] || n.connected || s > best[n.name].signal)
-                best[n.name] = { ssid: n.name, inUse: n.connected, signal: s,
+                best[n.name] = { ssid: n.name, inUse: n.connected, signal: s, busy: n.state === ConnectionState.Connecting,
                                  secured: n.security !== WifiSecurityType.Open && n.security !== WifiSecurityType.Owe,
                                  known: n.known }
         }
@@ -49,13 +49,9 @@ Singleton {
         return rows
     }
 
-    // keep the radio scanning only while something wants fresh results (the Wi-Fi popover)
-    property int scanRequests: 0
-    Binding {
-        when: net.wifiDevice !== null
-        target: net.wifiDevice; property: "scannerEnabled"
-        value: net.scanRequests > 0
-    }
+    // the radio searches as long as somebody looks at the list (StatusPopovers)
+    property bool looking: false
+    Binding { when: net.wifiDevice !== null; target: net.wifiDevice; property: "scannerEnabled"; value: net.looking }
 
     function toggleWifi() { Networking.wifiEnabled = !Networking.wifiEnabled }
     function _find(ssid) {
@@ -63,7 +59,20 @@ Singleton {
         return null
     }
     // open or already-known network: NetworkManager supplies the saved secrets
-    function connect(ssid) { var n = _find(ssid); if (n) n.connect() }
-    function connectWithPassword(ssid, pw) { var n = _find(ssid); if (n) n.connectWithPsk(pw) }
+    function connect(ssid) { failed = ""; asked = _find(ssid); isNew = false; if (asked) asked.connect() }
+    function connectWithPassword(ssid, pw) { failed = ""; asked = _find(ssid); isNew = !!asked && !asked.known; if (asked) asked.connectWithPsk(pw) }
+    property var asked: null             // the network last chosen here
+    property bool isNew: false
+    property string failed: ""           // its name when it would not connect; badKey: because of the password
+    property bool badKey: false
+    Connections { target: net.asked; ignoreUnknownSignals: true
+        function onConnectionFailed(reason) {
+            net.badKey = reason === ConnectionFailReason.NoSecrets || reason === ConnectionFailReason.WifiAuthTimeout || reason === ConnectionFailReason.WifiClientDisconnected
+            net.failed = net.asked.name
+            if (net.isNew) net.asked.forget()        // or the wrong password would be kept and tried again
+        }
+        // it is there: from now on it may go without having failed (Quickshell remembers an old wrong password and tells it again)
+        function onConnectedChanged() { if (net.asked && net.asked.connected) { net.failed = ""; net.asked = null } }
+    }
     function disconnectWifi() { if (wifiDevice) wifiDevice.disconnect() }
 }

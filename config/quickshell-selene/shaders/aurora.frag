@@ -1,6 +1,6 @@
 #version 440
-// aurora — the three-style aurora of the Nod-Krai night (SkyHours), ported from Fable's art
-// direction (sky-hours-fable mockup). Pure light: output is premultiplied with alpha 0, so it
+// aurora — the three-style aurora of the night sky (SkyHours), from the art
+// direction (the chosen mockup). Pure light: output is premultiplied with alpha 0, so it
 // ADDS over the sky beneath it.
 //   curtains — line-built: each curtain is a hem line with vertical rays rising from it,
 //              leaning outward as they rise; brighter where the hem bends steeply (the fold

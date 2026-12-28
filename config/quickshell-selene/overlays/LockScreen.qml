@@ -1,4 +1,5 @@
 import "."
+import ".."
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
@@ -12,7 +13,8 @@ import QtQuick
 // SECURITY (fixes the two flaws that retired the previous WlSessionLock per phase-2-audit):
 //   • Root is a Scope so the `lock` IpcHandler registers even while unlocked (an IpcHandler
 //     nested in a not-yet-locked WlSessionLock never instantiates).
-//   • There is NO unlock IPC. The session releases ONLY on PamResult.Success. Engaging the
+//   • There is NO unlock IPC. The session releases ONLY on PamResult.Success (the password, or
+//     an enrolled finger through FingerUnlock when lockFingerprint is on). Engaging the
 //     lock (`qs ipc -c selene call lock lock`) is harmless; nothing dismisses it but PAM.
 //   • QS 0.3.0: WlSessionLock.unlock() throws at runtime — release via `locked = false`.
 //
@@ -48,7 +50,7 @@ Scope {
     // (so a normal boot is never spuriously locked).
     readonly property string lockFlag: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/selene-locked"
     property FileView lockFlagFile: FileView {
-        path: root.lockFlag
+        path: root.lockFlag; printErrors: false      // mostly it is not there
         onLoaded:     root.engaged = true   // flag present at startup → a crash left us mid-lock → re-lock
         onLoadFailed: {}                     // no flag → start unlocked (normal boot / clean restart)
     }
@@ -60,8 +62,20 @@ Scope {
         // Idempotent: if already engaged, this is a no-op (the Loader is up).
         // NO hide/unhide — dismissal is PAM-only by design.
         function lock(): void {
+            if (root.unlocking) { root.relock = true; return }   // mid-release: lock again once it is down
             root.unlocking = false; root.status = ""; root.failed = false; root._pw = ""
-            root.engaged = true
+            if (root.engaged) { stale.running = root.held; return }      // on already, or only believed to be
+            if (letIn.running) return
+            if (!Painted.gentle) { root._engage(); return }
+            if (IdleState.whole) { Painted.same = true; root._engage(); return }      // the screensaver shows this very night at the same clock: the lock takes its place
+            Painted.shut(); root._since = Date.now(); letIn.start()
+        }
+        // at once, without the closing night: before the machine sleeps (hypridle.conf)
+        function now(): void {
+            if (root.unlocking) { root.relock = true; return }
+            Painted.same = false
+            root._engage()
+            Painted.open()
         }
         function state(): string { return (lockLoader.item && lockLoader.item.locked) ? "locked" : "unlocked" }
     }
@@ -72,6 +86,7 @@ Scope {
     Process {
         id: chibiWarm
         command: ["bash", Quickshell.shellPath("scripts/lock-chibi-frames.sh"), Config.lockChibi]
+        stdout: StdioCollector { onStreamFinished: LockNature.count(Config.lockChibi, text) }
     }
     Component.onCompleted: if (Config.lockChibi !== "") chibiWarm.running = true
     Connections {
@@ -88,14 +103,12 @@ Scope {
         onCompleted: function(result) {
             root._pw = ""
             if (result === PamResult.Success) {
-                root.status = ""
-                root.unlocking = true
-                ModalState.dawn++          // the bar replays its staggered awakening
-                releaseTimer.start()
-            } else {
+                root._release()
+            } else if (!root.unlocking) {
                 root.status = (result === PamResult.MaxTries) ? Config.t("lock.maxtries") : Config.t("lock.wrong")
                 root.failed = true
                 root.cleared()
+                Sounds.play("wrong")
             }
         }
         onError: function(message) {
@@ -105,16 +118,72 @@ Scope {
             root.cleared()
         }
     }
+    function _engage() {
+        letIn.stop()
+        var fresh = !root.engaged
+        root.engaged = true
+        if (fresh) Sounds.play("lock")      // last, so that a sound can never keep the screen from locking
+    }
+    // The lock comes on as soon as the still pictures are on the screens: a tenth of a second, longer on a busy machine; after 0.65 s in any case.
+    Timer { id: letIn; interval: 8; repeat: true; onTriggered: if (Painted.frozen || Date.now() - root._since > 650) root._engage() }
+    // both ways in (password, fingerprint) end here, once
+    function _release() {
+        if (root.unlocking || !root.engaged) return
+        root.unlocking = true      // the words under the name stay: they leave with the login corner
+        IdleState.exit()           // a finger is no input: hypridle would leave the screensaver over the desktop
+        Painted.open()
+        ModalState.dawn++          // the bar replays its staggered awakening
+        releaseTimer.start()
+        Sounds.play("unlock")      // here and not in LockContent: once, however many screens
+    }
+
+    FingerUnlock {
+        id: finger
+        watching: root.engaged && !root.unlocking && Config.lockFingerprint
+        onMatched: root._release()
+        onRefused: if (!pam.active) root.status = Config.t("lock.fingerNo")
+    }
+
     // Release sequence after a correct password: fade (unlocking), drop locked=false for a clean
     // unlock, then — once the compositor confirms unlocked — destroy the lock object so the next
     // engage builds a fresh one. We NEVER destroy while still locked (that would strand the lock).
-    Timer { id: releaseTimer; interval: 340; onTriggered: { if (lockLoader.item) lockLoader.item.locked = false; teardownFallback.restart() } }
-    Timer { id: teardown;     interval: 80;  onTriggered: root.engaged = false }
-    // Fallback: if the compositor never confirms unlocked (onLockStateChanged → teardown never fires),
+    // Not before the parting layer is drawn on every screen (Painted.covered); after 1.2 s in any case.
+    property double _since: 0
+    Timer { id: releaseTimer; interval: 340; onTriggered: { root._since = Date.now(); letGo.start() } }
+    Timer { id: letGo; interval: 8; repeat: true; triggeredOnStart: true; onTriggered: {
+        if (!Painted.covered && Date.now() - root._since < 860) return
+        stop(); if (lockLoader.item) lockLoader.item.locked = false; Painted.released(); confirm.running = true; teardownFallback.restart() } }
+    // Quickshell 0.3.2 never reports the unlock (no lockStateChanged with locked = false), so ask the
+    // compositor. The marker goes only once it says the session is open; if it never does, the marker
+    // stays and the next start locks again. The marker is gone before a new lock can write its own.
+    Process {
+        id: confirm
+        command: ["sh", "-c", 'for i in 1 2 3 4 5 6 7 8 9 10; do if hyprctl -j locked 2>/dev/null | grep -q "locked.*false"; then rm -f "$1"; exit 0; fi; sleep 0.1; done; exit 1', "_", root.lockFlag]
+        onExited: function(code) { if (code === 0 && root.unlocking) teardown.start() }
+    }
+    Timer { id: teardown;     interval: 80;  onTriggered: root._down() }
+    // One end for every release. Both timers stop here: one left running would destroy the NEXT lock,
+    // and the session would stay locked with nothing on screen to type into.
+    property bool relock: false
+    function _down() {
+        teardown.stop(); teardownFallback.stop(); confirm.running = false
+        root.engaged = false; root.held = false; root.unlocking = false; Painted.locked = false; root.status = ""; root.failed = false
+        if (root.relock) { root.relock = false; relockTimer.start() }
+    }
+    Timer { id: relockTimer; interval: 1; onTriggered: root.engaged = true }
+    // Hyprland lets another lock program take this lock over (allow_session_lock_restore), and nobody tells us when that one opens the
+    // screen. This lock would then count as on for ever, and lock() would do nothing. So lock() asks the compositor, and starts anew.
+    property bool held: false        // the compositor has confirmed this lock
+    Process {
+        id: stale
+        command: ["sh", "-c", 'hyprctl -j locked 2>/dev/null | grep -q "locked.*false"']
+        onExited: function(code) { if (code === 0 && root.held && root.engaged && !root.unlocking) { root.unlocking = true; root.relock = true; root._since = 0; letGo.start() } }      // given back first: a second one beside it is refused
+    }
+    // Fallback: if the compositor never confirms unlocked (neither confirm nor onLockStateChanged),
     // force the spent lock object down so the NEXT lock builds a fresh one (a reused spent WlSessionLock
     // renders black). Safe to destroy here: it only ever starts AFTER releaseTimer requested locked=false,
     // so it can never strand a still-locked surface. Redundant no-op when the normal teardown ran.
-    Timer { id: teardownFallback; interval: 1200; onTriggered: root.engaged = false }
+    Timer { id: teardownFallback; interval: 1600; onTriggered: root._down() }
 
     Loader {
         id: lockLoader
@@ -129,14 +198,16 @@ Scope {
             id: sessionLock
             locked: true                       // engage immediately when the Loader builds this
 
+            // hyprlock, started by lock.sh because this lock was late, has just lost the screen to this one and would stay behind
+            onSecureStateChanged: if (secure) { root.held = true; Quickshell.execDetached(["pkill", "-x", "hyprlock"]) }
             onLockStateChanged: {
                 console.log("[Selene lock] locked =", locked, "secure =", secure)
                 if (locked) {
+                    Painted.locked = true
                     Quickshell.execDetached(["touch", root.lockFlag])   // mark locked for crash-recovery
                     root.status = ""; root.failed = false; root.unlocking = false; WeatherData.fetch()
                 } else {
-                    Quickshell.execDetached(["rm", "-f", root.lockFlag])  // unlocked → clear the sentinel
-                    teardown.start()           // confirmed unlocked → safe to destroy this object
+                    confirm.running = true     // clears the marker, then lets this object go
                 }
             }
 
@@ -157,6 +228,8 @@ Scope {
                             item.unlocking = Qt.binding(function() { return root.unlocking })
                             item.status    = Qt.binding(function() { return root.status })
                             item.failed    = Qt.binding(function() { return root.failed })
+                            item.waiting   = Qt.binding(function() { return JournalState.unread })
+                            item.hintText  = Qt.binding(function() { return finger.busy ? Config.t("lock.fingerBusy") : finger.enrolled ? Config.t("lock.finger") : Config.t("lock.hint") })
                             item.submitted.connect(function() { root.authenticate(item.password) })
                             item.focusField()
                         }

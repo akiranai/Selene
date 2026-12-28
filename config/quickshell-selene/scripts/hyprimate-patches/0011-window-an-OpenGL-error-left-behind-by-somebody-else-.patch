@@ -1,0 +1,37 @@
+From 43dc483b7e4f8ae80e4839a787ccf62081d8e8d9 Mon Sep 17 00:00:00 2001
+From: akiranai <36196148+akiranai@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 02:05:53 +0100
+Subject: [PATCH] window: an OpenGL error left behind by somebody else is no
+ reason to refuse a close (selene-local)
+
+Taking the picture of the closing window asked glGetError() first and gave up on any answer.
+Hyprland and other plugins never read that flag, so one old error, from whatever drew before,
+switched the closing effect off. All other places here already drop foreign errors first.
+
+---
+ src/window/shader/ShaderRenderer.cpp | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/window/shader/ShaderRenderer.cpp b/src/window/shader/ShaderRenderer.cpp
+index 158ef368..3ae64ca6 100644
+--- a/src/window/shader/ShaderRenderer.cpp
++++ b/src/window/shader/ShaderRenderer.cpp
+@@ -25,6 +25,7 @@
+ #include "shader/hyprland/HyprShaderTarget.hpp"
+ 
+ #include "shader/GlesRuntime.hpp"
++#include "shader/GlesState.hpp"
+ #include "shader/hyprland/HyprEnvironment.hpp"
+ #include "window/hyprland/HyprContinuationOutput.hpp"
+ #include "window/shader/ShaderReceiptViewport.hpp"
+@@ -464,6 +465,7 @@ namespace hyprimate::shader {
+             // its GL state preservation; excludes host capture and GPU completion.
+             const perf::CpuScope capture_profile{
+                 {perf::Domain::Window, "shader", "close-isolation"}, perf::Phase::Capture};
++            shader::gles_detail::discard_errors();  // selene-local: foreign pending errors aren't ours
+             const CopyBindings bindings;
+             const auto source_fbo = framebuffer->getFBID();
+             if (!source_fbo || glGetError() != GL_NO_ERROR) {
+-- 
+2.56.1
+

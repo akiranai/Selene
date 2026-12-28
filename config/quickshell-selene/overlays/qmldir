@@ -28,15 +28,17 @@ SeleneControl 1.0 SeleneControl.qml
 ShortcutsVisualizer 1.0 ShortcutsVisualizer.qml
 CursorTrailOverlay 1.0 CursorTrailOverlay.qml
 IdleScreensaver 1.0 IdleScreensaver.qml
+IdleCards 1.0 IdleCards.qml
+IdleSky 1.0 IdleSky.qml
 singleton SystemTelemetry 1.0 SystemTelemetry.qml
 Astrolabe 1.0 Astrolabe.qml
 singleton SkyData 1.0 SkyData.qml
 SkyChart 1.0 SkyChart.qml
 singleton FlyoutManager 1.0 ../FlyoutManager.qml
 singleton CarouselManager 1.0 ../CarouselManager.qml
+singleton Dial 1.0 ../Dial.qml
 CarouselNav 1.0 CarouselNav.qml
 CarouselTransition 1.0 CarouselTransition.qml
-BarSlider 1.0 ../bar/BarSlider.qml
 BarFlyout 1.0 BarFlyout.qml
 singleton WeatherData 1.0 WeatherData.qml
 Meteore 1.0 Meteore.qml
@@ -45,7 +47,6 @@ singleton SleepTimerState 1.0 ../SleepTimerState.qml
 HoverHalo 1.0 HoverHalo.qml
 EclipseFlash 1.0 EclipseFlash.qml
 DiscDecor 1.0 DiscDecor.qml
-PanelDecor 1.0 PanelDecor.qml
 PanelFrame 1.0 PanelFrame.qml
 ArcanumPreview 1.0 ArcanumPreview.qml
 CardGlint 1.0 CardGlint.qml
@@ -53,6 +54,8 @@ DiscSurge 1.0 DiscSurge.qml
 DecorDivider 1.0 DecorDivider.qml
 GlowBloom 1.0 GlowBloom.qml
 singleton HistoryStore 1.0 HistoryStore.qml
+BatteryCard 1.0 BatteryCard.qml
+FingerUnlock 1.0 FingerUnlock.qml
 Cascade 1.0 Cascade.qml
 IdleBob 1.0 IdleBob.qml
 HoverLift 1.0 HoverLift.qml
@@ -64,3 +67,64 @@ Engraved 1.0 Engraved.qml
 Glint 1.0 Glint.qml
 MoonMark 1.0 MoonMark.qml
 EngravedTitle 1.0 EngravedTitle.qml
+singleton CaptureState 1.0 CaptureState.qml
+Capture 1.0 Capture.qml
+CaptureCard 1.0 CaptureCard.qml
+CaptureEditor 1.0 CaptureEditor.qml
+CaptureMarks 1.0 CaptureMarks.qml
+singleton AlmanacState 1.0 AlmanacState.qml
+AlmanacPanels 1.0 AlmanacPanels.qml
+singleton WallpaperState 1.0 ../WallpaperState.qml
+PaintedNight 1.0 PaintedNight.qml
+NightClock 1.0 NightClock.qml
+IdleNight 1.0 IdleNight.qml
+MenuLake 1.0 MenuLake.qml
+MoonWings 1.0 MoonWings.qml
+DialFace 1.0 DialFace.qml
+DiscVeil 1.0 DiscVeil.qml
+HouseMoon 1.0 HouseMoon.qml
+WordPlate 1.0 WordPlate.qml
+SoftShade 1.0 SoftShade.qml
+HintLine 1.0 HintLine.qml
+LockFarewell 1.0 LockFarewell.qml
+LockLogin 1.0 LockLogin.qml
+LockSlips 1.0 LockSlips.qml
+LockLife 1.0 LockLife.qml
+singleton LockNature 1.0 LockNature.qml
+Moonrise 1.0 Moonrise.qml
+PaintedWallpapers 1.0 PaintedWallpapers.qml
+Welcome 1.0 Welcome.qml
+singleton OrbitState 1.0 ../OrbitState.qml
+ExtensionDisc 1.0 ExtensionDisc.qml
+SelButton 1.0 SelButton.qml
+SelField 1.0 SelField.qml
+ScrollMark 1.0 ScrollMark.qml
+PageTurn 1.0 PageTurn.qml
+RowTool 1.0 RowTool.qml
+SoftEdges 1.0 SoftEdges.qml
+MoonToggle 1.0 MoonToggle.qml
+StarSlider 1.0 StarSlider.qml
+singleton ClaudeState 1.0 ../ClaudeState.qml
+singleton HiddenState 1.0 ../HiddenState.qml
+PipCard 1.0 PipCard.qml
+singleton DriveState 1.0 ../DriveState.qml
+singleton ReplayState 1.0 ../ReplayState.qml
+singleton NotebookState 1.0 ../NotebookState.qml
+Notebook 1.0 Notebook.qml
+ScreensPanel 1.0 ScreensPanel.qml
+singleton AudioState 1.0 ../AudioState.qml
+singleton HyprOptions 1.0 ../HyprOptions.qml
+singleton ScreenFilter 1.0 ../ScreenFilter.qml
+PointerSense 1.0 PointerSense.qml
+LightTurn 1.0 LightTurn.qml
+Lighter 1.0 Lighter.qml
+PaintedLake 1.0 PaintedLake.qml
+VisionNight 1.0 VisionNight.qml
+Sheet 1.0 Sheet.qml
+Dusk 1.0 Dusk.qml
+NoteCard 1.0 NoteCard.qml
+NoteSeat 1.0 NoteSeat.qml
+NoteTime 1.0 NoteTime.qml
+LevelMoon 1.0 LevelMoon.qml
+NoteBloom 1.0 NoteBloom.qml
+NoteBlooms 1.0 NoteBlooms.qml

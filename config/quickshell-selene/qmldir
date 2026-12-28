@@ -1,9 +1,15 @@
 singleton Theme 1.0 Theme.qml
 singleton Motion 1.0 Motion.qml
+SlowPhase 1.0 SlowPhase.qml
+Pause 1.0 Pause.qml
+DipText 1.0 DipText.qml
 singleton Sounds 1.0 Sounds.qml
+singleton Laptop 1.0 Laptop.qml
 singleton SleepTimerState 1.0 SleepTimerState.qml
 singleton ModalState 1.0 ModalState.qml
 singleton SkyHours 1.0 SkyHours.qml
+singleton Painted 1.0 Painted.qml
+singleton Dial 1.0 Dial.qml
 singleton PopoverManager 1.0 PopoverManager.qml
 singleton JournalState 1.0 JournalState.qml
 singleton Workspaces 1.0 Workspaces.qml
@@ -16,15 +22,14 @@ singleton BindingModel 1.0 BindingModel.qml
 Bar 1.0 bar/Bar.qml
 BarBackdrop 1.0 bar/BarBackdrop.qml
 MoonWidget 1.0 bar/MoonWidget.qml
-OrbitStat 1.0 bar/OrbitStat.qml
 StatusPopovers 1.0 overlays/StatusPopovers.qml
 ArcanumSwitcher 1.0 overlays/ArcanumSwitcher.qml
 ConstellationLauncher 1.0 overlays/ConstellationLauncher.qml
 CosmicBackdropWindow 1.0 overlays/CosmicBackdropWindow.qml
+TwigLine 1.0 overlays/TwigLine.qml
 HoverHalo 1.0 overlays/HoverHalo.qml
 EclipseFlash 1.0 overlays/EclipseFlash.qml
 DiscDecor 1.0 overlays/DiscDecor.qml
-PanelDecor 1.0 overlays/PanelDecor.qml
 PanelFrame 1.0 overlays/PanelFrame.qml
 ArcanumPreview 1.0 overlays/ArcanumPreview.qml
 DecorDivider 1.0 overlays/DecorDivider.qml
@@ -53,7 +58,6 @@ singleton FlyoutManager 1.0 FlyoutManager.qml
 singleton CarouselManager 1.0 CarouselManager.qml
 CarouselNav 1.0 overlays/CarouselNav.qml
 CarouselTransition 1.0 overlays/CarouselTransition.qml
-BarSlider 1.0 bar/BarSlider.qml
 MediaComet 1.0 bar/MediaComet.qml
 SyncWidget 1.0 bar/SyncWidget.qml
 singleton SeleneSyncState 1.0 SeleneSyncState.qml
@@ -62,8 +66,13 @@ singleton WeatherData 1.0 overlays/WeatherData.qml
 Meteore 1.0 overlays/Meteore.qml
 LockScreen 1.0 overlays/LockScreen.qml
 LockPreview 1.0 overlays/LockPreview.qml
+LockDawn 1.0 overlays/LockDawn.qml
+LockFarewell 1.0 overlays/LockFarewell.qml
+LockLogin 1.0 overlays/LockLogin.qml
 GlowBloom 1.0 overlays/GlowBloom.qml
 singleton HistoryStore 1.0 overlays/HistoryStore.qml
+BatteryCard 1.0 overlays/BatteryCard.qml
+FingerUnlock 1.0 overlays/FingerUnlock.qml
 Cascade 1.0 overlays/Cascade.qml
 IdleBob 1.0 overlays/IdleBob.qml
 HoverLift 1.0 overlays/HoverLift.qml
@@ -75,3 +84,28 @@ Engraved 1.0 overlays/Engraved.qml
 Glint 1.0 overlays/Glint.qml
 MoonMark 1.0 overlays/MoonMark.qml
 EngravedTitle 1.0 overlays/EngravedTitle.qml
+singleton Devices 1.0 Devices.qml
+singleton WallpaperState 1.0 WallpaperState.qml
+singleton OrbitState 1.0 OrbitState.qml
+Capture 1.0 overlays/Capture.qml
+CaptureCard 1.0 overlays/CaptureCard.qml
+CaptureEditor 1.0 overlays/CaptureEditor.qml
+ExtensionDisc 1.0 overlays/ExtensionDisc.qml
+singleton LunarConsoleState 1.0 overlays/LunarConsoleState.qml
+Moonrise 1.0 overlays/Moonrise.qml
+PaintedWallpapers 1.0 overlays/PaintedWallpapers.qml
+Welcome 1.0 overlays/Welcome.qml
+SelButton 1.0 overlays/SelButton.qml
+MoonToggle 1.0 overlays/MoonToggle.qml
+StarSlider 1.0 overlays/StarSlider.qml
+singleton ClaudeState 1.0 ClaudeState.qml
+singleton HiddenState 1.0 HiddenState.qml
+PipCard 1.0 overlays/PipCard.qml
+singleton DriveState 1.0 DriveState.qml
+singleton ReplayState 1.0 ReplayState.qml
+singleton NotebookState 1.0 NotebookState.qml
+Notebook 1.0 overlays/Notebook.qml
+ScreensPanel 1.0 overlays/ScreensPanel.qml
+singleton AudioState 1.0 AudioState.qml
+singleton HyprOptions 1.0 HyprOptions.qml
+singleton ScreenFilter 1.0 ScreenFilter.qml

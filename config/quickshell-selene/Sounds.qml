@@ -4,14 +4,14 @@ import Quickshell
 import Quickshell.Io
 import "."
 
-// Selene UI chimes — tiny celestial bells for the shell's key moments (disc summon /
-// eclipse, toast arrival, unlock, volume tick). Opt-in via Config.uiSounds; volume via
-// Config.uiSoundVolume. Playback is a detached pw-play so nothing ever blocks the
-// scene graph (bundled assets from scripts/build-sounds.py).
+// Selene's sounds — real instruments, very quiet, for the shell's key moments: a menu opens (open), turns into another
+// one (change), closes (close); a message (message, urgent), a reminder that rings (reminder), lock, unlock, wrong
+// password (wrong), something saved (saved), and the volume, whose notes climb with the level (tick-0 … tick-10).
+// Opt-in via Config.uiSounds; volume via Config.uiSoundVolume. Playback is a detached pw-play so nothing ever blocks
+// the scene graph (bundled assets from scripts/build-sounds.py).
 //
-// User overrides (decor-pack pattern): drop same-named WAVs in
-// ~/.config/selene/sounds/ — summon.wav, eclipse.wav, toast.wav, unlock.wav,
-// tick.wav — and they win over the bundled ones. Restart the shell after adding.
+// User overrides (decor-pack pattern): drop same-named WAVs in ~/.config/selene/sounds/ and they win over the bundled
+// ones; one tick.wav serves for every level. The names of before 2026-12-28 still work. Restart the shell after adding.
 QtObject {
     id: root
 
@@ -27,11 +27,10 @@ QtObject {
             root.userFiles = m; root.lsProc._l = []
         }
     }
+    readonly property var _once: ({ open: "summon", close: "eclipse", message: "toast", saved: "sparkle" })
     function pathFor(name) {
-        var f = name + ".wav"
-        return (userFiles && userFiles[f])
-            ? Quickshell.env("HOME") + "/.config/selene/sounds/" + f
-            : Quickshell.shellPath("assets/sounds/" + f)
+        var own = [name, _once[name]].find(function(n) { return n && root.userFiles[n + ".wav"] })
+        return own ? Quickshell.env("HOME") + "/.config/selene/sounds/" + own + ".wav" : Quickshell.shellPath("assets/sounds/" + name + ".wav")
     }
 
     function play(name) {
@@ -42,10 +41,18 @@ QtObject {
     // rate-limited volume blip — sink-volume changes arrive in bursts while
     // dragging an arc / scrolling a pip, so cap at one tick per 90 ms
     property double _lastTick: 0
-    function tick() {
+    function tick(level) {
         var now = Date.now()
         if (now - _lastTick < 90) return
         _lastTick = now
-        play("tick")
+        play(userFiles["tick.wav"] ? "tick" : "tick-" + Math.max(0, Math.min(10, Math.round(level * 10))))
+    }
+    // from one menu to the next: with the arrow held down only now and then
+    property double _lastChange: 0
+    function change() {
+        var now = Date.now()
+        if (now - _lastChange < 240) return
+        _lastChange = now
+        play("change")
     }
 }

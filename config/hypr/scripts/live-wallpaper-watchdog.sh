@@ -25,7 +25,7 @@ for out in $connected; do
     case "$val" in
         we:*)
             # a power-saver-STOPPED renderer is still a live process → pgrep finds it → not restarted
-            if ! pgrep -f -- "linux-wallpaperengine.*screen-root $out" >/dev/null 2>&1; then
+            if ! pgrep -f -- "linux-wallpaperengine.*screen-root $out( |\$)" >/dev/null 2>&1; then
                 echo "[watchdog] restarting renderer on $out (${val#we:})"
                 "$SCRIPTS/apply-live-wallpaper.sh" "$out" "${val#we:}"
             fi ;;
@@ -38,7 +38,7 @@ done
 # would otherwise accumulate forever (and clutter the per-app audio mixer). Keep the
 # most-recently-started renderer, reap the rest.
 for out in $connected; do
-    mapfile -t pids < <(pgrep -f -- "linux-wallpaperengine.*screen-root $out" 2>/dev/null)
+    mapfile -t pids < <(pgrep -f -- "linux-wallpaperengine.*screen-root $out( |\$)" 2>/dev/null)
     [ "${#pids[@]}" -le 1 ] && continue
     keep="$(ps -o pid= --sort=start_time -p "${pids[*]}" 2>/dev/null | tail -n1 | tr -d ' ')"
     for p in "${pids[@]}"; do

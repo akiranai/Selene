@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build/update the hyprimate Hyprland plugin (window open/close shader effects).
-# Selene's seven effects (stardust, comet, aurora, moonrise, dawn, constellation, void)
-# are hyprimate effect packages in ~/.config/hypr/effects/; hyprland.lua loads the .so
-# by hand and selects the packages from selene.json (Settings ▸ Motion).
+# Selene's effects (petals, fireflies, leaves, northern light, butterflies, stars,
+# golden dust, void) are hyprimate effect packages in ~/.config/hypr/effects/; hyprland.lua
+# loads the .so by hand and selects the packages from selene.json (Settings ▸ Windows).
 #
 # Builds against the SYSTEM Hyprland headers - re-run after every Hyprland upgrade,
 # including pkgrel-only rebuilds (a stale .so refuses to load; hyprland.lua then just
@@ -23,7 +23,11 @@
 #  - built-in styles get per-event choices (window.open.style / window.close.style),
 #    so open and close can each use a different built-in;
 #  - windows with Hyprland's no_anim rule get no open/close effect (Steam's menus are
-#    separate XWayland windows, so every menu hover replayed the effect).
+#    separate XWayland windows, so every menu hover replayed the effect);
+#  - the effect of a closing window never came after a login: the plugin, loaded with the
+#    config file, heard of the closing before Hyprland had put the window's glow away, so
+#    its measure did not fit the picture and it gave up. It now listens last;
+#  - it also gave up whenever somebody else had left an unread GL error behind.
 set -euo pipefail
 
 REPO="https://github.com/JustinBacher/hyprimate"
@@ -50,11 +54,31 @@ if [ "$(git -C "$SRC" rev-parse --abbrev-ref HEAD)" != selene-local ] \
     git -C "$SRC" -c user.name=selene -c user.email=selene@localhost am --quiet "$PATCHES"/*.patch
 fi
 
-cmake -S "$SRC" -B "$SRC/build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF
-cmake --build "$SRC/build" --target hyprimate
+# Refuse to install a plugin built for another Hyprland. Hyprland compares the commit hash
+# and each hypr* library version compiled into the plugin; those are string literals in
+# the .so, so every one from the installed headers must be present.
+check_stamp() {  # check_stamp <plugin.so>
+    local h=/usr/include/hyprland/src/version.h have want
+    have="$(strings "$1")"
+    for want in $(sed -n 's/^#define \(GIT_COMMIT_HASH\|AQUAMARINE_VERSION\|HYPRUTILS_VERSION\|HYPRGRAPHICS_VERSION\|HYPRCURSOR_VERSION\|HYPRLANG_VERSION\) *"\(.*\)"/\2/p' "$h"); do
+        if ! grep -qxF "$want" <<<"$have"; then
+            echo "built plugin does not match the installed Hyprland (missing $want) - not installing" >&2
+            exit 1
+        fi
+    done
+}
+
+# --fresh: re-detect Hyprland every time. A cached configure once pinned the headers to
+# hyprpm's copy (/var/cache/hyprpm/.../headersRoot), which never follows a system update.
+cmake --fresh -S "$SRC" -B "$SRC/build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF
+# --clean-first: pacman keeps the headers' packaging-time dates, so an incremental build
+# misses a dependency bump (e.g. hyprgraphics 0.7 -> 0.8) and the plugin keeps the old
+# version stamp; Hyprland then refuses it with "version mismatch".
+cmake --build "$SRC/build" --target hyprimate --clean-first
 
 SO="$(find "$SRC/build" -name 'hyprimate.so' -type f -print -quit)"
 [ -n "$SO" ] || { echo "build produced no hyprimate.so" >&2; exit 1; }
+check_stamp "$SO"
 mkdir -p "$OUT"
 install -m755 "$SO" "$OUT/hyprimate.so"
 echo "installed: $OUT/hyprimate.so"

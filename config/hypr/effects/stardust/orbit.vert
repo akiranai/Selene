@@ -1,0 +1,10 @@
+out vec2 hypr_uv;     // the plugin wants it
+out vec2 vAt; out vec4 vOwn, vH, vHow;
+void main() {   // every grain finds its way into a ring round the window
+    hypr_uv = vec2(0.0); vec2 k = FX_QUAD[gl_VertexID % 6] * 2.0 - 1.0, cell, dims; vAt = k; vOwn = vH = vHow = vec4(0.0); gl_Position = fxPark(); if (!fxCell(gl_InstanceID, vec2(15.0), 5200, cell, dims)) return;
+    vec2 size = hypr_size / dims; vec4 h = vec4(fxH22(cell + hypr_seed.xy * 61.0), fxH22(cell * 1.7 + 9.0 + hypr_seed.zw * 13.0)); vec2 home = (cell + 0.5 + (h.xy - 0.5) * 0.9) * size; float g = fxGone(), u = U(), w = whenGone(home) * 0.92, a = (g - w) / max(1.0 - w, 0.1); if (a <= 0.0) return;
+    vec2 m = ringHeart(g), q = home - ringHeart(w); float band = 0.33 + 0.085 * floor(h.x * 5.0) + 0.060 * h.w * h.w, R = band * mix(1.12, 0.74, smoothstep(0.25, 1.0, g)) * (1.0 + 0.55 * h.y * h.y * smoothstep(0.86, 1.0, g)), th = atan(q.y, q.x) + spin() * (g - w) * 3.4 * pow(0.45 / band, 1.5) + spin() * 0.5 * fxEase(fxSat(a * 2.0));
+    vec2 ring = fxRot(TILT) * (vec2(cos(th), sin(th) * FLATNESS) * R * u); float into = fxEase(fxSat((g - w) / (0.16 + 0.12 * h.y))), deep = sin(th); vec2 p = mix(home + normalize(q + 0.01) * u * 0.05 * fxSat((g - w) * 9.0), m + ring, into);
+    float hid = max(smoothstep(-0.006 * u, 0.012 * u, edge(p, g)), smoothstep(0.0, 0.40, deep)), big = step(0.965, fxH1(h.w * 77.0 + h.x * 13.0)), s = u * mix(0.0021 + 0.0022 * h.y, 0.016 + 0.014 * h.y, big) * (1.0 + 0.40 * deep * into); vec4 own = fxWin(home);
+    vOwn = vec4(own.a > 0.0 ? own.rgb / own.a : uMid, own.a * hid * smoothstep(0.0, 0.03, g - w) * (1.0 - smoothstep(0.84 + 0.10 * h.y, 0.92 + 0.08 * h.y, g)) * (0.72 + 0.28 * deep) * fxInTarget(p)); vH = h; vHow = vec4(a * 1.6, big, 0.0, 0.0); gl_Position = fxClip(p + k * max(s, 1.1));
+}

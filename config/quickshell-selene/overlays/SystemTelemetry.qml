@@ -5,7 +5,7 @@ import Quickshell.Io
 import QtQuick
 
 // Astrolabe data bridge. Runs scripts/telemetry.sh as a long-lived process emitting one
-// JSON tick per line (1 Hz) and exposes the parsed metrics as reactive properties, plus
+// JSON tick per line (1 Hz; a new order or beat is written to it) and exposes the parsed metrics as reactive properties, plus
 // derived aggregates (cpuPct/netMbps/diskPct) and 60-sample rolling history buffers that
 // drive the constellation cards' comet-tail sparklines. Only runs while the Astrolabe
 // surface is open (start()/stop() gated by Astrolabe.qml). See ASTROLABE-CONSTELLATION.md.
@@ -25,18 +25,22 @@ QtObject {
     property string uptime: ""
     property int procs: 0
     property int zombie: 0
-    property var top: []          // [{name, pct}]
-    property var temps: []        // [{name, c}] all hwmon sensors (TEMP detail view)
+    property var top: []          // [{name, pct, pid}] pct: part of the whole PC, or of its memory
+    property string topBy: ""     // the order this list really has: cpu | mem
+    property var temps: []        // [{name, c}] one per device; name: a known kind (cpu, drive …) or the chip's own name
     property string host: "selene"
     property int gpuPct: -1       // -1 = unavailable
     property int batPct: -1       // -1 = no battery
     property bool live: false
+    property bool known: false    // there are figures, and they are not from an earlier look
+    property var ended: []        // ended from the menu; the list is looked up every few seconds, they would stand in it until then
+    function gone(pid) { ended = ended.concat([pid]); top = top.filter(function(p) { return p.pid !== pid }) }
 
     // ── derived aggregates (one value per constellation card) ──
     property real cpuPct: 0       // mean core utilisation
     property real netDown: 0      // Mb/s in
     property real netUp: 0        // Mb/s out
-    property real diskPct: 0      // root (or busiest) volume use
+    property real diskPct: 0      // root (or busiest) volume use; -1 = none found
 
     // ── 60-sample rolling history (newest last) → comet sparklines ──
     property var cpuHist:  []
@@ -50,16 +54,19 @@ QtObject {
     function _push(a, v) { var b = a.slice(); b.push(v); if (b.length > 60) b.shift(); return b }
 
     property bool _active: false   // Astrolabe open → feed should be running
-    function start() { _active = true; feed.running = true }
+    property double _last: 0
+    function start() {
+        // the small graphs are about the last minute: what is left from an earlier look does not belong in them
+        if (Date.now() - _last > 6000 * Math.max(1, Config.astrolabeRefresh)) { cpuHist = []; ramHist = []; swapHist = []; netHist = []; diskHist = []; tempHist = []; gpuHist = []; batHist = []; top = []; known = false }
+        ended = []; _active = true; feed.running = true
+    }
     function stop()  { _active = false; feed.running = false; live = false }
-    // Restart the feed when poll-rate / sort change while open (the command arg is read once at spawn).
-    function _bounce() { if (_active) { feed.running = false; bounceTimer.restart() } }
-    // 400ms: long enough that slider-dragging the refresh rate can't stack feed restarts
+    // the feed ended by itself while the menu is open: start it again a little later
     property Timer _bounceTimer: Timer { id: bounceTimer; interval: 400; onTriggered: if (t._active) feed.running = true }
     property Connections _cfg: Connections {
         target: Config
-        function onAstrolabeRefreshChanged() { t._bounce() }
-        function onAstrolabeTopSortChanged()  { t._bounce() }
+        function onAstrolabeRefreshChanged() { if (t.feed.running) t.feed.write(Config.astrolabeRefresh + "\n") }
+        function onAstrolabeTopSortChanged()  { if (t.feed.running) t.feed.write(Config.astrolabeTopSort + "\n") }
     }
 
     // ── bar net-pill lite sampler — independent of the Astrolabe feed above.
@@ -107,6 +114,7 @@ QtObject {
 
     property Process feed: Process {
         running: false
+        stdinEnabled: true
         command: ["bash", Quickshell.shellPath("scripts/telemetry.sh"),
                   String(Config.astrolabeRefresh), Config.astrolabeTopSort]
         stdout: SplitParser {
@@ -115,6 +123,8 @@ QtObject {
                 if (!line) return
                 try {
                     var d = JSON.parse(line)
+                    t.top = (d.top || []).filter(function(p) { return t.ended.indexOf(p.pid) < 0 }); t.topBy = d.top_by || ""
+                    if (d.again) return          // the same figures, only the list has another order
                     t.cores   = d.cores   || []
                     t.ramPct  = d.ram_pct  || 0
                     t.swapPct = d.swap_pct || 0
@@ -127,7 +137,6 @@ QtObject {
                     t.uptime  = d.uptime   || ""
                     t.procs   = d.procs    || 0
                     t.zombie  = d.zombie   || 0
-                    t.top     = d.top      || []
                     t.temps   = d.temps    || []
                     t.host    = d.host     || "selene"
                     t.gpuPct  = (d.gpu_pct === undefined ? -1 : d.gpu_pct)
@@ -142,7 +151,7 @@ QtObject {
                     for (var j = 0; j < t.net.length; j++) { nd += (t.net[j].rx_mbps || 0); nu += (t.net[j].tx_mbps || 0) }
                     t.netDown = nd; t.netUp = nu
 
-                    var dp = 0
+                    var dp = -1
                     for (var k = 0; k < t.storage.length; k++) {
                         if (t.storage[k].mount === "/") { dp = t.storage[k].used_pct; break }
                         if (t.storage[k].used_pct > dp) dp = t.storage[k].used_pct
@@ -154,12 +163,12 @@ QtObject {
                     t.ramHist  = t._push(t.ramHist,  t.ramPct)
                     t.swapHist = t._push(t.swapHist, t.swapPct)
                     t.netHist  = t._push(t.netHist,  t.netDown + t.netUp)
-                    t.diskHist = t._push(t.diskHist, t.diskPct)
+                    t.diskHist = dp < 0 ? [] : t._push(t.diskHist, dp)
                     t.tempHist = t._push(t.tempHist, t.cpuTemp)
-                    t.gpuHist  = t._push(t.gpuHist,  Math.max(0, t.gpuPct))
-                    t.batHist  = t._push(t.batHist,  Math.max(0, t.batPct))
+                    t.gpuHist  = t.gpuPct < 0 ? [] : t._push(t.gpuHist, t.gpuPct)
+                    t.batHist  = t.batPct < 0 ? [] : t._push(t.batHist, t.batPct)
 
-                    t.live = true
+                    t.live = true; t.known = true; t._last = Date.now()
                 } catch (e) { /* partial line — ignore */ }
             }
         }

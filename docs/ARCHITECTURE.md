@@ -93,7 +93,7 @@ close animation plays (a `visible:` binding to open-state alone hard-pops).
 
 Long-lived: cursor poll (`hyprctl cursorpos` loop, 20Hz, trail-gated), cava
 (console open + playing), `telemetry.sh` (astrolabe open). Periodic: weather/Kp/TLE
-curl fetches (all `--max-time 8`), nmcli/ddcutil/pw probes. One-shot: pw-play chimes,
+curl fetches (all `--max-time 8`), ddcutil/pw probes (Wi-Fi needs none: `NetState` listens to NetworkManager). One-shot: pw-play chimes,
 apply-palette.sh, parse-binds.py/rebind.py, cliphist, grim/grimblast, icon-resolve.py.
 Convention: anything calling back into `qs ipc` is wrapped in `timeout 3`.
 

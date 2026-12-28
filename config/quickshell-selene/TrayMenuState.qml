@@ -1,15 +1,20 @@
 pragma Singleton
+import "."
 import QtQuick
 
-// Holds the currently-open system-tray context menu (the SNI DBus menu an app provides —
-// Ouvrir / Fermer / Quitter …). The bar sets it on right-click; the TrayMenu surface renders
-// it via a QsMenuOpener, Selene-themed.
+// The menu of a tray icon that is open now: an app's own menu (DBus), shown by overlays/TrayMenu.qml under the icon that was pressed.
 QtObject {
     property var  handle: null     // DBusMenuHandle of the tray item
-    property real anchorX: 0        // screen-x of the clicked tray icon
+    property real anchorX: 0        // the middle of the icon on its screen
     property var  screen: null
     property bool open: false
+    property real foot: 0            // its lower edge while it is open, in its layer (which begins below the bar)
+    signal called()                  // by an icon, also while the menu of another one is open
 
-    function openAt(h, x, scr) { handle = h; anchorX = x; screen = scr; open = true }
+    function openAt(h, x, scr) {
+        if (open && h === handle && scr === screen) { close(); return }
+        ModalState.leave(); FlyoutManager.closeNow(); PopoverManager.close()
+        handle = h; anchorX = x; screen = scr; open = true; called()
+    }
     function close() { open = false }
 }

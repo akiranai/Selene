@@ -99,7 +99,7 @@ void main() {
     // anchored to the crown in texture space; the quad's extra headroom (topExt)
     // gives it sky to bloom into — the gaussian dies naturally before the edge,
     // with a thin guard at the very border as belt-and-suspenders
-    float env   = exp(-dot(pc, pc)) * smoothstep(0.0, 0.02, uv.y) * smoothstep(0.30, 0.06, uvT.y);
+    float env   = exp(-dot(pc, pc)) * smoothstep(0.0, 0.02, uv.y) * (1.0 - smoothstep(0.06, 0.30, uvT.y));
     float pn    = fbm(uvT * vec2(4.5, 7.0) + dOff + vec2(0.0, t * 1.9));
     float plume = env * pn * pn * (0.5 + 0.5 * boost) * (1.0 + 1.5 * flash) * plumeAmp;
     col += mix(crystalC.rgb, starC.rgb, pn * 0.6) * plume * 1.8;
@@ -118,10 +118,13 @@ void main() {
     float ember  = espark * etwk * egate * (0.5 + 0.5 * boost) * fireAmp;
     col += mix(goldC.rgb, crystalC.rgb, step(0.5, fract(eh * 3.0))) * ember * 1.6;
 
-    // gold sparkle pops riding the highlight (the flash showers extra pops everywhere)
+    // gold sparkle pops riding the highlight (the flash showers extra pops everywhere):
+    // round points that swell and fade, not whole cells that switch
     float cellSeed = hash(floor(uvT * 40.0) + floor(t * 3.0) + seed);
-    float pop      = step(0.995, cellSeed) * rimA * head * boost
-                   + step(0.96, cellSeed) * rimA * flash;
+    vec2  sp       = fract(uvT * 40.0) - 0.5;
+    float pop      = (step(0.995, cellSeed) * rimA * head * boost
+                   + step(0.96, cellSeed) * rimA * flash)
+                   * exp(-dot(sp, sp) * 18.0) * sin(3.14159265 * fract(t * 3.0));
     col += goldC.rgb * pop * 2.2;
     float popA = pop * 0.9;
 

@@ -14,6 +14,7 @@ Item {
     id: root
     property int  code: 0          // WMO weather code (WeatherData.code)
     property real wind: 0          // km/h — tilts precipitation, speeds the fog
+    property bool day: true        // the sun is up (WeatherData.isDay)
     property bool active: true
     property bool foreground: false
 
@@ -23,7 +24,7 @@ Item {
     readonly property bool isSnow:   (code >= 71 && code <= 77) || code === 85 || code === 86
     readonly property bool isFog:    code === 45 || code === 48
     readonly property bool isCloudy: code === 2 || code === 3
-    readonly property bool isClearDay: { var h = new Date().getHours(); return code <= 1 && h >= 7 && h < 20 }
+    readonly property bool isClearDay: day && (code === 0 || code === 1)
     readonly property bool runFx: active && Motion.on
 
     // light drizzle → downpour

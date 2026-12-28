@@ -33,15 +33,15 @@ QtObject {
         var wv = Hyprland.workspaces ? Hyprland.workspaces.values : []
         for (var i = 0; i < wv.length; i++) {
             var ipc = wv[i] ? wv[i].lastIpcObject : null
-            if (!ipc || ipc.id <= 0) continue                  // skip special workspaces
-            if (!bm[ipc.monitor]) bm[ipc.monitor] = []
-            bm[ipc.monitor].push({ id: ipc.id, name: ipc.name, windows: ipc.windows })
+            if (!ipc || !(ipc.id > 0)) continue                // skip special and named ones (newer Hyprland gives those no id at all)
+            var mon = wv[i].monitor ? wv[i].monitor.name : ipc.monitor      // ipc is old news after an unplug
+            if (!bm[mon]) bm[mon] = []
+            bm[mon].push({ id: ipc.id, name: wv[i].name || ipc.name, windows: ipc.windows })
         }
         for (var k in bm) bm[k].sort(function(x, y){ return x.id - y.id })
         return bm
     }
 
-    function activeFor(mon) { return active[mon] !== undefined ? active[mon] : -1 }
     function listFor(mon)   { return byMon[mon] || [] }
     // Lua Hyprland: `dispatch workspace N` errors (parsed as Lua); use the Lua dispatch API.
     function go(id)         { Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({workspace=\"" + id + "\"})"]) }

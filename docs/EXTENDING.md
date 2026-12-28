@@ -1,5 +1,25 @@
 # Extending Selene — cookbooks
 
+## Without touching Selene: extensions, chips and commands
+
+**An extension** is a folder with one file, `~/.config/selene/extensions/<name>/Extension.qml`, turned on in
+Settings, Orbit. Start from [extension-example/dice](extension-example/dice/Extension.qml), which uses everything:
+
+| In your `QtObject` | What it does |
+|---|---|
+| `required property var selene` | given to you: `gold crystal rose text muted panel font serif motion language`, `exec([…])`, `notify(title, text)`, `openDisc(name)`, `closeDisc()` |
+| `property Component chip` | shown in the bar, at most 220 × 20 |
+| `function search(q)` and `function run(item)` | launcher results `[{title, subtitle, icon}]`; called at each key, so be quick |
+| `property Component disc`, `property string title` | a disc, 380 × 340 inside; `qs ipc -c selene call extension open <name>` |
+
+A mistake is shown under its switch in Settings. An extension that takes Selene down while starting stays off next time.
+It runs with all your rights: read it before turning it on. After editing one, restart with `scripts/selene-reload.sh`.
+
+**A chip from a script:** `qs ipc -c selene call chip set backup cloud_sync "3 files" gold`, then `chip clear backup`.
+The icon is a Material Symbols name or codepoint; the colour a theme colour or `#rrggbb`.
+
+**A command on an event:** Settings, Orbit. It is given `SELENE_EVENT` and `SELENE_VALUE`.
+
 ## Add a carousel surface
 
 1. **Create** `overlays/MySurface.qml` — copy the skeleton of a small one
@@ -41,13 +61,17 @@
 2. Bake: `/usr/lib/qt6/bin/qsb --glsl "100es,120,150" --hlsl 50 --msl 12 -O x.frag -o x.frag.qsb`
 3. Respect the animation invariants in MODULES/shaders.md (phase clock, spatial
    tints, no event-tied decaying warps).
+   - **Loops that never stop use `SlowPhase`**, not `loops: Animation.Infinite`: that redraws its whole
+     window at the monitor's refresh rate for as long as it runs. Opens, hovers and flares keep real animations.
+   - **An item in a closed panel still has `visible: true`.** Gate on the panel's own `root.visible`, or in a
+     shared piece on `Window.window.visible`. And a bare `visible` inside an animation is not the item
+     it sits in; use an id. `scripts/selene-check.sh` fails when the shell costs too much at rest.
 4. `scripts/selene-reload.sh`.
 
 ## Add a decor pack
 
 A folder of PNG slots under `assets/decor/<pack>/` (or the user dir):
-`disc-frame`, `rune-ring`, `divider`, `corner-filigree`, `moon-cradle`,
-optional `sky`. Select via Config (`decorPack`) /
+`disc-frame`, `rune-ring`, `divider`, `moon-cradle`, optional `sky`. Select via Config (`decorPack`) /
 SeleneControl ▸ Surfaces. `Config.decorUrl(slot)` resolves slots; missing slots
 degrade gracefully. Give images sane sizes — they're decoded at display size by
 the Decor components.

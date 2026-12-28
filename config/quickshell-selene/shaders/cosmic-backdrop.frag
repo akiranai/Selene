@@ -89,7 +89,7 @@ float starLayer(vec2 uv, float density, float threshold) {
     float amp  = 0.20 + 0.5 * r2;                 // some barely shimmer, some pulse hard
     float tw   = (1.0 - amp) + amp * sin(iTime * rate + ph);
     float size = 0.035 + 0.05 * r2;               // small, varied apparent size (crisp dots)
-    return smoothstep(size, 0.0, d) * tw * density;
+    return (1.0 - smoothstep(0.0, size, d)) * tw * density;
 }
 
 // ─── occasional shooting stars (meteor streaks) ─────────────────────
@@ -135,7 +135,7 @@ vec3 streaks(vec2 uv, vec2 ar, out vec2 warp) {
             float h    = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
             float dist = length(pa - ba * h);
             float w    = 0.003 + 0.0022 * bright;          // brighter meteors read thicker
-            float core = smoothstep(w, 0.0, dist);
+            float core = (1.0 - smoothstep(0.0, w, dist));
             float life = sin(prog * 3.14159265);
             // per-lane tint (i=0 cool-blue, 1 magenta, 2 warm-gold) → warm end with rnd.x
             vec3  laneCol = i == 0 ? vec3(0.72, 0.85, 1.0)
@@ -151,10 +151,10 @@ vec3 streaks(vec2 uv, vec2 ar, out vec2 warp) {
         float s  = dot(a - start, dir);                    // arc position along the path
         float sc = clamp(s, 0.0, headDist);
         float perp     = length((a - start) - dir * sc);
-        float perpFall = smoothstep(0.17, 0.0, perp);
+        float perpFall = (1.0 - smoothstep(0.0, 0.17, perp));
         // smooth along-path window — fade in from the start, fade out *just behind* the
         // head, so there's no hard edge where the disturbance ends.
-        float alongFall = smoothstep(0.0, 0.07, s) * smoothstep(headDist, headDist - 0.12, s);
+        float alongFall = smoothstep(0.0, 0.07, s) * (1.0 - smoothstep(headDist - 0.12, headDist, s));
         float passLocal = (sc / travel) * dur;             // local time the head was at sc
         float elapsed   = max(0.0, (local - passLocal) * period);  // seconds since passing
         float fade  = exp(-elapsed / 2.4);                 // slow dissipation, no snap-back
@@ -189,7 +189,7 @@ vec3 carouselComet(vec2 uv, vec2 ar, out vec2 warp) {
     float flightT = max(sweepFlight, 0.05);
     float fl    = clamp(sweep / flightT, 0.0, 1.0);        // flight progress (head freezes at exit)
     vec2 head   = mix(startP, endP, fl);
-    float life  = smoothstep(0.0, 0.12, fl) * smoothstep(1.0, 0.82, fl);
+    float life  = smoothstep(0.0, 0.12, fl) * (1.0 - smoothstep(0.82, 1.0, fl));
 
     float bright  = 1.3 + 2.0 * r3 * r3;                   // mostly bright, occasionally brilliant
     float tailLen = 0.22 + 0.22 * r4;
@@ -202,7 +202,7 @@ vec3 carouselComet(vec2 uv, vec2 ar, out vec2 warp) {
     float h    = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
     float dist = length(pa - ba * h);
     float w    = 0.004 + 0.004 * r3;                       // brighter reads a touch thicker
-    float core = smoothstep(w, 0.0, dist);
+    float core = (1.0 - smoothstep(0.0, w, dist));
     vec3  col  = tint * core * pow(h, 1.5) * life * bright;
 
     // NO smoke wake: any decaying warp must eventually return the displaced smoke
@@ -232,7 +232,7 @@ float cometWipe(vec2 a, vec2 ar, float wob) {
     float wfl   = clamp(sweep / wipeT, 0.0, 1.0);
     float curS  = dot(mix(startP, endP, wfl) - startP, dir);
     float s     = dot(a - startP, dir);
-    float m     = smoothstep(curS + 0.45, curS - 0.45, s + wob);
+    float m     = (1.0 - smoothstep(curS - 0.45, curS + 0.45, s + wob));
     // off-axis corners can sit past the exit point — force-complete by wipe end
     return max(m, smoothstep(0.88, 1.0, wfl));
 }

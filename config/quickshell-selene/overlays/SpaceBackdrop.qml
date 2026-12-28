@@ -1,5 +1,6 @@
 import "."
 import QtQuick
+import QtQuick.Window
 import QtQuick.Effects
 
 // Shared "deep space" backdrop — an animated cosmic nebula (CosmicBackdrop) behind
@@ -75,12 +76,17 @@ Item {
         // living sky — slow Ken-Burns breathe + gentle pointer parallax (toggleable).
         // Reference via `skyBox`, not `parent` — Animation/Translate objects are not Items,
         // their `parent` is not this Item and resolves undefined
-        readonly property bool drifting: Config.skyDrift && Motion.on && Config.animations && bg.skyOn
-        property real kb: 0
-        SequentialAnimation on kb {
-            running: skyBox.drifting; loops: Animation.Infinite
-            NumberAnimation { to: 1; duration: 34000; easing.type: Easing.InOutSine }
-            NumberAnimation { to: 0; duration: 34000; easing.type: Easing.InOutSine }
+        readonly property bool drifting: Config.skyDrift && !Motion.light && Motion.on && Config.animations && bg.skyOn
+                                         && (Window.window ? Window.window.visible : false)   // not behind a closed panel
+        // on the nebula's capped steps (Config.animFps): a free-running animation here would have the whole
+        // window drawn at the screen's full rate, and the cap would save nothing
+        property real t: 0
+        readonly property real kb: 0.5 - 0.5 * Math.cos(Math.PI * t / 34)
+        FrameAnimation {
+            running: skyBox.drifting
+            property real acc: 0
+            onRunningChanged: acc = 0
+            onTriggered: { acc += frameTime; if (acc + 0.0005 < 1 / Math.max(24, Config.animFps)) return; skyBox.t = (skyBox.t + Math.min(acc, 0.1)) % 68; acc = 0 }
         }
         scale: 1.02 + (drifting ? 0.05 * kb : 0)
         transform: Translate {
@@ -117,7 +123,7 @@ Item {
                 source: bg.skyUrl
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true; smooth: true
-                sourceSize.width: 2560
+                sourceSize.width: Math.min(3840, Math.max(2560, Math.ceil((bg.width + 48) * Screen.devicePixelRatio)))   // sharp on wide screens
             }
         }
         Component {

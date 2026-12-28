@@ -11,7 +11,8 @@ import QtQuick
 // fullscreen 240-iteration loops would be far too heavy). Reduced motion → no particles.
 PanelWindow {
     id: root
-    visible: CarouselManager.transitioning
+    // on the lake the clock itself stays: no light in its middle, and no window to build in the middle of a change
+    visible: CarouselManager.transitioning && Config.menuScene === "nebula" && !CarouselManager.reduced
 
     // drive the carousel from outside (keybinds, scripts, tests)
     IpcHandler {

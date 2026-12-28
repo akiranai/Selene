@@ -35,13 +35,34 @@ hl.monitor({
     scale    = "auto",
 })
 
+-- Which screen is which: the main one (workspaces 1-10, games) first. Settings, Screens writes another
+-- order to screen-order, one name per line; scripts/workspace-switch.sh reads the same file.
+local screens = { "DP-2", "DP-1" }
+do
+    local f = io.open(os.getenv("HOME") .. "/.config/selene/screen-order")
+    if f then
+        local mine = {}
+        for name in f:lines() do if name:match("^[%w_.-]+$") then mine[#mine + 1] = name end end
+        f:close()
+        if #mine > 0 then screens = mine end
+    end
+end
+
+-- The layout chosen in Settings, Screens (scripts/screens.py writes it): it wins over the blocks above
+do
+    local mine = os.getenv("HOME") .. "/.config/selene/screens.lua"
+    local f = io.open(mine)
+    if f then f:close(); pcall(dofile, mine) end
+end
+
 ---------------------
 ---- MY PROGRAMS ----
 ---------------------
 
 -- Set programs that you use
 local terminal    = "kitty"
-local fileManager = "kitty --class yazi -e yazi"
+local fileManager = "sh -c 'command -v luciole >/dev/null && exec luciole || exec kitty --class yazi -e yazi'"  -- Luciole (AUR luciole-git), else Yazi
+local termFiles   = "kitty --class yazi -e yazi"  -- Yazi in kitty: Super+Shift+E
 local menu        = "wofi --show drun"
 
 
@@ -53,39 +74,41 @@ local menu        = "wofi --show drun"
 
 -- XWayland primary monitor = the ultrawide. Wine/Proton games (Diablo III via Battle.net,
 -- Valheim…) open on the X11 primary and only list ITS resolutions; with none set, XWayland
--- puts DP-1 at 0,0 and games pick the 1440p screen. The flag resets whenever outputs change
+-- puts the other screen at 0,0 and games pick that one. The flag resets whenever outputs change
 -- (hotplug, DPMS wake, XWayland restart), so re-assert it on those events too.
 local function setXPrimary()
-    hl.exec_cmd("bash -c 'sleep 1; xrandr --output DP-2 --primary'")
+    hl.exec_cmd("bash -c 'sleep 1; xrandr --output " .. screens[1] .. " --primary'")
 end
 hl.on("monitor.added", setXPrimary)
 hl.on("monitor.layout_changed", setXPrimary)
+-- laptop: a monitor pulled out while the lid is shut must not leave every screen off
+-- and the layout kept for the screens now plugged in comes back
+local screensApply = "python3 ~/.config/quickshell/selene/scripts/screens.py apply"
+hl.on("monitor.added", function() hl.exec_cmd(screensApply) end)
+hl.on("monitor.removed", function() hl.exec_cmd("bash -c '~/.config/hypr/scripts/lid.sh check; " .. screensApply .. "'") end)
+-- the workspace you were on follows you to the screen that stays
+pcall(dofile, (os.getenv("XDG_CONFIG_HOME") or os.getenv("HOME") .. "/.config") .. "/hypr/unplugged.lua")
 
 hl.on("hyprland.start", function()
     setXPrimary()
-    -- hyprimate loaded at first parse leaves its shader close effects dead (opens work);
-    -- reloading it once the session is up fixes it — see the script's header.
-    hl.exec_cmd("bash -c '~/.config/hypr/scripts/hyprimate-late-load.sh'")
     -- Wallpaper: awww daemon (renamed from swww). hyprpaper is no longer used.
     -- Per-monitor choices live in ~/.config/selene/selene.json (wallpapersByScreen),
     -- set via Selene Control ▸ Apparence; apply-wallpapers.sh restores them at login.
     -- A "we:<id>" choice is a Wallpaper Engine live wallpaper (linux-wallpaperengine);
     -- kill any orphaned renderers so apply-wallpapers.sh can respawn them cleanly.
-    hl.exec_cmd("bash -c 'pkill hyprpaper; pkill linux-wallpaperengine; awww-daemon &'")
+    hl.exec_cmd("bash -c 'pkill -x hyprpaper; pkill -f \"^[^ ]*linux-wallpaperengine \"; awww-daemon &'")
     hl.exec_cmd("bash -c '~/.config/hypr/scripts/apply-wallpapers.sh'")
     hl.exec_cmd("xdg-desktop-portal-hyprland")
     -- hypridle: drives idle-lock + lock-on-sleep via Selene's QML lock (was never autostarted →
     -- the session never auto-locked). lock_cmd/before_sleep_cmd live in hypridle.conf.
     hl.exec_cmd("hypridle")
-    -- hl.exec_cmd("qs -c caelestia")   -- disabled while testing Selene
     -- Guard the config BEFORE qs starts: restore selene.json from its .bak if it's corrupt, so
     -- Quickshell's onLoadFailed can't overwrite a bad file with defaults (wiping all settings).
-    hl.exec_cmd("bash -c '~/.config/hypr/scripts/selene-config-guard.sh'")
     -- QSG_RENDER_LOOP=threaded: qs defaulted to the basic loop (render+animations on
     -- the main thread) → choppy "30fps" animations on the NVIDIA/dual-monitor setup.
     -- (Quickshell has its OWN built-in crash recovery — it self-restarts on crash with a <10s
     -- crash-loop guard — so no external supervisor is needed or wanted here.)
-    hl.exec_cmd("env QSG_RENDER_LOOP=threaded qs -c selene -n")  -- -n: never duplicate (duplicates made qs ipc clients hang forever)
+    hl.exec_cmd("bash -c '~/.config/hypr/scripts/selene-config-guard.sh; exec env QSG_RENDER_LOOP=threaded qs -c selene -n'")  -- -n: never duplicate (duplicates made qs ipc clients hang forever)
     -- SeleneSync (RGB controller, ~/.local/bin = release build of aki-rgb): spawns its
     -- embedded OpenRGB server, streams the K70/Katana natively, and feeds the bar's
     -- SyncWidget over selenesync.sock. Window closes to tray.
@@ -105,16 +128,6 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("bash -c 'wl-paste --type image --watch cliphist store'")
     -- Persist XWayland clipboard after focus leaves X11 apps (Wine, Steam, etc.)
     hl.exec_cmd("wl-clip-persist --clipboard regular")
-    -- Workspace renaming via Caelestia IPC — disabled while Caelestia is not running.
-    -- Re-enable (or port to Selene IPC) once Selene ships workspace support.
-    -- local dp2 = { "Mondstadt","Liyue","Inazuma","Sumeru","Fontaine","Natlan","Zapolyarny","Dragonspine","Celestia","Enkanomiya" }
-    -- local dp1 = { "Stormterror","Minlin","Narukami","Aaru","Meropide","Teotihuacan","Joururi","Snowfield","Firmament","Byakuyakoku" }
-    -- for i, name in ipairs(dp2) do
-    --     hl.exec_cmd("qs -c caelestia ipc call hypr renameWorkspace " .. i .. " " .. name)
-    -- end
-    -- for i, name in ipairs(dp1) do
-    --     hl.exec_cmd("qs -c caelestia ipc call hypr renameWorkspace " .. (i + 10) .. " " .. name)
-    -- end
 end)
 
 
@@ -137,7 +150,7 @@ local dynCur = (os.getenv("HOME") or "") .. "/.local/share/hyprland-plugins/dyna
 local dynF = io.open(dynCur)
 if dynF then dynF:close(); hl.plugin.load(dynCur) end
 
--- hyprimate plugin (window open/close animations). Selene's lunar effects ship as
+-- hyprimate plugin (window open/close animations). Selene's effects ship as
 -- hyprimate effect packages in ~/.config/hypr/effects/<name>/effect.json (GLSL, no
 -- compiled code of ours). The .so is built from github.com/JustinBacher/hyprimate
 -- (see quickshell-selene/scripts/build-hyprimate.sh) — rebuild after every Hyprland upgrade. A missing
@@ -157,36 +170,50 @@ for _, p in ipairs(hl.get_loaded_plugins()) do
 end
 
 -- hyprimate: only Selene's open/close effects — no movement or workspace animation.
--- The effect choice + durations come from selene.json (Réglages ▸ Mouvement) at parse
--- time, so they apply at login before the shell runs; Effects.qml pushes live
--- changes and the palette (effect_parameters) through `hyprctl eval` afterwards.
--- An effect of "none" disables that event → Hyprland's native popin/fade.
+-- The choice + durations come from selene.json (Settings ▸ Windows) at parse time, so
+-- they apply at login before the shell runs; Effects.qml pushes live changes and the
+-- palette (effect_parameters) through `hyprctl eval` afterwards. fxWay: season | each
+-- (another one every time) | one (fxOpenEffect, fxCloseEffect) | none. An effect of
+-- "none" disables that event → Hyprland's native popin/fade.
 if imLoaded then
-    local fx = { open = "void", close = "void", openMs = 900, closeMs = 900 }
-    pcall(function()
-        local f = io.open(HOME .. "/.config/selene/selene.json")
-        if not f then return end
-        local j = f:read("a"); f:close()
-        fx.open    = j:match('"fxOpenEffect"%s*:%s*"([%w_]+)"') or fx.open
-        fx.close   = j:match('"fxCloseEffect"%s*:%s*"([%w_]+)"') or fx.close
-        fx.openMs  = tonumber(j:match('"fxOpenMs"%s*:%s*([%d.]+)')) or fx.openMs
-        fx.closeMs = tonumber(j:match('"fxCloseMs"%s*:%s*([%d.]+)')) or fx.closeMs
-    end)
-    -- hyprimate's own built-in styles, chosen per event (window.open/close.style is a
-    -- Selene patch to hyprimate); a Selene package or "none" clears the event's style.
-    local BUILTIN = { liquid = true, paper = true, cloth = true, swarm = true,
-                      bubble = true, smoke = true, burn = true, construction = true }
+    local fx = { way = "season", open = "void", close = "void", openMs = 1000, closeMs = 1250, south = false }
     local function pkg(name)
         local path = HOME .. "/.config/hypr/effects/" .. name .. "/effect.json"
         local f = io.open(path)
         if f then f:close(); return path end
         return nil
     end
-    local function event(name, ms)
-        if BUILTIN[name] then
-            return { enabled = true, effect = "", style = name, options = { [name] = { duration = ms } } }
+    pcall(function()
+        local f = io.open(HOME .. "/.config/selene/selene.json")
+        if not f then return end
+        local j = f:read("a"); f:close()
+        fx.way     = j:match('"fxWay"%s*:%s*"([%w_]+)"') or fx.way
+        fx.open    = j:match('"fxOpenEffect"%s*:%s*"([%w_]+)"') or fx.open
+        fx.close   = j:match('"fxCloseEffect"%s*:%s*"([%w_]+)"') or fx.close
+        fx.openMs  = tonumber(j:match('"fxOpenMs"%s*:%s*([%d.]+)')) or fx.openMs
+        fx.closeMs = tonumber(j:match('"fxCloseMs"%s*:%s*([%d.]+)')) or fx.closeMs
+        fx.south   = (tonumber(j:match('"weatherLat"%s*:%s*(-?[%d.]+)')) or 0) < 0
+        if j:match('"animations"%s*:%s*false') then fx.way = "none" end
+    end)
+    pcall(function()
+        -- a folder for every look, as in Effects.qml (fxLooks)
+        local all = { "void", "blossom", "butterflies-dance", "butterflies-spiral", "butterflies-flight", "aurora-crown", "aurora-wave",
+                      "starlight", "stardust", "leaves-ring", "leaves-gust", "fireflies-circle", "fireflies-strands" }
+        local function look(name)       -- "leaves" -> one of its looks
+            local t = {}
+            for _, l in ipairs(all) do if l == name or l:match("^(%w+)%-") == name then t[#t + 1] = l end end
+            return #t > 0 and t[os.time() % #t + 1] or name
         end
-        local path = pkg(name)
+        if fx.way == "season" then      -- the same as seasonOf() in paint-logic.js
+            local n = (math.floor((tonumber(os.date("%m")) + 9) % 12 / 3) + (fx.south and 2 or 0)) % 4
+            fx.open = look(({ "blossom", "fireflies", "leaves", "aurora" })[n + 1]); fx.close = fx.open
+        elseif fx.way == "each" then
+            local t = os.time(); fx.open = all[t % #all + 1]; fx.close = all[(t // 7 + 3) % #all + 1]
+        elseif fx.way == "none" then fx.open = "none"; fx.close = "none"
+        else fx.open = look(fx.open); fx.close = look(fx.close) end
+    end)
+    local function event(name, ms)
+        local path = name ~= "none" and (pkg(name) or pkg("void")) or nil      -- a name from an older Selene
         return { enabled = path ~= nil, effect = path or "", style = "", effect_duration = ms }
     end
     hl.config({ plugin = { hyprimate = {
@@ -234,8 +261,12 @@ if not okDyn then print("selene dynamic-cursors knobs failed: " .. tostring(errD
 local shotDir = (os.getenv("HOME") or "") .. "/Pictures/screenshots"
 hl.env("XDG_SCREENSHOTS_DIR", shotDir)
 hl.env("HYPRSHOT_DIR", shotDir)  -- hyprshot uses this, not XDG_SCREENSHOTS_DIR
-hl.env("EDITOR", "zeditor --wait")  -- git commit, crontab -e, Yazi… open Zed and wait for the file to close
-hl.env("VISUAL", "zeditor --wait")
+local zed = io.open("/usr/bin/zeditor")          -- without Zed, programs keep their own default editor
+if zed then
+    zed:close()
+    hl.env("EDITOR", "zeditor --wait")  -- git commit, crontab -e, Yazi… open Zed and wait for the file to close
+    hl.env("VISUAL", "zeditor --wait")
+end
 hl.env("QT_QPA_PLATFORMTHEME", "qt6ct")  -- no KDE apps since 2026-12-06; plain Fusion via qt6ct
 -- Japanese input (fcitx5 + Mozc). Wayland GTK/Qt/Firefox/kitty talk to fcitx5 through the
 -- compositor (text-input-v3), so GTK_IM_MODULE / QT_IM_MODULE stay UNSET (setting them makes
@@ -352,7 +383,11 @@ hl.config({
     },
 
     animations = {
-        enabled = true,
+        -- Selene's "Animations" switch (selene.json); Effects.qml pushes changes live
+        enabled = (function()
+            local f = io.open((os.getenv("HOME") or "") .. "/.config/selene/selene.json"); if not f then return true end
+            local j = f:read("a"); f:close(); return j:match('"animations"%s*:%s*false') == nil
+        end)(),
     },
 })
 
@@ -425,13 +460,12 @@ hl.animation({ leaf = "zoomFactor", enabled = true, speed = 7, bezier = "quick" 
 hl.animation({ leaf = "borderangle", enabled = true, speed = 50, bezier = "linear", style = "loop" })   -- a comet glides (~5s/lap), it doesn't spin
 hl.animation({ leaf = "shadowangle", enabled = true, speed = 50, bezier = "linear", style = "loop" })   -- shadow gradient glides in step with the border
 
--- Workspace ownership: DP-2 gets 1-10, DP-1 gets 11-20.
+-- Workspace ownership: the main screen gets 1-10, the second 11-20, a third 21-30 (see `screens` at the top).
 -- Rules set the default monitor for newly-created workspaces.
 -- switchWorkspaceOnMonitor also does an explicit workspace.move, so existing
 -- workspaces get corrected on first use even if they started on the wrong monitor.
-for i = 1, 10 do
-    hl.workspace_rule({ workspace = tostring(i),      monitor = "DP-2" })
-    hl.workspace_rule({ workspace = tostring(i + 10), monitor = "DP-1" })
+for n, name in ipairs(screens) do
+    for i = 1, 10 do hl.workspace_rule({ workspace = tostring(i + 10 * (n - 1)), monitor = name }) end
 end
 
 -- Ref https://wiki.hypr.land/Configuring/Basics/Workspace-Rules/
@@ -526,7 +560,7 @@ hl.config({
 
 hl.config({
     input = {
-        kb_layout    = "be,us",  -- Belgian AZERTY, US QWERTY; Super+Alt+Space cycles them (+ 日本語)
+        kb_layout    = "us",  -- yours here; several with commas: Super+Alt+Space cycles them
         kb_variant   = "",
         kb_model     = "",
         kb_options   = "",
@@ -571,13 +605,14 @@ local closeWindowBind = hl.bind(mainMod .. " + C", hl.dsp.window.close())
 -- hl.bind(mainMod .. " + M",
 --     hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'"))
 hl.bind(mainMod .. " + E", hl.dsp.exec_cmd(fileManager))
+hl.bind(mainMod .. " + SHIFT + E", hl.dsp.exec_cmd(termFiles))
 hl.bind(mainMod .. " + V", hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(menu))
 hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + J", hl.dsp.layout("togglesplit")) -- dwindle only
 
--- Minimize to special workspace / restore minimized
-hl.bind(mainMod .. " + N", hl.dsp.window.move({ workspace = "special:minimized" }))
+-- Minimize to special workspace / restore minimized. Without follow = false the hidden space opens along with the window, which then stays in view
+hl.bind(mainMod .. " + N", hl.dsp.window.move({ workspace = "special:minimized", follow = false }))
 hl.bind(mainMod .. " + SHIFT + N", hl.dsp.workspace.toggle_special("minimized"))
 -- SUPER+L → lock. Goes through logind (`loginctl lock-session`) so the session is marked
 -- locked; hypridle's lock_cmd then engages the Selene QML lock (overlays/LockScreen.qml) via
@@ -595,12 +630,8 @@ hl.bind("ALT + SHIFT + Tab", hl.dsp.exec_cmd("hyprctl dispatch 'hl.dsp.window.cy
 hl.bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call clipboard toggle"))
 
 -- ── Selene overlay summons ───────────────────────────────────────────────────
--- NOTE: the overlays DO declare GlobalShortcut { name: "...Toggle" } and Quickshell
--- registers them (hyprctl globalshortcuts lists them), BUT `hl.dsp.global(...)` /
--- `hyprctl dispatch global quickshell:*` does NOT trigger them on this Hyprland 0.55 +
--- Quickshell build — verified empirically (the overlay did not toggle). So we drive
--- them through the IPC path instead, which IS proven working (same path the moon-click
--- and dock icons use). Replaces the old dead caelestia Tab/expo bind.
+-- Over Quickshell's IPC. Its GlobalShortcut is not used: dispatching to it did nothing here, and Quickshell
+-- crashed taking the shortcuts down when the shell closed.
 hl.bind(mainMod .. " + SPACE", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call launcher toggle"))
 hl.bind(mainMod .. " + ALT + SPACE", hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.config/hypr/scripts/keyboard-layout.sh"))  -- keyboard: Belgian → US → 日本語
 hl.bind(mainMod .. " + Tab",   hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call switcher toggle"))
@@ -615,8 +646,11 @@ hl.bind(mainMod .. " + Y",     hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call 
 hl.bind(mainMod .. " + T",     hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call meteore toggle"))   -- Météore (T = temps; SUPER+W kept for workspace overview)
 hl.bind(mainMod .. " + G",     hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call vision toggle"))    -- Vision palette picker (G; SUPER+V kept for float)
 hl.bind(mainMod .. " + period", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call sigils toggle"))   -- Sigils glyph/emoji picker
+hl.bind(mainMod .. " + semicolon", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call sigils toggle"))   -- the same key on Belgian and French keyboards, where "." needs Shift
 hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call prisme pick"))   -- Prisme colour eyedropper
-hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.config/quickshell/selene/scripts/record.sh"))  -- screen recording toggle (wf-recorder)
+hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call record toggle || bash " .. os.getenv("HOME") .. "/.config/quickshell/selene/scripts/record.sh"))  -- screen recording toggle (gpu-screen-recorder)
+hl.bind(mainMod .. " + ALT + R", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call replay save"))   -- save the last seconds of a game (Settings, System)
+hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call notebook toggle"))   -- to-dos and notes
 hl.bind(mainMod .. " + CTRL + R", hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.config/quickshell/selene/scripts/selene-reload.sh"))  -- safe shell restart (kills strays, relaunches ONE instance)
 
 -- Keybind cheatsheet overlay (dead — caelestia no longer running; left for later)
@@ -643,11 +677,13 @@ end
 hl.bind(mainMod .. " + S", hl.dsp.workspace.toggle_special("magic"))
 hl.bind(mainMod .. " + SHIFT + S", hl.dsp.window.move({ workspace = "special:magic" }))
 
--- Cross-monitor workspaces (DP-2 owns ws 1-10, DP-1 owns 11-20).
+-- Cross-monitor workspaces (the main screen owns ws 1-10, the second 11-20).
 -- SUPER+O      → focus the OTHER monitor (monitor="+1" cycles between the two).
--- SUPER+SHIFT+O → swap the two monitors' active workspaces (what's on DP-1 ↔ DP-2).
+-- SUPER+SHIFT+O → swap the two monitors' active workspaces (what is on one ↔ on the other).
 hl.bind(mainMod .. " + O", hl.dsp.focus({ monitor = "+1" }))
-hl.bind(mainMod .. " + SHIFT + O", hl.dsp.workspace.swap_monitors({ monitor1 = "DP-1", monitor2 = "DP-2" }))
+if screens[2] and screens[2] ~= screens[1] then
+    hl.bind(mainMod .. " + SHIFT + O", hl.dsp.workspace.swap_monitors({ monitor1 = screens[2], monitor2 = screens[1] }))
+end
 
 -- Scroll through existing workspaces with mainMod + scroll
 hl.bind(mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
@@ -664,25 +700,33 @@ hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO
     { locked = true, repeating = true })
 hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"),
     { locked = true, repeating = true })
+hl.bind(mainMod .. " + D", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call audio next"), { locked = true })   -- sound: next output (speakers, headphones…)
+-- a short notice of which way Caps Lock went (the key still does its work)
+hl.bind("Caps_Lock", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call osd caps"), { locked = true, non_consuming = true, release = true })
 hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"),
     { locked = true, repeating = true })
-hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("bash -c 'brightnessctl -e4 -n2 set 5%+; PCT=$(brightnessctl | grep -oP \"(?<=\\()\\d+(?=%)\"); timeout 3 qs ipc -c selene call osd showBrightness $PCT'"), { locked = true, repeating = true })
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("bash -c 'brightnessctl -e4 -n2 set 5%-; PCT=$(brightnessctl | grep -oP \"(?<=\\()\\d+(?=%)\"); timeout 3 qs ipc -c selene call osd showBrightness $PCT'"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("bash -c 'PCT=$(timeout 3 qs ipc -c selene call brightness step 5) && timeout 3 qs ipc -c selene call osd showBrightness $PCT || brightnessctl -n1 set 5%+'"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("bash -c 'PCT=$(timeout 3 qs ipc -c selene call brightness step -5) && timeout 3 qs ipc -c selene call osd showBrightness $PCT || brightnessctl -n1 set 5%-'"), { locked = true, repeating = true })
+-- Laptop lid: with a monitor plugged in the panel just switches off; without one logind suspends.
+-- (no such switch on a desktop: the binds never fire)
+hl.bind("switch:on:Lid Switch",  hl.dsp.exec_cmd("bash -c '~/.config/hypr/scripts/lid.sh closed'"), { locked = true })
+hl.bind("switch:off:Lid Switch", hl.dsp.exec_cmd("bash -c '~/.config/hypr/scripts/lid.sh open'"),   { locked = true })
 
--- Screenshots (hyprshot — saves to HYPRSHOT_DIR + copies to clipboard + notifies by default)
-hl.bind("Print", hl.dsp.exec_cmd("hyprshot -m region --freeze -o " .. shotDir))
+-- Screenshots: Selene's capture tool (right-click in it: film, text, QR code, colour); hyprshot when
+-- the shell is not running
+hl.bind("Print", hl.dsp.exec_cmd("bash -c '[ \"$(timeout 3 qs ipc -c selene call capture open picture)\" = ok ] || hyprshot -m region --freeze -o " .. shotDir .. "'"))
 hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd("hyprshot -m output -o " .. shotDir))
-hl.bind(mainMod .. " + SHIFT + P", hl.dsp.exec_cmd("hyprshot -m region --freeze -o " .. shotDir))
--- capture a frozen region and open it in swappy for markup/annotation (quick binds above stay as-is)
-hl.bind(mainMod .. " + SHIFT + A", hl.dsp.exec_cmd("bash -c 'hyprshot -m region --freeze --raw | swappy -f -'"))
+hl.bind(mainMod .. " + SHIFT + P", hl.dsp.exec_cmd("bash -c '[ \"$(timeout 3 qs ipc -c selene call capture open picture)\" = ok ] || hyprshot -m region --freeze -o " .. shotDir .. "'"))
+-- capture an area and draw on it
+hl.bind(mainMod .. " + SHIFT + A", hl.dsp.exec_cmd("bash -c '[ \"$(timeout 3 qs ipc -c selene call capture edit)\" = ok ] || hyprshot -m region --freeze --raw | swappy -f -'"))
 
 -- Media keys (requires playerctl) — each bound ONCE (the set was duplicated → double-firing:
 -- play-pause toggled twice = no-op, next/prev skipped 2 tracks).
-hl.bind("XF86AudioPlay",  hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
-hl.bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
-hl.bind("XF86AudioStop",  hl.dsp.exec_cmd("playerctl stop"),       { locked = true })
-hl.bind("XF86AudioNext",  hl.dsp.exec_cmd("playerctl next"),       { locked = true })
-hl.bind("XF86AudioPrev",  hl.dsp.exec_cmd("playerctl previous"),   { locked = true })
+hl.bind("XF86AudioPlay",  hl.dsp.exec_cmd("bash -c '[ \"$(timeout 3 qs ipc -c selene call media toggle)\" = ok ] || playerctl play-pause'"), { locked = true })
+hl.bind("XF86AudioPause", hl.dsp.exec_cmd("bash -c '[ \"$(timeout 3 qs ipc -c selene call media toggle)\" = ok ] || playerctl play-pause'"), { locked = true })
+hl.bind("XF86AudioStop",  hl.dsp.exec_cmd("bash -c '[ \"$(timeout 3 qs ipc -c selene call media stop)\" = ok ] || playerctl stop'"),       { locked = true })
+hl.bind("XF86AudioNext",  hl.dsp.exec_cmd("bash -c '[ \"$(timeout 3 qs ipc -c selene call media skip)\" = ok ] || playerctl next'"),       { locked = true })
+hl.bind("XF86AudioPrev",  hl.dsp.exec_cmd("bash -c '[ \"$(timeout 3 qs ipc -c selene call media back)\" = ok ] || playerctl previous'"),   { locked = true })
 ---- WINDOWS AND WORKSPACES ----
 --------------------------------
 
@@ -766,14 +810,13 @@ hl.layer_rule({
 -- entire layer surface (full screen), so blur = true is not usable here.
 -- Semi-transparency is handled by Item opacity (0.65) in ContentWindow.qml.
 
--- Zen: full window opacity, so web pages never show the desktop through them (the global
--- 0.92/0.85 opacity + blur made pages without their own background unreadable). Zen's own
--- translucent chrome (Transparent Zen mod) keeps its glass: Hyprland still honours the alpha
--- Zen draws itself — this only drops the extra whole-window fade.
+-- Apps that are glass themselves: they draw their own dark, see-through pane (web pages stay solid), so the fade of the other
+-- windows (0.92/0.85) would only dim their words. xray: the glass shows the wallpaper, never a white page of a window behind it.
 hl.window_rule({
-    name    = "zen-opaque-pages",
-    match   = { class = "^zen$" },
+    name    = "glass-apps",
+    match   = { class = "^(zen|firefox|vesktop|lunaris|moonport|selenesync|galaxy-flash)$" },
     opacity = "1.0 override 1.0 override",
+    xray    = true,
 })
 
 -- World of Warcraft — force fullscreen, strip all compositor overhead, enable tearing.
@@ -819,7 +862,7 @@ hl.window_rule({
     size   = "1100 720",
     center = true,
 })
--- Games open alone on the first empty workspace (1–10 are bound to DP-2, so: the ultrawide)
+-- Games open alone on the first empty workspace (1–10 belong to the main screen)
 -- and focus follows. A window is a game if Steam launched its process (SteamAppId in its
 -- environment — covers native AND Proton games, no per-game list) or it has a Proton
 -- steam_app_<id> class (Faugus/WoW). Steam itself has no SteamAppId; Battle.net does (it's
@@ -908,9 +951,6 @@ hl.window_rule({
 hl.layer_rule({ name = "selene-blur-notif",     match = { namespace = "^selene:notif$" },     blur = true, ignore_alpha = 0.5 })
 -- selene:popover: full-screen click-away surface is transparent; only the card (bg ~0.94)
 -- frosts. ignore_alpha 0.5 keeps the transparent area sharp (no whole-screen frost).
--- selene:journal: slide-from-right history panel. Click-away area is transparent; only the
--- panel (bg ~0.86) frosts. ignore_alpha 0.5 keeps the rest of the screen sharp.
-hl.layer_rule({ name = "selene-blur-journal",   match = { namespace = "^selene:journal$" },   blur = true, ignore_alpha = 0.5 })
 -- Carousel surfaces below: blur disabled (transparent over the shared selene:backdrop
 -- nebula). selene:shortcuts keeps blur — it is NOT a carousel surface and draws its own
 -- opaque backdrop.
@@ -921,13 +961,20 @@ hl.layer_rule({ name = "selene-blur-journal",   match = { namespace = "^selene:j
 -- hl.layer_rule selene:skychart  — disabled
 -- hl.layer_rule selene:meteore   — disabled
 hl.layer_rule({ name = "selene-blur-lock",      match = { namespace = "^selene:lock$" },      blur = true })
+-- The night that parts after unlocking (LockDawn.qml). Hyprland does not draw what lies behind a lock, so without
+-- above_lock it was not ready when the lock let go, and the desktop flashed. Empty until the password was right, no input.
+hl.layer_rule({ name = "selene-lockdawn", match = { namespace = "^selene:lockdawn$" }, above_lock = 1, no_anim = true })
 -- Since 0.57 most Selene surfaces request blur THEMSELVES through ext-background-effect
 -- (Quickshell BackgroundEffect.blurRegion): the bar strip, status popover card, shortcuts
--- sheet, power menu and polkit panel — exact shapes, no rules needed here. Toasts (dynamic)
--- and the journal (slides via a transform) keep their ignore_alpha rules above.
--- NOTE on same-layer stacking: the `order` layerrule is accepted but INERT on 0.55.
--- Same-layer z-order follows Quickshell's window DECLARATION order in shell.qml —
--- the cursor trail is declared late there so it renders above the menus.
+-- sheet, power menu and polkit panel — exact shapes, no rules needed here. Toasts keep
+-- their ignore_alpha rule above. The notification journal has no blur: its night ends softly.
+-- Stacking on one layer: the window that appeared last lies on top, unless `order` says otherwise (it does since 0.57):
+-- a lower number lies higher. So the cursor's trail and the arrows of the menus are always above the menus, and need no
+-- new window at every opening: making one holds all pictures for some 40 ms, right in the middle of the clock's drawing.
+hl.layer_rule({ name = "selene-arrows", match = { namespace = "^selene:carouselnav$" }, order = -3 })
+hl.layer_rule({ name = "selene-trail",  match = { namespace = "^selene:cursortrail$" }, order = -5 })
+-- The night behind the notification journal lies under the bar, whose twig and blossoms hang over it.
+hl.layer_rule({ name = "selene-journalnight", match = { namespace = "^selene:journalnight$" }, order = 5 })
 
 -- Game/fullscreen quiet rules land in Phase 3 (after CometBorderOverlay).
 
@@ -944,3 +991,11 @@ end)
 
 hl.window_rule({ name = "lunaris-mini", match = { title = "^Lunaris mini$" }, float = true, pin = true, no_initial_focus = true, size = "420 110" })
 hl.window_rule({ name = "lunaris-mini-moon", match = { title = "^Lunaris mini moon$" }, float = true, pin = true, no_initial_focus = true, size = "200 156" })
+
+-- The options kept in Settings, Windows and mouse (scripts/hypr-options.py writes them): they win over
+-- everything above. Keep this last.
+do
+    local mine = os.getenv("HOME") .. "/.config/selene/hypr.lua"
+    local f = io.open(mine)
+    if f then f:close(); pcall(dofile, mine) end
+end

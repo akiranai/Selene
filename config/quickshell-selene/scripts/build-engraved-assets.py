@@ -299,48 +299,11 @@ def cartouche():
     return save(bloom(cv.finish(), ((1.0, 0.5), (3, 0.25))), "cartouche")
 
 
-# ── 8. bar rule tile (1x, 48x8) & clock scale (2x, 220x14 per side) ─────────
-def bar_rule():
-    W, H = 48, 8
-    cv = Cv(W, H, 1, 8)
-    y = H - 0.5                # pixel centre of the bottom row
-    hair(cv, [(0, y), (W, y)], 0.75, 200, T_HI)
-    for j, x in enumerate(range(0, W, 12)):
-        L = 2.6 if j == 0 else 1.3
-        hair(cv, [(x + 0.5, y - 0.4), (x + 0.5, y - 0.4 - L)], 0.45, 150 if j else 190)
-    return save(cv.finish(), "bar-rule")
-
-
-def clock_scale():
-    W, H = 220, 14
-    cv = Cv(W, H, 2, 6)
-    y = H - 1
-    for i in range(0, 110):
-        x = W - 2 - i * 2
-        f = 1 - i / 110
-        L = (5.5 if i % 10 == 0 else (3.2 if i % 5 == 0 else 1.6)) * (0.55 + 0.45 * f)
-        hair(cv, [(x, y - 0.3), (x, y - 0.3 - L)], 0.42 if i % 5 else 0.6, 230 * f ** 0.8)
-    for i in range(int(W)):
-        hair(cv, [(i, y), (i + 1.05, y)], 0.7, 230 * (i / W) ** 1.4, T_HI)
-    return save(bloom(cv.finish(), ((1.0, 0.4),)), "clock-scale")
-
-
-# ── 9. toast hour scale (1x vertical tile 8x12) ─────────────────────────────
-def toast_scale():
-    W, H = 8, 12
-    cv = Cv(W, H, 1, 8)
-    hair(cv, [(1.0, 0.5), (4.0, 0.5)], 1.0, 175)      # 1 px tall on a pixel row: crisp
-    hair(cv, [(1.0, 6.5), (2.6, 6.5)], 0.7, 120)
-    return save(cv.finish(), "toast-scale")
-
-
 if __name__ == "__main__":
     for r in (10, 12, 18): panel_frame(r)          # match the host panel's corner radius
     for r in (10, 12): small_frame(r)
     cartouche(); divider_rule(); divider_medallion()
-    bar_rule(); clock_scale(); toast_scale()
     glint_piece(12, "glint-12"); glint_piece(8, "glint-8"); glint_piece(5, "glint-5", minor=False)
     for i in range(8): moon_phase(i)
     well_ring(30, "well-30"); well_ring(44, "dial-44", ticks=48, cardinal=True)
-    well_ring(60, "dial-60", ticks=48, cardinal=True)
     print("pieces ok")

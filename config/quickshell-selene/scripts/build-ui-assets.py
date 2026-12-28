@@ -13,12 +13,8 @@ Outputs (2x assets; display geometry noted per builder):
   panel-frame.png    nine-patch (1x, 144x144, border 48) for PanelFrame.qml -
                      gold filament tracing a radius-12 panel edge, filigree
                      corners with gem studs; edge strips uniform for stretching
-  popover-tail.png   48x26 (1x) crystal wedge pointing up (popover pointer);
-                     32x16 wedge + 8px side / 10px top glow margin, base flush
   vision-gem.png     88x88 display: upright faceted moon-crystal diamond for
                      Vision palette cards (accent halo stays procedural)
-  toast-frame.png    nine-patch (1x, 96x96, border 32) - slim gold filament with
-                     corner studs for notification toasts (radius-10 edge)
 Run once: python3 scripts/build-ui-assets.py
 """
 import math
@@ -58,7 +54,6 @@ SHEEN       = pal.mix("crystal", "starlight", 55)    # hex ghost / soft crystal 
 RIM_IDLE    = pal.crystal                            # idle rim (low alpha)
 RIM_IDLE_HI = pal.tint("crystal", 28)
 FACET_BASE  = pal.mix("crystal", "starlight", 35)    # vision gem body
-DEEP_BLUE   = pal.mix("indigo", "crystal", 52)       # osd inner bloom / deep accents
 # surface ladder (deep → lit) for disc/tile gradients
 SURF_DEEP   = pal.mix("void", "indigo", 72)          # deepest heart
 SURF_BODY   = pal.shade("indigo", 12)                # mid body
@@ -114,25 +109,6 @@ def build_shard_mask(pad=24):
     poly = [((x + pad) * SS, (y + pad) * SS) for x, y in poly]
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(img).polygon(poly, fill=(255, 255, 255, 255))
-    return img
-
-
-def build_toast_rim(pad=40, ss=2):
-    """rounded-rect rim (notification toast, 350x92 r10 display body)."""
-    W, H = (350 + 2 * pad) * ss, (92 + 2 * pad) * ss
-    box = [pad * ss, pad * ss, (pad + 350) * ss, (pad + 92) * ss]
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    img.alpha_composite(rounded_glow((W, H), box, 10 * ss, ICE, 2 * ss,
-                                     [(2 * ss, 200), (5 * ss, 130), (12 * ss, 65), (20 * ss, 32)]))
-    ImageDraw.Draw(img).rounded_rectangle(box, radius=10 * ss, outline=ICE + (255,), width=2 * ss)
-    return img
-
-
-def build_toast_mask(pad=40, ss=2):
-    W, H = (350 + 2 * pad) * ss, (92 + 2 * pad) * ss
-    box = [pad * ss, pad * ss, (pad + 350) * ss, (pad + 92) * ss]
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(img).rounded_rectangle(box, radius=10 * ss, fill=(255, 255, 255, 255))
     return img
 
 
@@ -285,26 +261,6 @@ def build_panel_frame():
     return img
 
 
-def build_popover_tail():
-    # 48x26 canvas for a 32x16 wedge: 8px side + 10px top glow margin so the
-    # apex flare and rim glow aren't clipped at the image edge. The base stays
-    # flush with the bottom so the wedge still meets the card.
-    pw, ph = 48, 26                  # 1x
-    px, py = 8, 10                   # glow margins (left/right, top)
-    W, H = pw * SS, ph * SS
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    tri = [(W / 2, (py + 1.5) * SS), (W - (px + 4) * SS, H), ((px + 4) * SS, H)]
-    d = ImageDraw.Draw(img)
-    d.polygon(tri, fill=SURF_DEEP + (240,))
-    img.alpha_composite(ak.glow_line((W, H), [tri[2], tri[0], tri[1]], GOLD,
-                                     int(1.6 * SS), [(1 * SS, 90), (3 * SS, 45)], closed=False))
-    d = ImageDraw.Draw(img)
-    d.line([tri[2], tri[0], tri[1]], fill=GOLD_HI + (235,), width=int(1.1 * SS),
-           joint="curve")
-    img.alpha_composite(ak.point_flare((W, H), (W / 2, (py + 2) * SS), 3 * SS, ICE, 130))
-    return img
-
-
 def build_vision_gem():
     png = 176                        # shown at 88; gem body ~62 + glow margin
     W = png * SS
@@ -336,30 +292,6 @@ def build_vision_gem():
            width=max(1, int(1.0 * scale)), joint="curve")
     img.alpha_composite(ak.point_flare((W, W), outline[0], 7 * scale, ICE, 150))
     img.alpha_composite(ak.point_flare((W, W), outline[4], 5 * scale, ICE_SOFT, 110))
-    return img
-
-
-def build_toast_frame():
-    png = 96                         # 1x nine-patch, slim cousin of panel-frame
-    W = png * SS
-    inset = 2 * SS
-    rad = 10 * SS
-    box = [inset, inset, W - inset, W - inset]
-    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    from PIL import ImageFilter, ImageChops
-    glow = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    layer = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    ImageDraw.Draw(layer).rounded_rectangle(box, radius=rad,
-                                            outline=GOLD + (60,), width=2 * SS)
-    glow = ImageChops.add(glow, layer.filter(ImageFilter.GaussianBlur(2.5 * SS)))
-    img.alpha_composite(glow)
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle(box, radius=rad, outline=GOLD_SOFT + (170,), width=SS)
-    for cx, cy in [(10 * SS, 10 * SS), (W - 10 * SS, 10 * SS),
-                   (W - 10 * SS, W - 10 * SS), (10 * SS, W - 10 * SS)]:
-        diamond_r = 2.6 * SS
-        d.polygon([(cx, cy - diamond_r), (cx + diamond_r, cy), (cx, cy + diamond_r),
-                   (cx - diamond_r, cy)], fill=GOLD_HI + (220,))
     return img
 
 
@@ -447,20 +379,6 @@ def build_disc_guides(inner, arcs):
     return img
 
 
-def build_osd_ring():
-    """104x104 (shown 52) - the OSD medallion's base gauge ring with a soft
-    inner bloom; the accent progress sweep stays procedural on top."""
-    pw = 104
-    W = pw * SS
-    c = W / 2
-    k = W / 52
-    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    img.alpha_composite(ak.ring_glow((W, W), (c, c), 24 * k, CRYSTAL, max(2, SS),
-                                     [(0.5 * SS, 90), (1.8 * SS, 45), (4 * SS, 22)]))
-    img.alpha_composite(ak.point_flare((W, W), (c, c), 20 * k, DEEP_BLUE, 26))
-    return img
-
-
 def build_astrolabe_ticks():
     """1032x1032 (shown 516) - the rotating 72-tick clock ring as one baked
     image (replaces 72 per-frame Rectangle transforms); majors every 30°."""
@@ -490,14 +408,11 @@ ak.save(build_orb_seat(True), OUT / "orb-seat-armed.png", SS)
 ak.save(build_house_seat(False), OUT / "house-seat.png", SS)
 ak.save(build_house_seat(True), OUT / "house-seat-selected.png", SS)
 ak.save(build_panel_frame(), OUT / "panel-frame.png", SS)
-ak.save(build_popover_tail(), OUT / "popover-tail.png", SS)
 ak.save(build_vision_gem(), OUT / "vision-gem.png", SS)
-ak.save(build_toast_frame(), OUT / "toast-frame.png", SS)
 ak.save(build_stardust_spark(), OUT / "stardust-spark.png", SS)
 ak.save(build_bar_pedestal(), OUT / "bar-pedestal.png", SS)
 ak.save(build_disc_guides(78, True), OUT / "console-guides.png", SS)
 ak.save(build_disc_guides(94, False), OUT / "meteore-guides.png", SS)
-ak.save(build_osd_ring(), OUT / "osd-ring.png", SS)
 ak.save(build_astrolabe_ticks(), OUT / "astrolabe-ticks.png", SS)
 # card-life rim/mask companions (alpha-only inputs for shaders/card-life.frag)
 ak.save(build_ring_rim(700, 258, 2), OUT / "disc-rim.png", 2)
@@ -506,5 +421,3 @@ ak.save(build_ring_rim(168, 29, SS), OUT / "orb-rim.png", SS)
 ak.save(build_ring_mask(168, 27, SS), OUT / "orb-mask.png", SS)
 ak.save(build_shard_rim(), OUT / "shard-rim.png", SS)
 ak.save(build_shard_mask(), OUT / "shard-mask.png", SS)
-ak.save(build_toast_rim(), OUT / "toast-rim.png", 2)
-ak.save(build_toast_mask(), OUT / "toast-mask.png", 2)

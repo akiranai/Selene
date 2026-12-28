@@ -1,0 +1,2 @@
+# used only by overlays/FingerUnlock.qml, next to the password prompt (never instead of it)
+auth required pam_fprintd.so max-tries=1 timeout=30

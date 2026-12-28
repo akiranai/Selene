@@ -11,9 +11,15 @@ Item {
     property bool trigger: false
     property real surgeP: 1
     visible: surgeAnim.running
-    onTriggerChanged: if (trigger && Motion.on) { surgeP = 0; surgeAnim.restart() }
+    // drawn in starlight, a clock has no metal at first: the flare waits for it. `own`: the menu itself knows when
+    property bool own: false
+    // from menu to menu the clock stays: nothing opens, so nothing flares
+    onTriggerChanged: { wait.stop(); if (trigger && Motion.on && !CarouselManager.styled) { if (own || Motion.clockStory !== 2) lap(); else wait.restart() } }
+    function lap() { surgeP = 0; surgeAnim.restart() }
+    Timer { id: wait; interval: Motion.clockStoryDur * 0.74; onTriggered: root.lap() }
+    Connections { target: ModalState; function onActiveChanged() { wait.stop() } }      // closed before it came
     NumberAnimation { id: surgeAnim; target: root; property: "surgeP"; from: 0; to: 1
-                      duration: 700; easing.type: Easing.OutQuad }
+                      duration: Motion.pace(700); easing.type: Easing.OutQuad }
 
     Image { id: rimSrc;  visible: false; anchors.fill: shaderQuad
             source: Config.assetUrl("ui/disc-rim.png");  sourceSize: Qt.size(350, 350); asynchronous: true }

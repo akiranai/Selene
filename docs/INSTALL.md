@@ -5,7 +5,7 @@ Hyprland session, and the handful of machine-specific values you must change (mo
 wallpaper path). It targets Arch/CachyOS package names; adapt for your distro.
 
 > **Shortcut:** `./install.sh` (in the repo root) automates §4–6 below — dependency report + opt-in
-> install, the symlinks, the `hypr/` copy with your home path rewritten, monitor remap, ddcBuses, and
+> install, the symlinks, the `hypr/` copy with your home path rewritten, your keyboard layout, monitor remap (keeping your modes, positions and scale), and
 > the cursor theme. This page is the reference for what it does and for a fully manual install.
 
 > **Design note — graceful degradation.** Selene detects its optional tools at startup
@@ -15,14 +15,17 @@ wallpaper path). It targets Arch/CachyOS package names; adapt for your distro.
 
 ---
 
+> The full list the installer checks is `config/quickshell-selene/deps.list`. DM Serif Display, DM Sans, Space Grotesk
+> and Noto Serif (lock-screen clock) come with Selene; the icon font (`ttf-material-symbols-variable`) must be installed.
+
 ## 1. Core dependencies (required)
 
 Without these the shell won't start or will be badly broken.
 
 | Package | Provides | Without it |
 |---|---|---|
-| `hyprland` | the compositor | nothing runs |
-| `quickshell` (git) | the shell runtime (`qs`) | no shell |
+| `hyprland` 0.57 or newer | the compositor | nothing runs |
+| `quickshell` 0.3 or newer | the shell runtime (`qs`) | no shell |
 | `qt6-base`, `qt6-declarative`, `qt6-5compat` | Qt 6 / QML | no shell |
 | `python` | asset builders, keybind parser, cursor polling | palette regen + keybinds fail |
 | `jq` | JSON parsing in the helper scripts | wallpapers / config scripts fail |
@@ -43,7 +46,8 @@ Each maps to a visible feature. Missing ones auto-disable (see the note above).
 | `grim`, `slurp`, `imagemagick` (`magick`) | Prisme colour eyedropper |
 | `gpu-screen-recorder` | screen recording (Console / `record` keybind) |
 | `kitty` | terminal (Win+Q) |
-| `yazi` | file manager (Win+E, runs in kitty) |
+| `luciole-git` (AUR) | file manager (Win+E) — opens folders, “show in folder”; without it Win+E falls back to Yazi |
+| `yazi` | terminal file manager (Win+Shift+E, runs in kitty) |
 | `zed` (`zeditor`) | text editor — exported as `$EDITOR` / `$VISUAL` |
 | `qt6ct` | Qt app style (Fusion) — `QT_QPA_PLATFORMTHEME=qt6ct`, no KDE theming |
 | `hypridle` | idle → Selene's lock screen, lock before sleep, DPMS off |
@@ -59,16 +63,15 @@ Each maps to a visible feature. Missing ones auto-disable (see the note above).
 | `xembed-sni-proxy-standalone-git` (AUR, `xembedsniproxy`) | legacy XEmbed tray icons (Wine/Proton apps) — standalone build, no Plasma needed |
 | `7zip` | archive preview / extract in Yazi |
 | `fcitx5` + `fcitx5-mozc` | Japanese input — `Super+Alt+Space` cycles the layouts in `kb_layout` and then 日本語 |
-| `ttf-...` — a serif, sans & mono (Selene uses Cinzel / Rubik / a Nerd Font by default) | correct typography |
 
 ---
 
 ## 4. Wire it into Hyprland
 
-The repo keeps everything under `selene/config/`. Symlink the three trees into place:
+The repo keeps everything under `config/`. Symlink the three trees into place:
 
 ```bash
-REPO=~/Documents/projects/selene/config     # wherever you cloned it
+REPO=~/Selene/config     # wherever you cloned it
 ln -s "$REPO/quickshell-selene" ~/.config/quickshell/selene
 ln -s "$REPO/selene"            ~/.config/selene
 # Hyprland config — merge or symlink; back up your own first
@@ -81,14 +84,14 @@ Launch is handled by `hyprland.lua`'s startup block (`qs -c selene -n`, plus hyp
 wallpaper daemon, clipboard watchers, etc.). To restart the shell safely at any time:
 
 ```bash
-~/.config/quickshell/selene/scripts/selene-reload.sh   # bound to Super+Shift+R
+~/.config/quickshell/selene/scripts/selene-reload.sh   # bound to Super+Ctrl+R
 ```
 
 Never launch `qs` by hand while an instance is running — the reload script serialises kill→relaunch
 to avoid duplicate bars.
 
 Optional: the window open/close effects run on the [hyprimate](https://github.com/JustinBacher/hyprimate)
-compositor plugin. Selene's seven effects are hyprimate effect packages in `config/hypr/effects/`;
+compositor plugin. Selene's effects are hyprimate effect packages in `config/hypr/effects/`;
 the build script fetches a pinned hyprimate, applies Selene's small fixes from
 `config/quickshell-selene/scripts/hyprimate-patches/` and installs the plugin:
 
@@ -98,7 +101,7 @@ config/quickshell-selene/scripts/build-hyprimate.sh   # needs git, cmake, ninja 
 
 `hyprland.lua` loads `~/.local/share/hyprland-plugins/hyprimate.so` at startup if present and skips it otherwise. Rebuild after
 every Hyprland upgrade (a stale `.so` refuses to load; the shell falls back to native
-animations). Selectable in Settings ▸ Motion ▸ Window effects.
+animations). Selectable in Settings ▸ Windows.
 
 Selene is a **polkit authentication agent** while it runs (password prompts for pkexec, disk
 mounts, GParted…). Only one agent can register per session, so remove any other agent you
@@ -109,7 +112,7 @@ accounts (Tab switches) and starts your Hyprland session. Preview it inside your
 `qs -p config/quickshell-selene/greeter.qml` (Ctrl+Q quits) — then stage it:
 
 ```bash
-config/quickshell-selene/scripts/greeter/install-greeter.sh    # needs greetd; does not switch login managers
+config/quickshell-selene/scripts/greeter/install-greeter.sh    # needs greetd; takes your keyboard layout, language and look; asks first if greetd is already in use
 ```
 
 The script copies the shell to `/usr/share/selene-greeter`, writes `/etc/greetd/config.toml`
@@ -120,7 +123,7 @@ login manager, and the two that switch back. Keep a TTY handy (Ctrl+Alt+F2) the 
 
 ## 5. Machine-specific edits (do these before first login)
 
-Selene was built for a specific two-monitor rig. Change these to match yours:
+Selene was built for a specific two-monitor rig. The installer sets monitors and keyboard for you; by hand, change these:
 
 **Monitor names** — the config hardcodes `DP-2` (primary) and `DP-1` (secondary). Grep and replace:
 
@@ -133,20 +136,23 @@ Run `hyprctl monitors` to get your output names, resolutions and positions. (Sel
 auto-detect the *focused* monitor at runtime, so only the compositor-level `hyprland.lua` values are
 hardcoded.)
 
-**External-monitor brightness (`ddcutil`)** — set the `/dev/i2c-*` buses in `selene.json`:
+**Keyboard** — `kb_layout` (and `kb_variant`) in `config/hypr/hyprland.lua`. Several layouts with commas, `Super+Alt+Space` cycles them.
 
-```json
-"ddcBuses": [4, 5]
-```
+**Brightness** — nothing to set. A laptop panel (`brightnessctl`) and external monitors (`ddcutil`) are
+found on their own and move together. To dim only some monitors, name their buses in `selene.json`
+(`ddcutil detect` lists them): `"ddcBuses": [4]`.
 
-Find yours with `ddcutil detect` (the "I2C bus" line per monitor). Defaults to `[4, 5]` if absent.
+**Laptops** — nothing to set either: with a battery present the bar shows a charge dial, whose panel has
+the power profile, the charge limit (UPower's own, usually 80%) and the keyboard light. Closing the lid
+sleeps, or with a monitor plugged in only switches the panel off (`hypr/scripts/lid.sh`). For fingerprint
+unlock install `fprintd`, run `fprintd-enroll`; the password keeps working.
 
 **Wallpaper directory** — defaults to `~/Pictures/Wallpapers/Selene/`. Drop images there, or set
 per-monitor wallpapers in Settings → Wallpapers. The directory is auto-created.
 
 **Optional personal touches** (all degrade gracefully if absent):
 - `~/.face` — lock-screen / dashboard avatar image
-- `lockChibi` (Settings) — a GIF/PNG centrepiece for the lock screen (falls back to a breathing moon)
+- `lockPicture` (Settings) — your own picture behind the lock screen instead of the tree
 - `~/.local/bin/selenesync` — an optional companion RGB-controller app (not published); the bar's
   SeleneSync pill and the `barSync` toggle stay off/quiet without it
 

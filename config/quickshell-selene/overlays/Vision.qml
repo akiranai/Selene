@@ -1,40 +1,93 @@
 import "."
+import ".."
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
 import QtQuick
+import "../paint-logic.js" as Paint
 
-// Vision — palette picker + editor. A cosmic gem-grid of the registered palettes
-// (Config.palettes); click, or ←/→ + ↵, to re-theme the WHOLE shell instantly.
-// The editor view (✎ / ⧉ on a card, the dashed "+" card, or N/E) edits a draft
-// with live preview: every well/slider change writes UNSAVED values into
-// Config.accent/paletteTokens, so Theme's colour Behaviors crossfade the whole
-// shell in real time. Enregistrer commits via Config.savePaletteEntry (which
-// also cascades apply-palette.sh); Annuler restores the pre-edit snapshot.
-// Toggled via the `vision` IPC. Esc closes (or cancels the editor first).
+// Vision (Super+G): choose the colours of the whole shell, change them, make new ones. On the painted lake every set of
+// colours is one whole night (VisionNight.qml); with the earlier scene it is the row of gem cards below.
+// While colours are being changed the draft goes UNSAVED into Config.accent/paletteTokens, so the whole shell follows live;
+// saving writes it (Config.savePaletteEntry, which also runs apply-palette.sh), cancelling puts back what was there.
+// Only taking or saving a palette changes anything for good: looking through them does not.
 PanelWindow {
     id: root
     visible: shown
     property bool shown: false
     color: "transparent"
     anchors { top: true; bottom: true; left: true; right: true }
+    exclusiveZone: -1  // over the bar too: else the veil cuts the bar's moon in half
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: shown && !leaving ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    Region { id: nowhere }
+    mask: leaving ? nowhere : null            // while the light goes back into the moon the desktop can be used again
     WlrLayershell.namespace: "selene:vision"
 
     IpcHandler {
         target: "vision"
-        function toggle(): void { root.shown ? root.close() : root.openVision() }
+        function toggle(): void { root.shown && !root.leaving ? root.close() : root.openVision() }
         function open(): void { root.openVision() }
     }
     Connections {
         target: ModalState
         function onActiveChanged() {
-            if (ModalState.active !== "" && ModalState.active !== "vision" && root.shown) root.close()
+            if (ModalState.active !== "" && ModalState.active !== "vision" && root.shown) { root.gave = true; root.close() }
         }
     }
-    function openVision() { closeAnim.stop(); eclipseGlow = 0; ModalState.requestOpen("vision"); root.view = 0; root.delArm = -1; root.sel = root.activeIdx(); root.shown = true; openAnim.restart(); focusItem.forceActiveFocus() }
-    function close()      { if (!shown || closeAnim.running) return; openAnim.stop(); if (view === 1) cancelDraft(); ModalState.released("vision"); closeAnim.restart() }
+    PointerSense { id: ptr }
+    readonly property alias pointer: ptr
+    property bool gave: false                // made room for another window: its cards go at once
+    readonly property bool painted: Config.menuScene !== "nebula"
+    function openVision() {
+        if (painted && shown && !leaving) return focusKeys()      // it is there already, perhaps with colours half changed
+        closeAnim.stop(); ptr.reset(); gave = false; leaving = false; taken = false; flareAnim.stop(); flare = 0; eclipseGlow = 0
+        ModalState.requestOpen("vision"); view = 0; delArm = -1; sel = activeIdx(); shown = true
+        if (painted) { patience.restart(); setOut() } else { sail.stop(); openAnim.restart() }
+        focusItem.forceActiveFocus()
+    }
+    function close() {
+        if (!shown || leaving || closeAnim.running) return
+        openAnim.stop(); if (view === 1) cancelDraft(); ModalState.released("vision")
+        if (painted) { leaving = true; goTo(0, gave ? 420 : 1300) } else closeAnim.restart()
+    }
+    function focusKeys() { focusItem.forceActiveFocus() }
+
+    // ── on the lake: the scene spreads out from the moon and goes back into it ──
+    property bool leaving: false
+    readonly property bool lakeReady: !!(lakeBox.item && lakeBox.item.ready)
+    onLakeReadyChanged: setOut()
+    function setOut() { if (painted && shown && !leaving && (lakeReady || !patience.running)) goTo(1, 1500) }
+    Timer { id: patience; interval: 1500; onTriggered: root.setOut() }      // whatever happens to its pictures, it opens
+    NumberAnimation { id: sail; target: root; property: "prog"; easing.type: Easing.InOutSine; onFinished: if (root.leaving) { root.leaving = false; root.shown = false } }
+    function goTo(goal, ms) { sail.stop(); sail.to = goal; sail.duration = Motion.on ? Math.max(1, Math.round(ms * Math.abs(goal - prog))) : 1; sail.start() }
+    Binding { target: Painted; property: "over"; value: root.painted && root.shown && root.prog >= 1 && root.screen ? root.screen.name : "" }
+    Pause { id: keep; interval: 90000 }      // its pictures stay a while for the next look
+    onShownChanged: if (shown) { keep.stop(); keep.on = true } else keep.begin()
+
+    // ── taking the night that is looked at: its light flares up, then the window goes ──
+    property bool taken: false
+    property real flare: 0
+    SequentialAnimation {
+        id: flareAnim
+        NumberAnimation { target: root; property: "flare"; to: 1; duration: Motion.pace(260); easing.type: Easing.OutCubic }
+        NumberAnimation { target: root; property: "flare"; to: 0; duration: Motion.pace(520); easing.type: Easing.InOutSine }
+    }
+    Timer { id: done; interval: Motion.on ? 520 : 1; onTriggered: if (root.taken) root.close() }
+    function take() { if (taken || leaving || parting || !pals[sel]) return; taken = true; delArm = -1; Sounds.play("saved"); if (Motion.on) flareAnim.restart(); applyPalette(pals[sel]); done.restart() }
+    function step(d) { if (taken || parting || !pals.length) return; delArm = -1; sel = sel < 0 ? (d > 0 ? 0 : pals.length - 1) : (sel + d + pals.length) % pals.length }
+    // deleting asks once; then its name and the lights on the water go, and the others come back without it
+    property bool parting: false
+    property real stir: 0
+    function askDelete() { if (taken || parting || !pals[sel]) return; if (delArm !== sel) { delArm = sel; return } parting = true; forget.start() }
+    function dropped() { var p = pals[sel]; delArm = -1; if (p) Config.deletePaletteEntry(p.name); parting = false }
+    SequentialAnimation {
+        id: forget
+        NumberAnimation { target: root; property: "stir"; to: 1; duration: Motion.on ? 280 : 1; easing.type: Easing.InOutSine }
+        ScriptAction { script: root.dropped() }
+        NumberAnimation { target: root; property: "stir"; to: 0; duration: Motion.on ? 520 : 1; easing.type: Easing.InOutSine }
+    }
+
     // grid↔editor flip clock (directional slide+fade on both containers)
     property real viewFlipP: 1
     onViewChanged: if (Motion.on && shown) viewFlip.restart()
@@ -59,7 +112,15 @@ PanelWindow {
 
     property int sel: 0
     property int delArm: -1                  // card index armed for delete (second ✕ confirms)
-    function activeIdx() { var ps = Config.palettes || []; for (var i = 0; i < ps.length; i++) if (ps[i].name === Config.activePalette) return i; return 0 }
+    readonly property var pals: (Config.palettes || []).filter(function(p) { return !!p && !!p.name })
+    onPalsChanged: if (sel >= pals.length) sel = pals.length - 1
+    // the palette in use: by its name, else the one with the very same colours; -1: they are in no palette
+    readonly property int inUse: {
+        for (var i = 0; i < pals.length; i++) if (pals[i].name === Config.activePalette) return i
+        for (var j = 0; j < pals.length; j++) if (Paint.same(pals[j].tokens, Config.paletteTokens)) return j
+        return -1
+    }
+    function activeIdx() { return painted ? inUse : Math.max(0, inUse) }
     function applyPalette(p) { Config.applyPalette(p) }
 
     // ── editor state ────────────────────────────────────────────────────────
@@ -71,30 +132,26 @@ PanelWindow {
         "cyan","starlight","gold","deepgold","moonstone","rose","teal","aurora"]
     function hexValid(s) { return /^#[0-9a-fA-F]{6}$/.test(s) }
 
-    function currentTokens() {               // snapshot the LIVE theme as a token map
-        return ({ "void": "" + Theme.void_, midnight: "" + Theme.midnight, indigo: "" + Theme.indigo,
-                  nebula: "" + Theme.nebula, astral: "" + Theme.astral, magenta: "" + Theme.magenta,
-                  crystal: "" + Theme.crystal, cyan: "" + Theme.cyan, starlight: "" + Theme.starlight,
-                  gold: "" + Theme.gold, deepgold: "" + Theme.deepgold, moonstone: "" + Theme.moonstone,
-                  rose: "" + Theme.rose, teal: "" + Theme.teal, aurora: "" + Theme.aurora })
-    }
+    property string _old: ""                 // the name of the palette being changed; "" a new one
+    signal draftOpened(bool fresh)
     function _enterEditor(d) {
         _snapshot = ({ accent: "" + Config.accent, tokens: Config.paletteTokens, active: Config.activePalette })
         draft = d; editToken = "accent"; view = 1
         nameInput.text = d.name || ""
-        syncHsv(); previewDraft()
+        syncHsv(); previewDraft(); draftOpened(!d.name)
     }
-    function startNew()       { _enterEditor({ name: "", mode: "theme", accent: "" + Config.accent, tokens: currentTokens() }) }
-    function startEdit(p) {
-        if (!p) return
-        var base = currentTokens()
-        var t = (p.mode === "theme" && p.tokens) ? p.tokens : ({})
-        for (var k in t) base[k] = t[k]      // fill accent-mode palettes from live theme
-        _enterEditor({ name: p.name || "", mode: "theme", accent: p.accent || ("" + Config.accent), tokens: base })
+    // a new one begins with the colours one is looking at (with the gem cards: those in use)
+    function startNew() {
+        if (taken || parting) return
+        var p = painted && pals[sel] ? pals[sel] : { accent: "" + Config.accent, tokens: Config.paletteTokens }
+        _old = ""; _enterEditor({ name: "", mode: "theme", accent: p.accent || ("" + Config.accent), tokens: Paint.full(p.tokens) })
     }
-    function startDuplicate(p) { if (!p) return; startEdit(p); var d = draft; d.name = (p.name || "") + Config.t("vision.copySuffix"); draft = d; nameInput.text = d.name }
+    function startEdit(p) { if (!p || taken || parting) return; _old = p.name || ""; _enterEditor({ name: p.name || "", mode: "theme", accent: p.accent || ("" + Config.accent), tokens: Paint.full(p.tokens) }) }
+    function startDuplicate(p) { if (!p) return; startEdit(p); _old = ""; var d = draft; d.name = (p.name || "") + Config.t("vision.copySuffix"); draft = d; nameInput.text = d.name }
 
-    function draftColor(k) { return !draft ? "#000000" : (k === "accent" ? draft.accent : (draft.tokens[k] || "#888888")) }
+    property var _seen: null                 // the last draft: its colours stay on the stars while they go
+    onDraftChanged: if (draft) _seen = draft
+    function draftColor(k) { var d = draft || _seen; return !d ? "#000000" : (k === "accent" ? d.accent : (d.tokens[k] || "#888888")) }
     function setDraftColor(k, col) {
         if (!draft) return
         var d = ({ name: draft.name, mode: "theme", accent: draft.accent, tokens: Object.assign({}, draft.tokens) })
@@ -106,14 +163,17 @@ PanelWindow {
     function commitDraft() {
         if (!draft) return
         var t = draft.tokens
-        var p = ({ name: (draft.name || "").trim() || Config.t("vision.unnamed"), mode: "theme", accent: draft.accent, tokens: t,
+        var name = Paint.free((draft.name || "").trim() || Config.t("vision.unnamed"), Config.palettes, _old)      // never takes the name of another one
+        var p = ({ name: name, mode: "theme", accent: draft.accent, tokens: t,
                    swatches: [draft.accent, t.gold, t.crystal, t.cyan, t.magenta, t.rose, t.teal, t.aurora, t.starlight] })
-        Config.savePaletteEntry(p)
-        draft = null; _snapshot = null; view = 0
+        if (painted) Sounds.play("saved")
+        Config.savePaletteEntry(p, _old)
+        draft = null; _snapshot = null; view = 0; focusKeys()
+        for (var i = 0; i < pals.length; i++) if (pals[i].name === name) sel = i
     }
     function cancelDraft() {
         if (_snapshot) { Config.accent = _snapshot.accent; Config.paletteTokens = _snapshot.tokens }
-        draft = null; _snapshot = null; view = 0
+        draft = null; _snapshot = null; view = 0; focusKeys()
     }
 
     // HSV state for the selected well (0..1 each; hue also 0..1 — Qt.hsva takes 0..1)
@@ -126,12 +186,15 @@ PanelWindow {
     }
     function setHsv() { setDraftColor(editToken, "" + Qt.hsva(eh, es, ev, 1)) }
 
+    Loader { id: lakeBox; anchors.fill: parent; active: root.painted && (root.shown || keep.on); sourceComponent: Component { VisionNight { host: root } } }
+
+    // ── the row of gem cards (earlier scene) ──
     // scrim — click away to close
     Rectangle {
-        anchors.fill: parent
-        color: Qt.rgba(0.024, 0.031, 0.094, 0.5)
+        anchors.fill: parent; visible: !root.painted
+        color: Theme.tint(Theme.void_, 0.5)
         opacity: root.prog
-        MouseArea { anchors.fill: parent; onClicked: root.close() }
+        MouseArea { anchors.fill: parent; onClicked: if (root.view === 0) root.close() }      // a click beside a slider must not throw the new palette away
     }
 
     Item {
@@ -139,39 +202,43 @@ PanelWindow {
         anchors.fill: parent
         focus: true
         Keys.onPressed: function(e) {
+            if (root.leaving) return
             if (root.view === 1) {           // editor: Esc cancels, Enter (outside fields) saves
+                if (root.painted && lakeBox.item && lakeBox.item.key(e)) { e.accepted = true; return }
                 if (e.key === Qt.Key_Escape) { root.cancelDraft(); e.accepted = true }
                 else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { root.commitDraft(); e.accepted = true }
                 return
             }
-            var ps = Config.palettes || []
-            if (e.key === Qt.Key_Escape) { root.close(); e.accepted = true; return }
-            if (e.key === Qt.Key_N) { root.startNew(); e.accepted = true; return }
-            if (ps.length === 0) return
-            if (e.key === Qt.Key_Right) { root.sel = (root.sel + 1) % ps.length; root.delArm = -1; e.accepted = true }
-            else if (e.key === Qt.Key_Left)  { root.sel = (root.sel - 1 + ps.length) % ps.length; root.delArm = -1; e.accepted = true }
-            else if (e.key === Qt.Key_E)     { root.startEdit(ps[root.sel]); e.accepted = true }
-            else if (e.key === Qt.Key_Delete) { if (root.delArm === root.sel) { Config.deletePaletteEntry(ps[root.sel].name); root.delArm = -1 } else root.delArm = root.sel; e.accepted = true }
-            else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { root.applyPalette(ps[root.sel]); e.accepted = true }
+            var on = true
+            if (e.key === Qt.Key_Escape) { if (root.delArm >= 0) root.delArm = -1; else root.close() }
+            else if (e.key === Qt.Key_N) root.startNew()
+            else if (e.key === Qt.Key_Right) root.step(1)
+            else if (e.key === Qt.Key_Left) root.step(-1)
+            else if (e.key === Qt.Key_E) root.startEdit(root.pals[root.sel])
+            else if (e.key === Qt.Key_Delete) root.askDelete()
+            else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { if (root.painted) root.take(); else if (root.pals[root.sel]) root.applyPalette(root.pals[root.sel]) }
+            else on = false
+            if (on) e.accepted = true
         }
 
         // eclipse flash — gold ring riding the collapse (close only)
         EclipseFlash {
-            anchors.centerIn: parent
+            anchors.centerIn: parent; visible: !root.painted
             width: 720; height: 720; rim: 700
             glow: root.eclipseGlow
             discP: (0.6 + 0.4 * Math.min(1, root.prog * 2)) * root.prog
         }
         Column {
+            visible: !root.gave && !root.painted
             anchors.centerIn: parent
             spacing: 20
             scale: (0.94 + 0.06 * root.prog) * (0.6 + 0.4 * Math.min(1, root.prog * 2))
             opacity: root.prog
 
-            Text {
+            Text { textFormat: Text.PlainText
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.view === 1 ? ((root.draft && root.draft.name) ? root.draft.name : Config.t("vision.new")) : Config.t("vision.title")
-                color: Theme.moonstone; font.family: Theme.fontSerif; font.pixelSize: Theme.cfs(28); font.weight: Theme.serifTitleWeight
+                color: Theme.moonstone; font.family: Theme.fontSerif; font.pixelSize: Theme.textTitle; font.weight: Theme.serifTitleWeight
             }
 
             // ════════ gem grid (view 0) ════════
@@ -184,13 +251,13 @@ PanelWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 16
                 Repeater {
-                    model: Config.palettes
+                    model: root.pals
                     delegate: Rectangle {
                         id: card
                         readonly property var pal: modelData
                         readonly property bool active: Config.activePalette === pal.name
                         readonly property bool focused: root.sel === index
-                        width: 136; height: 176; radius: 18
+                        width: 136; height: 176 + Theme.cfs(10); radius: Theme.radius
                         color: Theme.tint(Theme.midnight, 0.62)
                         border.color: focused ? Theme.accent : (active ? Theme.gold : Theme.panelBorder)
                         border.width: focused ? 2 : 1
@@ -201,11 +268,13 @@ PanelWindow {
                         opacity: vCas.p
                         rotation: (1 - vCas.p) * (index % 2 ? 14 : -14)
                         scale: (focused ? 1.06 : 1.0) * (0.8 + 0.2 * vCas.p)
-                        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
+                        Behavior on scale { enabled: Motion.on; NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
 
                         MouseArea {
                             anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onEntered: { root.sel = index; if (root.delArm !== index) root.delArm = -1 }
+                            function chosen(x, y) { if (!ptr.moved(this, x, y)) return; root.sel = index; if (root.delArm !== index) root.delArm = -1 }
+                            onEntered: chosen(mouseX, mouseY)
+                            onPositionChanged: function(e) { chosen(e.x, e.y) }
                             onClicked: root.applyPalette(card.pal)
                         }
 
@@ -215,7 +284,7 @@ PanelWindow {
                             spacing: 7
                             visible: card.focused
                             z: 5
-                            component ToolGlyph: Text {
+                            component ToolGlyph: Text { textFormat: Text.PlainText
                                 property color tint: Theme.starlight
                                 signal triggered()
                                 font.pixelSize: Theme.textMD
@@ -234,7 +303,7 @@ PanelWindow {
                         }
 
                         Column {
-                            anchors.centerIn: parent; spacing: 13
+                            anchors.centerIn: parent; spacing: 9
                             // vision gem — baked faceted moon-crystal; the palette's
                             // accent stays procedural (halo behind + core glow on top)
                             Item {
@@ -267,7 +336,7 @@ PanelWindow {
                                     delegate: Rectangle { width: 13; height: 13; radius: 6.5; color: modelData; border.color: Qt.rgba(1,1,1,0.12); border.width: 1 }
                                 }
                             }
-                            Text {
+                            Text { textFormat: Text.PlainText
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: card.pal.name
                                 color: card.active ? Theme.gold : Theme.moonstone
@@ -275,7 +344,7 @@ PanelWindow {
                             }
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                visible: card.active
+                                opacity: card.active ? 1 : 0     // keeps its line, so every gem sits at one height
                                 text: Config.t("vision.active")
                                 color: Theme.gold; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.letterSpacing: 1
                             }
@@ -285,7 +354,7 @@ PanelWindow {
 
                 // "+" card — start a new palette from the current theme
                 Rectangle {
-                    width: 136; height: 176; radius: 18
+                    width: 136; height: 176 + Theme.cfs(10); radius: Theme.radius
                     color: "transparent"
                     border.color: plusH.hovered ? Theme.accent : Theme.panelBorder; border.width: 1
                     HoverHandler { id: plusH }
@@ -312,7 +381,7 @@ PanelWindow {
                     spacing: 10
                     Text { text: Config.t("vision.nameLabel"); color: Theme.textSecondary; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); anchors.verticalCenter: parent.verticalCenter }
                     Rectangle {
-                        width: 220; height: 30; radius: 8
+                        width: 220; height: 30; radius: Theme.radiusSm
                         color: Theme.indigo; border.color: nameInput.activeFocus ? Theme.accent : Theme.panelBorder; border.width: 1
                         TextInput {
                             id: nameInput
@@ -335,17 +404,17 @@ PanelWindow {
                         delegate: Column {
                             spacing: 2
                             Rectangle {
-                                width: 56; height: 40; radius: 8
+                                width: 56; height: 40; radius: Theme.radiusSm
                                 color: root.draftColor(modelData)
                                 border.color: root.editToken === modelData ? Theme.moonstone : Qt.rgba(1, 1, 1, 0.2)
                                 border.width: root.editToken === modelData ? 2 : 1
                                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.editToken = modelData; root.syncHsv() } }
                             }
-                            Text {
+                            Text { textFormat: Text.PlainText
                                 width: 56; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
                                 text: modelData
                                 color: root.editToken === modelData ? Theme.moonstone : Theme.textSecondary
-                                font.family: Theme.fontMono; font.pixelSize: Theme.cfs(Theme.textXS)
+                                font.family: Theme.fontMono; font.pixelSize: Theme.textXS
                             }
                         }
                     }
@@ -386,25 +455,10 @@ PanelWindow {
                         property real value: 0
                         signal moved(real v)
                         width: 340; height: 24
-                        Text { text: hs.label; color: Theme.textSecondary; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(Theme.textXS); anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter }
-                        // shown value trails the real one so a well-pick glides the
-                        // fill/knob over instead of teleporting; direct drags stay 1:1
-                        property real shown: value
-                        Behavior on shown { enabled: Motion.on && !hsMa.pressed; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                        Rectangle {
-                            id: htrack
-                            anchors { left: parent.left; leftMargin: 92; right: parent.right; verticalCenter: parent.verticalCenter }
-                            height: 5; radius: 2.5; color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                            Rectangle { height: parent.height; radius: 2.5; width: parent.width * Math.max(0, Math.min(1, hs.shown)); color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.9) }
-                            Rectangle { width: 13; height: 13; radius: 6.5; color: Theme.moonstone; border.color: Theme.accent; border.width: 2; y: (parent.height - height) / 2; x: parent.width * Math.max(0, Math.min(1, hs.shown)) - width / 2 }
-                            MouseArea {
-                                id: hsMa
-                                anchors.fill: parent; anchors.margins: -8
-                                function setFromX(mx) { hs.moved(Math.max(0, Math.min(1, mx / htrack.width))) }
-                                onPressed: function(e) { setFromX(e.x) }
-                                onPositionChanged: function(e) { if (pressed) setFromX(e.x) }
-                            }
-                        }
+                        Text { textFormat: Text.PlainText; text: hs.label; color: Theme.textSecondary; font.family: Theme.fontSans; font.pixelSize: Theme.textXS; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter }
+                        // a well-pick glides the star over; direct drags stay 1:1
+                        StarSlider { anchors { left: parent.left; leftMargin: 92; right: parent.right; verticalCenter: parent.verticalCenter }
+                                     tint: Theme.accent; glide: true; value: hs.value; onMoved: function(v) { hs.moved(v) } }
                     }
                     HsvSlider { label: Config.t("vision.hue"); value: root.eh; onMoved: function(v) { root.eh = v; root.setHsv() } }
                     HsvSlider { label: Config.t("vision.sat"); value: root.es; onMoved: function(v) { root.es = v; root.setHsv() } }
@@ -415,23 +469,12 @@ PanelWindow {
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 12
-                    Rectangle {
-                        width: saveT.implicitWidth + 28; height: 32; radius: 10
-                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.22)
-                        border.color: Theme.accent; border.width: 1
-                        Text { id: saveT; anchors.centerIn: parent; text: Config.t("vision.save"); color: Theme.accent; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); font.weight: Font.Bold }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.commitDraft() }
-                    }
-                    Rectangle {
-                        width: cancT.implicitWidth + 28; height: 32; radius: 10
-                        color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                        Text { id: cancT; anchors.centerIn: parent; text: Config.t("vision.cancel"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.cancelDraft() }
-                    }
+                    SelButton { size: 26; on: true; label: Config.t("vision.save"); onAct: root.commitDraft() }
+                    SelButton { size: 26; label: Config.t("vision.cancel"); onAct: root.cancelDraft() }
                 }
             }
 
-            Text {
+            Text { textFormat: Text.PlainText
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.view === 1 ? Config.t("vision.editorHint") : Config.t("vision.hint")
                 color: Theme.tint(Theme.moonstone, 0.62); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.letterSpacing: 1

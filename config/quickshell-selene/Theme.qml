@@ -5,6 +5,7 @@ import "."
 // Selene design tokens — full palette from the brief.
 // Names match the brief exactly; scaffold aliases kept for compat.
 QtObject {
+    id: root
     // --- settings-driven (selene.json via Config) ---
     // Active accent — defaults to gold; SeleneControl/Éclairage can repoint it.
     property color accent: Config.accent
@@ -49,9 +50,19 @@ QtObject {
     Behavior on teal      { enabled: Config.animations; ColorAnimation { duration: 420; easing.type: Easing.InOutQuad } }
     Behavior on aurora    { enabled: Config.animations; ColorAnimation { duration: 420; easing.type: Easing.InOutQuad } }
 
+    // two derived tones, so nothing has to write them as numbers (and they follow a palette):
+    //   mist  the blue-grey of secondary words, always used through tint()
+    //   ink   the dark of tabs, fields and text on gold, between void and midnight
+    readonly property color mist: Config.paletteTokens && Config.paletteTokens.starlight ? Qt.tint(starlight, tint(moonstone, 0.35)) : "#bfd1ff"
+    readonly property color ink:  Qt.tint(void_, tint(midnight, 0.5))
+
     // tint(token, a) — alpha variant of a palette token. Use instead of hardcoding
     // the token's rgb in Qt.rgba(...): stays correct (and crossfades) on palette swaps.
     function tint(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
+
+    // a colour by its name, "gold", or as it is written, "#ff5d73". Lists that are shown keep the name and what shows them asks here:
+    // a list that holds the colour itself is built anew at each step of a colour change (scripts/check-lists.sh)
+    function hue(name) { return !name ? Qt.rgba(0, 0, 0, 0) : name[0] === "#" ? Qt.color(name) : root[name] }
 
     // scaffold aliases (keep Bar/Switcher working unchanged)
     property color crystalGlow: cyan
@@ -59,13 +70,13 @@ QtObject {
     property color ivory:       moonstone
 
     // translucent surfaces
-    property color panelBorder: Qt.rgba(0.886, 0.725, 0.416, 0.30)
+    readonly property color panelBorder: tint(gold, 0.30)
 
     // --- frosted-glass tunables (future SeleneControl/selene.json knobs) ---
     // These pair with Hyprland blur rules: selene:barbg (full blur) and selene:launcher
     // (ignore_alpha ~0.5). Alpha must stay ABOVE that ignore_alpha for a surface to frost,
     // and the launcher scrim must stay BELOW it so the desktop reads sharp at the edges.
-    property color barFrost:        Qt.rgba(0.047, 0.071, 0.18, 0.62)  // top-bar strip tint
+    property color barFrost:        tint(midnight, Math.max(0.1, Math.min(1, Config.barAlpha)))  // top-bar strip tint
     readonly property real  discFrostAlpha:  0.62                                // launcher disc translucency (frost)
 
     // --- typography (settings-driven via Config ▸ Apparence ▸ Police) ---
@@ -83,35 +94,46 @@ QtObject {
     // --- per-menu scale (settings-driven via Config ▸ Échelles) ---
     // Each overlay/menu multiplies its centred container's `scale` by menuScale(key).
     // Returns the user override for `key` clamped to [0.5, 2.0], or 1.0 (native) when unset.
+    // painted discs stand larger on the lake, as far as the screen allows; the user's own scale comes on top
+    readonly property var paintedDiscs: ["launcher", "power", "console", "workspaces", "astrolabe", "calendar", "meteore", "skychart"]
+    function discScale(key, screenHeight) {
+        var big = Config.menuScene !== "nebula" && paintedDiscs.indexOf(key) >= 0
+        return menuScale(key) * (big ? Math.max(0.6, Math.min(1.5, screenHeight / 930)) : 1)
+    }
     function menuScale(key) {
         var m = Config.menuScales
         var v = (m && m[key] !== undefined) ? m[key] : 1.0
         return Math.max(0.5, Math.min(2.0, v > 0 ? v : 1.0))
     }
 
-    // --- text-size tokens (px, pre-cfs). textXS is the floor — nothing in the
+    // --- text-size tokens (px). textXS is the floor — nothing in the
     // shell renders below 10px. Secondary/informational text keeps its hue but
     // stays at alpha ≥ 0.72 (textSecondary); ≤0.6 alphas are reserved for purely
     // decorative strokes, never for words the user must read.
-    readonly property int textXS:    10   // badges, keycaps, micro-captions
-    readonly property int textSM:    11   // secondary rows, footers, hints
-    readonly property int textMD:    13   // body
-    readonly property int textLG:    16   // emphasized values
-    readonly property int textTitle: 26   // serif disc titles (use with cfs())
-    readonly property color textSecondary: Qt.rgba(0.75, 0.82, 1, 0.78)
+    // Already scaled by the text-size setting: never wrap these in cfs().
+    readonly property int textXS:    cfs(10)   // badges, keycaps, micro-captions
+    readonly property int textSM:    cfs(11)   // secondary rows, footers, hints
+    readonly property int textMD:    cfs(13)   // body
+    readonly property int textLG:    cfs(16)   // emphasized values
+    readonly property int textTitle: cfs(26)   // serif titles over a disc or a full screen
+    readonly property int textPanel: cfs(20)   // serif title of a floating panel
+    readonly property int textCard:  cfs(15)   // serif title of a small card or popover
+    readonly property color textSecondary: tint(mist, 0.78)
 
     // --- metrics ---
     readonly property int barHeight:  30
-    readonly property int radius:     13
-    readonly property int radiusSm:   7
+    readonly property int radius:     18   // floating panels (matches PanelFrame's 18 piece)
+    readonly property int radiusCard: 12   // small cards and popovers (PanelFrame's 12 piece)
+    readonly property int radiusSm:   9    // fields and list rows
+    readonly property int radiusTab:  3    // engraved buttons (SelButton)
+    // the fill of every floating panel; at 0.94 it reads over any wallpaper; never under 0.6, below which blur rules let go
+    readonly property color panelFill: tint(midnight, Math.max(0.6, Math.min(1, Config.panelAlpha)))
 
     // --- motion (all durations in ms) — scaled by Config.animSpeed (higher = faster) ---
     readonly property real _spd:     Config.animSpeed > 0 ? Config.animSpeed : 1.0
     readonly property int durFast:   Math.round(140 / _spd)
     readonly property int durMed:    Math.round(260 / _spd)
     readonly property int durSlow:   Math.round(420 / _spd)
-    readonly property int auraClose: 450
-    readonly property int auraOpen:  550
     readonly property int breath:    3600
     readonly property var ease:      Easing.OutCubic
 }

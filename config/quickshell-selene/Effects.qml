@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import QtQuick
+import "paint-logic.js" as Paint
 
 // Shared state for the ambient effect overlays (cursor trail, comet border) and the
 // compositor-plugin bridges (dynamic-cursors, hyprimate window effects): the live cursor
@@ -83,6 +84,7 @@ QtObject {
         }
     }
     function applyDynCursors() {
+        if (!dynCursorsActive) return        // unknown keys would only fill hyprctl configerrors
         var lua = 'hl.config({ plugin = { dynamic_cursors = {'
                 + ' enabled = true,'
                 + ' mode = "' + Config.cursorDynMode + '",'
@@ -115,11 +117,13 @@ QtObject {
         function onCursorStretchLimitChanged() { fx.dynApplyTimer.restart() }
         function onCursorShakeChanged()        { fx.dynApplyTimer.restart() }
     }
-    Component.onCompleted: { applyDynCursors(); applyWindowFx(); probeDynCursors() }
+    Component.onCompleted: probeDynCursors()
+    onDynCursorsActiveChanged: applyDynCursors()
+    onWindowFxActiveChanged: applyWindowFx()
 
     // ── window open/close effects (hyprimate compositor plugin) ────────────
-    // hyprimate plays shader effect packages on window open/close. Selene's seven
-    // effects live as packages in ~/.config/hypr/effects/<name>/ (effect.json +
+    // hyprimate plays shader effect packages on window open/close. Selene's
+// effects live as packages in ~/.config/hypr/effects/<name>/ (effect.json +
     // GLSL). hyprland.lua selects them at parse time from selene.json; this bridge
     // re-pushes live through `hyprctl eval` so picker/slider changes land without
     // a reload, and feeds the live palette in as package parameters. hyprimate
@@ -127,46 +131,79 @@ QtObject {
     // The same dynProbe as above tells us whether the plugin is loaded.
     property bool windowFxActive: false
     readonly property string fxDir: Quickshell.env("HOME") + "/.config/hypr/effects/"
-    readonly property var fxSelene:  ["stardust","comet","aurora","moonrise","dawn","constellation","void"]
-    // hyprimate's own built-in styles, chosen per event (window.open/close.style)
-    readonly property var fxBuiltin: ["liquid","paper","cloth","swarm","bubble","smoke","burn","construction"]
-    function isBuiltinFx(n) { return fxBuiltin.indexOf(n) >= 0 }
-    function _fxName(n) {   // sanitize stale/unknown names (e.g. the retired "eclipse")
-        return (fxSelene.indexOf(n) >= 0 || isBuiltinFx(n) || n === "none") ? n : "void"
+    // every effect and its looks (a folder each in hypr/effects); of several, chance takes one for every window
+    readonly property var fxLooks: ({
+        void: ["void"], blossom: ["blossom"], butterflies: ["butterflies-dance", "butterflies-spiral", "butterflies-flight"], aurora: ["aurora-crown", "aurora-wave"],
+        starlight: ["starlight"], stardust: ["stardust"], leaves: ["leaves-ring", "leaves-gust"], fireflies: ["fireflies-circle", "fireflies-strands"] })
+    readonly property var fxAll: Object.keys(fxLooks)
+    readonly property var fxSeasons: ["blossom", "fireflies", "leaves", "aurora"]          // spring … winter, as Paint.seasonOf counts
+    readonly property var fxGuests: ["butterflies", "starlight", "void", "stardust"]     // those without a season: each drops in now and then in one
+    property double fxDay: Date.now()
+    readonly property int fxSeason: Paint.seasonOf(fxDay, Config.weatherLat < 0)
+    onFxSeasonChanged: if (Config.fxWay === "season") fxApplyTimer.restart()
+    property Timer fxDayTimer: Timer { interval: 1800000; repeat: true; running: Config.fxWay === "season"; onTriggered: fx.fxDay = Date.now() }
+    // Every event has its next look ready: _fxNow. _fxWas says for which choice it was drawn. "each" goes through all looks before one comes again.
+    property var _fxBag: ({ open: [], close: [] })
+    property var _fxNow: ({ open: "", close: "" })
+    property var _fxWas: ({ open: "", close: "" })
+    function _fxFrom(event) {       // which effect the settings ask for
+        if (Config.fxWay === "none" || !Config.animations) return "none"
+        if (Config.fxWay === "season") return fxSeasons[fxSeason]
+        if (Config.fxWay === "each") return "each"
+        var n = event === "open" ? Config.fxOpenEffect : Config.fxCloseEffect
+        return n === "none" || fxLooks[n] ? n : "void"      // a name from an older Selene
     }
-    function _rgb(c) { return [c.r, c.g, c.b].map(function(v){ return Math.round(v * 1000) / 1000 }) }
-    function _argb(c, a) {  // hyprimate colours are 0xAARRGGBB integers
-        function h(v) { var x = Math.round(v * 255).toString(16); return x.length < 2 ? "0" + x : x }
-        return "0x" + h(a) + h(c.r) + h(c.g) + h(c.b)
+    function _fxDraw(event) {
+        var from = _fxFrom(event), before = _fxNow[event], bag
+        _fxWas[event] = from
+        if (from === "none") { _fxNow[event] = "none"; return }
+        if (from === "each") {
+            bag = _fxBag[event]
+            if (!bag.length) {
+                bag = [].concat.apply([], fxAll.map(function(n) { return fx.fxLooks[n] }))
+                for (var i = bag.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = bag[i]; bag[i] = bag[j]; bag[j] = t }
+                if (bag[bag.length - 1] === before) bag.unshift(bag.pop())      // not the same one twice in a row
+            }
+            _fxNow[event] = bag.pop(); _fxBag[event] = bag
+            return
+        }
+        bag = fxLooks[Config.fxWay === "season" && Config.fxVisits && Math.random() < 0.1 ? fxGuests[fxSeason] : from]
+        if (bag.length > 1) bag = bag.filter(function(n) { return n !== before })
+        _fxNow[event] = bag[Math.floor(Math.random() * bag.length)]
     }
+    function _fxTurns(event) { var n = _fxFrom(event); return n === "each" || n !== "none" && (fxLooks[n].length > 1 || Config.fxWay === "season" && Config.fxVisits) }
+    // The next look, once nothing opens or closes any more: preparing it takes a moment, and never in a game.
+    property var _fxSeen: ({})
+    property Timer fxDrawTimer: Timer {
+        interval: Math.max(Config.fxOpenMs, Config.fxCloseMs) + 300
+        onTriggered: if (!fx.gamesActive) {
+            var old = fx._fxNow.open + fx._fxNow.close
+            for (var e in fx._fxSeen) if (fx._fxTurns(e)) fx._fxDraw(e)
+            fx._fxSeen = {}
+            if (fx._fxNow.open + fx._fxNow.close !== old) fx.applyWindowFx()
+        }
+    }
+    onGamesActiveChanged: if (!gamesActive && Object.keys(_fxSeen).length) fxDrawTimer.restart()
+    function _fxFor(event) { if (!_fxNow[event] || _fxWas[event] !== _fxFrom(event)) _fxDraw(event); return _fxNow[event] }
+    function _rgb(c) { c = Qt.color(c); return [c.r, c.g, c.b].map(function(v) { return Math.round(v * 1000) / 1000 }) }
     function _fxParams() {
         if (!Config.fxThemeColors) return "{}"
+        var p = Paint.named(Painted.night)       // where a palette change is going, not where it is just now
         return JSON.stringify({
-            uGold: _rgb(Theme.gold), uStarlight: _rgb(Theme.starlight), uAstral: _rgb(Theme.astral),
-            uVoid: _rgb(Theme.void_), uCyan: _rgb(Theme.cyan), uAurora: _rgb(Theme.aurora),
-            uMagenta: _rgb(Theme.magenta) })
+            uGold: _rgb(Theme.gold), uAstral: _rgb(Theme.astral), uVoid: _rgb(Theme.void_), uCyan: _rgb(Theme.cyan), uAurora: _rgb(Theme.aurora), uMagenta: _rgb(Theme.magenta),
+            uShade: _rgb(p.tones[0]), uMid: _rgb(p.tones[1]), uLight: _rgb(p.tones[2]), uSky: _rgb(p.sky[0]), uLow: _rgb(p.sky[1]), uHaze: _rgb(p.sky[2]),
+            uGlowLow: _rgb(p.sky[3]), uGlowHigh: _rgb(p.sky[4]), uWarm: _rgb(p.warm) })
     }
-    function _fxEvent(name, ms) {
-        var n = _fxName(name), params = _fxParams().replace(/'/g, "")
-        if (n === "none") return '{ enabled = false, style = "" }'
-        if (isBuiltinFx(n))   // per-event built-in (window.open/close.style — Selene's hyprimate patch)
-            return '{ enabled = true, effect = "", style = "' + n + '", options = { ' + n + ' = { duration = ' + Math.round(ms) + ' } } }'
-        return '{ enabled = true, style = "", effect = "' + fxDir + n + '/effect.json", effect_duration = '
-             + Math.round(ms) + ", effect_parameters = '" + params + "' }"
+    function _fxEvent(event, ms) {
+        var n = _fxFor(event)
+        return n === "none" ? '{ enabled = false, style = "" }'
+             : '{ enabled = true, style = "", effect = "' + fxDir + n + '/effect.json", effect_duration = ' + Math.round(ms) + ", effect_parameters = '" + _fxParams() + "' }"
     }
+    // the master switch covers Hyprland's own window motion too
+    function applyMotion() { Quickshell.execDetached(["hyprctl", "eval", "hl.config({ animations = { enabled = " + Config.animations + " } })"]); applyWindowFx() }
     function applyWindowFx() {
-        var o = _fxName(Config.fxOpenEffect), c = _fxName(Config.fxCloseEffect)
-        // palette-follow for the built-ins that take a colour: liquid's edge, smoke's tint
-        var opts = Config.fxThemeColors
-            ? ' options = { liquid = { color = ' + _argb(Theme.void_, 1) + ' }, smoke = { color = '
-              + _argb(Theme.astral, 0.55) + ' } },'
-            : ' options = { liquid = { color = 0xff000000 }, smoke = { color = 0x00000000 } },'
-        var lua = 'hl.config({ plugin = { hyprimate = { window = {'
-                + opts
-                + ' open = '  + _fxEvent(o, Config.fxOpenMs)  + ','
-                + ' close = ' + _fxEvent(c, Config.fxCloseMs)
-                + ' } } } })'
-        Quickshell.execDetached(["hyprctl", "eval", lua])
+        if (!windowFxActive) return
+        Quickshell.execDetached(["hyprctl", "eval", 'hl.config({ plugin = { hyprimate = { window = { open = ' + _fxEvent("open", Config.fxOpenMs) + ', close = ' + _fxEvent("close", Config.fxCloseMs) + ' } } } })'])
     }
     property Timer lookReloadTimer: Timer {     // let Config.save() land on disk first
         interval: 400
@@ -178,6 +215,9 @@ QtObject {
     }
     property Connections fxConn: Connections {
         target: Config
+        function onAnimationsChanged()    { fx.applyMotion() }
+        function onFxWayChanged()         { fx.fxDay = Date.now(); fx.fxApplyTimer.restart() }
+        function onFxVisitsChanged()      { fx._fxWas = { open: "", close: "" }; fx.fxApplyTimer.restart() }
         function onFxOpenEffectChanged()  { fx.fxApplyTimer.restart() }
         function onFxCloseEffectChanged() { fx.fxApplyTimer.restart() }
         function onFxOpenMsChanged()      { fx.fxApplyTimer.restart() }
@@ -207,6 +247,11 @@ QtObject {
         function onRawEvent(event) {
             // a reload re-parses hyprland.lua, which sets the effects but not the palette
             if (event.name === "configreloaded") { fx.fxApplyTimer.restart(); return }
+            if (event.name === "openwindow" || event.name === "closewindow") {
+                var way = event.name === "openwindow" ? "open" : "close"
+                if (fx.windowFxActive && fx._fxTurns(way)) { fx._fxSeen[way] = true; fx.fxDrawTimer.restart() }
+                return
+            }
             if (event.name === "shakestart") { fx.cursorMag = 1; fx.cursorShakeBurst(); return }
             if (event.name === "shakeupdate") {                       // x,y,trail,diagonal,magnification
                 var u = event.data.split(",")

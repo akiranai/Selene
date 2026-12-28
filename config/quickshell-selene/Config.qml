@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "paint-logic.js" as Paint
 
 // Selene user preferences (§4.15 / §5.5). Single source of truth backed by
 // ~/.config/selene/selene.json, watched live via FileView so external edits
@@ -27,6 +28,7 @@ QtObject {
     property alias liveWallpaperParticles: data.liveWallpaperParticles // scene particles (--disable-particles when off)
     property alias liveWallpaperPause: data.liveWallpaperPause   // fullscreen pause: always | active | never
     property alias liveWallpaperProps: data.liveWallpaperProps   // per-wallpaper --set-property values { "<id>": { name: value } }
+    property alias liveWallpaperByScreen: data.liveWallpaperByScreen // what one screen has of its own { "<out>": { fps, audio, … } }
     property alias palettes:      data.palettes        // saved named palettes [{name,mode,accent,swatches,tokens}]
     property alias activePalette:  data.activePalette  // name of the applied palette ("" = built-in defaults)
     property alias paletteTokens:  data.paletteTokens  // applied theme-token overrides { "<token>": "#hex" } (empty = defaults)
@@ -43,7 +45,7 @@ QtObject {
     property alias effectsExclusions: data.effectsExclusions // appIds that keep effects alive while fullscreen (substring match)
     property alias animSpeed:     data.animSpeed       // animation speed multiplier (0.5–2×)
     property alias animFps:       data.animFps         // hand-rolled animation clock rate (24–144)
-    property alias uiSounds:      data.uiSounds        // UI chimes (summon/eclipse/toast/unlock)
+    property alias uiSounds:      data.uiSounds        // sounds (Sounds.qml)
     property alias uiSoundVolume: data.uiSoundVolume   // chime volume 0..1
     property alias cursorSize:         data.cursorSize         // pointer size in px (setcursor live; env at login)
     property alias cursorBodyColor:    data.cursorBodyColor    // pointer sprite body override ("" = palette gold)
@@ -60,8 +62,10 @@ QtObject {
     property alias cursorTiltFull:     data.cursorTiltFull     // tilt: full tilt angle per side (°)
     property alias cursorTiltLimit:    data.cursorTiltLimit    // tilt: speed for full tilt (px/s)
     property alias cursorStretchLimit: data.cursorStretchLimit // stretch: speed for full stretch (px/s)
-    property alias fxOpenEffect:  data.fxOpenEffect    // window-open effect (hyprimate): Selene: stardust|comet|aurora|moonrise|dawn|constellation|void; hyprimate built-ins: liquid|paper|cloth|swarm|bubble|smoke|burn|construction; none
-    property alias fxCloseEffect: data.fxCloseEffect   // window-close effect (hyprimate): Selene: stardust|comet|aurora|moonrise|dawn|constellation|void; hyprimate built-ins: liquid|paper|cloth|swarm|bubble|smoke|burn|construction; none
+    property alias fxWay:         data.fxWay           // window effects (hyprimate): season (petals, fireflies, leaves, northern light) | each (another one every time) | one (the two below) | none
+    property alias fxVisits:      data.fxVisits        // fxWay "season": about one window in ten plays an effect that has no season (Effects.fxGuests)
+    property alias fxOpenEffect:  data.fxOpenEffect    // fxWay "one", opening: one of Effects.fxAll | none
+    property alias fxCloseEffect: data.fxCloseEffect   // the same for closing
     property alias fxOpenMs:      data.fxOpenMs        // window-open effect duration (ms)
     property alias fxCloseMs:     data.fxCloseMs       // window-close effect duration (ms)
     property alias fxThemeColors: data.fxThemeColors   // tint window effects with the live palette
@@ -78,6 +82,28 @@ QtObject {
     property alias barClockSeconds: data.barClockSeconds  // show seconds in the clock
     property alias dnd:           data.dnd             // do-not-disturb (suppress toasts)
     property alias notifScale:    data.notifScale      // toast lifetime multiplier
+    property alias brightTrim:    data.brightTrim      // per screen: { "DP-2": -15 } around the common level
+    property alias brightAuto:    data.brightAuto      // brightDay after sunrise, brightNight after sunset
+    property alias brightDay:     data.brightDay
+    property alias brightNight:   data.brightNight
+    property alias brightPart:    data.brightPart      // which of the two was applied last
+    property alias idleSuspendMin: data.idleSuspendMin // suspend after this long idle (0 = never) — apply-idle.sh
+    property alias focusMin:      data.focusMin        // focus sessions: work, break (a long one is three breaks)
+    property alias focusBreakMin: data.focusBreakMin
+    property alias focusQuiet:    data.focusQuiet      // no toasts while focusing
+    property alias wallFavs:      data.wallFavs        // [{path, palette}] — see WallpaperState
+    property alias wallAuto:      data.wallAuto        // off | hours (dawn, day, dusk, night) | turn (the favourites)
+    property alias wallHours:     data.wallHours       // { dawn, day, dusk, night } → wallpaper
+    property alias wallEvery:     data.wallEvery       // minutes between two favourites
+    property alias wallLast:      data.wallLast
+    property alias wallPart:      data.wallPart
+    property alias wallTransition: data.wallTransition // moonrise | aurora | stardust | comet | surprise | fade
+    property alias screenFilter:  data.screenFilter    // "" or a filter of ScreenFilter.qml
+    property alias panelAlpha:    data.panelAlpha      // how solid panels and the bar are
+    property alias barAlpha:      data.barAlpha
+    property alias welcomed:      data.welcomed        // the welcome disc has been shown
+    property alias notifRules:    data.notifRules      // per-app: { "discord": { mode, secs, keep } } — notif-logic.js
+    property alias notifHistoryDays: data.notifHistoryDays // history kept on disk this long (0 = memory only)
     property alias notifGroup:    data.notifGroup      // collapse concurrent toasts from the same app
     property alias dndUntil:      data.dndUntil        // DND auto-expiry epoch ms (0 = none)
     property alias dndSchedule:   data.dndSchedule     // nightly auto-DND window enabled
@@ -89,6 +115,8 @@ QtObject {
     property alias nightEnd:      data.nightEnd        // custom night-light window end "HH:MM"
     property alias recordFps:     data.recordFps       // screen-recording frame rate
     property alias recordAudio:   data.recordAudio     // capture system audio while recording
+    property alias recordMic:     data.recordMic       // … and the microphone (recordings and replays)
+    property alias audioFollowBt: data.audioFollowBt   // Bluetooth headphones take the sound when they connect
     property alias recordTarget:  data.recordTarget    // recording target: focused | all | region
     property alias menuScales:    data.menuScales      // per-menu UI scale { "<menu key>": <real> } — 1.0 = native (see Theme.menuScale)
     property alias cosmicBackdrop:  data.cosmicBackdrop   // animated nebula behind menu surfaces (else static dark)
@@ -138,12 +166,33 @@ QtObject {
     property alias astrolabeLinks:       data.astrolabeLinks       // constellation connector lines
     property alias astrolabeHideBattery: data.astrolabeHideBattery // hide the BAT card when no battery present
     property alias screensaver:   data.screensaver     // idle screensaver enabled
+    property alias saverScene:    data.saverScene      // what it shows: "windows" (the open ones orbit the moon) | "night" (the painted night of the lock screen)
     property alias idleScreensaverMin: data.idleScreensaverMin
     property alias idleLockMin:        data.idleLockMin
     property alias idleDpmsMin:        data.idleDpmsMin
     property alias appUsage:      data.appUsage        // launcher recents: id → { n: launches, t: lastEpochMs }
     property alias appFavorites:  data.appFavorites    // launcher pinned app ids (ordered)
     property alias clipboardPins: data.clipboardPins   // clipboard pinned entries (text, newest first)
+    property alias clipboardPics: data.clipboardPics   // pinned pictures: [{ file, id, text }] (scripts/clip.sh keeps the files)
+    property alias pasteDirect:   data.pasteDirect     // Enter in the clipboard and glyph pickers also pastes (Shift+Enter: the other way)
+    property alias fileHidden:    data.fileHidden      // the launcher's file search looks at hidden files too
+    property alias glyphRecents:  data.glyphRecents    // glyphs and emoji used last
+    property alias glyphTone:     data.glyphTone       // emoji skin tone, 0 (none) to 5
+    property alias calcHistory:   data.calcHistory     // launcher sums kept: [{ q, r }]
+    property alias colourHistory: data.colourHistory   // colours picked last, "#RRGGBB"
+    property alias lockFingerprint:  data.lockFingerprint  // an enrolled finger also unlocks
+    property alias deviceBattery:    data.deviceBattery    // wireless mouse, keyboard…: level in the bar, low warnings
+    property alias batteryLight:     data.batteryLight     // on battery: slower bar motion, live wallpaper paused
+    property alias lightScenes:      data.lightScenes      // painted scenes drawn smaller and in calmer steps, for a small graphics chip (Lighter.qml)
+    property alias menuIcons:        data.menuIcons        // apps in the painted launcher: "colour" | "silver" (colour only when chosen)
+    property alias clockOpening:     data.clockOpening     // how the painted clock opens: "both" (starlight, now and then an eclipse) | "starlight" | "eclipse"
+    property alias menuScene:        data.menuScene        // behind the menus: "lake" (painted, seen from above) | "nebula"
+    property alias lockScene:        data.lockScene        // lock-screen background: "tree" (painted night) | "picture" (own) | "nebula" (lockSky)
+    property alias lockSeason:       data.lockSeason       // the painted tree: "turn" (through the year while you watch) | "year" (the calendar) | "blossom"
+    property alias lockWeather:      data.lockWeather      // the real weather in the painted scene
+    property alias lockFireflies:    data.lockFireflies    // fireflies that follow the music
+    property alias lockSurprises:    data.lockSurprises    // now and then a shooting star, a heron
+    property alias lockPicture:      data.lockPicture      // the own picture: absolute path
     property alias lockChibi:        data.lockChibi        // lock-screen centerpiece: absolute path to a chibi GIF/PNG ("" = breathing-moon fallback)
     property alias discSky:          data.discSky          // surfaces backdrop sky image: absolute path ("" = generated default)
     property alias switcherSky:      data.switcherSky      // Alt-Tab switcher sky image: absolute path ("" = generated default)
@@ -158,6 +207,8 @@ QtObject {
     property alias switcherSkyBlur:  data.switcherSkyBlur  // sky blur 0..1
     property alias lockSkyBlur:      data.lockSkyBlur      // sky blur 0..1
     property alias discSkyMoon:      data.discSkyMoon      // the sky picture's moon "x,y,r" (image fractions; "" = none) — the aurora crown rises from it
+    property alias switcherPainted:  data.switcherPainted  // Alt-Tab: painted cloud sea, stars and burning cards (off = panorama + crystal row)
+    property alias switcherShow:     data.switcherShow     // Alt-Tab: long opening at the first use after login
     property alias switcherSkyMoon:  data.switcherSkyMoon
     property alias lockSkyMoon:      data.lockSkyMoon
     property alias skyDrift:         data.skyDrift         // living sky: slow Ken-Burns + pointer parallax
@@ -166,12 +217,263 @@ QtObject {
     property alias decorPack:        data.decorPack        // active decor pack name ("" = procedural drawing only)
     property alias ornaments:        data.ornaments        // "engraved" (default) | "classic" — panel/bar/toast ornament set
     property alias barNet:           data.barNet           // bar net-rate pill (↓/↑ + IP on hover)
+    property alias barClaude:        data.barClaude        // bar marks for the Claude sessions on this PC
+    property alias barHidden:        data.barHidden        // bar mark while windows are tucked away
+    property alias barDrives:        data.barDrives        // USB drives: a notice, and a bar mark while one is in
+    property alias replayOn:         data.replayOn         // keep the last seconds of a game in memory
+    property alias replaySeconds:    data.replaySeconds
     property alias barSync:          data.barSync          // bar SeleneSync RGB pill (effect + play/brightness)
     property alias meteoreAurora:    data.meteoreAurora    // Météore: aurora Kp pane beside the disc
     property alias astrolabeHistory: data.astrolabeHistory // 24h background sampler (1 échantillon/min)
     property alias ddcBuses:      data.ddcBuses         // /dev/i2c-* buses for external-monitor brightness (per-machine)
 
-    function save() { file.writeAdapter() }
+    // ── every key of selene.json with the value of a fresh install ─────────
+    component Store: JsonAdapter {
+        property string accent: "#e2b96a"
+        property string fontSerif: "DM Serif Display"
+        property string fontSans:  "DM Sans"
+        property string fontMono:  "Space Grotesk"
+        property string wallpaper: ""
+        property var    wallpapersByScreen: ({})   // output name → absolute image path (or "we:<id>" for a live wallpaper)
+        property int    liveWallpaperFps: 30        // fps cap for Wallpaper Engine live wallpapers (linux-wallpaperengine)
+        property bool   liveWallpaperEnabled: true  // master switch for Wallpaper Engine live wallpapers
+        property bool   liveWallpaperAudio: false   // let scene wallpapers play sound (drops --silent)
+        property string liveWallpaperScale: "default" // lwe --scaling: default | fill | fit | stretch
+        property int    liveWallpaperVolume: 15     // lwe --volume (0-100), only when audio is on
+        property bool   liveWallpaperMouse: true    // pointer interaction (--disable-mouse when false)
+        property bool   liveWallpaperParallax: true // parallax (--disable-parallax when false)
+        property bool   liveWallpaperParticles: true // particles (--disable-particles when false)
+        property string liveWallpaperPause: "always" // fullscreen pause: always | active (only active window) | never
+        property var    liveWallpaperProps: ({})    // { "<workshopId>": { "<prop>": "<value>" } } → --set-property
+        property var    liveWallpaperByScreen: ({}) // per-output overrides { "<out>": { fps, scale, audio, volume, mouse, parallax, particles, pause } } (else the globals above)
+        property var    palettes: Paint.starters() // saved named palettes
+        property string activePalette: ""          // applied palette name
+        property var    paletteTokens: ({})        // applied theme-token overrides
+        property bool   barClock24: true
+        property string paletteWebDefault: "duckduckgo"
+        property string paletteFileRoot: Quickshell.env("HOME")
+        property int    carouselDuration: 600
+        property real   fontScale: 1.18
+        property string uiLocale: "en"             // UI language (English default; French base lexicon underneath)
+        property real   uiScrollSpeed: 1.5         // Settings wheel-scroll multiplier (1.0 ≈ 120 px/notch)
+        property int    assetVersion: 1            // bumped on palette regen to bust Image cache
+        property bool   themedAssetsReady: false   // themed-assets dir populated by a palette regen
+        property var    effectsExclusions: []      // fullscreen apps that are NOT games (effects stay on)
+        property bool   animations: true
+        property real   animSpeed: 1.0
+        property int    animFps: 144               // hand-rolled clock rate (cursor trail, …)
+        property bool   uiSounds: false           // sounds (opt-in; see Sounds.qml)
+        property real   uiSoundVolume: 0.4        // 0..1, passed to pw-play --volume
+        property int    cursorSize: 24               // pointer size in px
+        property string cursorBodyColor: ""          // pointer body ("" = palette gold; rebuilds theme)
+        property string cursorOutlineColor: ""       // pointer outline ("" = palette midnight)
+        property bool   cursorTrail: true
+        property string cursorTrailStyle: "braid"    // "braid" | "comet" (ribbons + dust)
+        property string cursorTrailColor: "#e2b96a"  // braid + smoke tint
+        property string cursorTrailColor2: ""        // gradient tail tint ("" = solid)
+        property real   cursorSmoke: 0.6             // smoking-gold density 0..1
+        property bool   cursorShake: true            // plugin shake-to-magnify
+        property int    cursorStrands: 4             // braid strands (3 | 4)
+        property string cursorDynMode: "rotate"      // dynamic-cursors mode
+        property int    cursorRotateLength: 20       // rotate stick length (px)
+        property int    cursorTiltFull: 60           // tilt full angle (°)
+        property int    cursorTiltLimit: 5000        // tilt speed limit (px/s)
+        property int    cursorStretchLimit: 3000     // stretch speed limit (px/s)
+        property string fxWay: "season"              // season | each | one | none (native animations)
+        property bool   fxVisits: true
+        property string fxOpenEffect: "void"
+        property string fxCloseEffect: "void"
+        property int    fxOpenMs: 1000               // window-open effect duration (ms)
+        property int    fxCloseMs: 1250              // window-close effect duration (ms)
+        property bool   fxThemeColors: true          // retint effects with the live palette
+        property string blurStyle: "kawase"          // compositor blur style (applied via hyprctl reload)
+        property bool   windowGlow: false            // native comet glow around windows
+        property bool   windowWobble: false          // wobbly windows while dragging
+        property bool   barTray: true
+        property bool   barEthernet: true
+        property bool   barWeather: true
+        property string weatherPlace: "Greenwich"
+        property real   weatherLat: 51.48
+        property real   weatherLon: 0
+        property string weatherUnit: "celsius"
+        property bool   barClockSeconds: false
+        property bool   dnd: false
+        property real   notifScale: 1.0
+        property var    brightTrim: ({})
+        property bool   brightAuto: false
+        property int    brightDay: 80
+        property int    brightNight: 45
+        property string brightPart: ""
+        property int    idleSuspendMin: 0
+        property int    focusMin: 25
+        property int    focusBreakMin: 5
+        property bool   focusQuiet: true
+        property var    wallFavs: []
+        property string wallAuto: "off"
+        property var    wallHours: ({})
+        property int    wallEvery: 60
+        property double wallLast: 0
+        property string wallPart: ""
+        property string wallTransition: "moonrise"
+        property string screenFilter: ""
+        property real   panelAlpha: 0.94
+        property real   barAlpha: 0.62
+        property bool   welcomed: false
+        property var    notifRules: ({})
+        property int    notifHistoryDays: 7
+        property bool   notifGroup: true            // group concurrent toasts by app
+        property double dndUntil: 0                  // DND auto-expiry epoch ms (0 = none)
+        property bool   dndSchedule: false           // nightly auto-DND window
+        property string dndStart: "22:00"            // nightly DND window start
+        property string dndEnd: "07:00"              // nightly DND window end
+        property string nightMode: "off"             // off | manual | auto | custom
+        property int    nightTemp: 4000              // night-light colour temperature (K)
+        property string nightStart: "20:00"          // custom night-light window start
+        property string nightEnd: "06:30"            // custom night-light window end
+        property int    recordFps: 60                // screen-recording frame rate
+        property bool   recordAudio: false           // capture system audio while recording
+        property bool   recordMic: false
+        property bool   audioFollowBt: true
+        property string recordTarget: "focused"      // focused | all | region
+        property var    menuScales: ({})           // per-menu UI scale overrides (empty key = native 1.0)
+        property var    appUsage: ({})              // launcher recents: id → { n, t }
+        property var    appFavorites: []            // launcher pinned app ids
+        property var    clipboardPins: []           // clipboard pinned entries (text)
+        property var    clipboardPics: []           // pinned pictures
+        property bool   pasteDirect: false
+        property bool   fileHidden: false
+        property var    glyphRecents: []
+        property int    glyphTone: 0
+        property var    calcHistory: []
+        property var    colourHistory: []
+        property bool   cosmicBackdrop: true        // animated nebula behind menu surfaces
+        property real   cosmicIntensity: 0.9        // nebula brightness 0..1
+        property real   cosmicDrift: 1.0            // nebula drift-speed multiplier 0..2
+        property bool   cosmicStars: true           // twinkling procedural stars
+        property real   cosmicStarDensity: 1.0      // star-field crowding 0..2
+        property real   cosmicMeteors: 1.0          // shooting-star frequency 0..2
+        property real   cosmicDetail: 1.0           // nebula cloud fineness 0.5..2
+        property real   cosmicHeart: 0.55           // magenta spine strength 0..1
+        property real   cosmicAurora: 0.7           // aurora-ribbon strength 0..2
+        property string cosmicAuroraColor: "#7fdcb0" // aurora curtain hue (default = aurora token)
+        property real   cosmicAuroraSpeed: 1.0       // aurora drift speed 0..2
+        property real   cosmicVibrance: 1.0          // master nebula saturation 0..2
+        property real   cosmicVignette: 1.0          // centre-calm vignette strength 0..1
+        property real   cosmicMeteorBright: 1.0      // meteor brightness scale 0..2
+        property real   cosmicMeteorTrail: 1.0       // meteor tail-length scale 0..2
+        property real   moonGlow: 0.22               // moon outer-bloom strength 0..1
+        property real   moonHaloSpeed: 1.0           // moon halo breathing speed 0.5..2
+        property real   moonPulse: 1.0               // moon music-reactivity intensity 0..2
+        property string moonMaria: "#9985bd"         // dark-maria tone (warmed lavender)
+        property string moonEarthshine: "#382b5c"    // earthshine/shadow tone (warmed navy)
+        property string moonGlowColor: "#b0adff"     // glow-bloom tone (lavender)
+        property real   barSheenSpeed: 1.0           // bar sheen drift speed 0..2
+        property real   motionFeel: 0.5              // motion character 0 snappy .. 1 smooth
+        property bool   barPulse: true              // bar moon reacts to music (persistent low-rate cava)
+        property real   barSheen: 0.32              // drifting aurora sheen over the bar frost 0..1 (0 = off)
+        property bool   consoleCava: true
+        property bool   consoleAlbumArt: true
+        property bool   consoleParticles: true
+        property bool   lunaison: false
+        property bool   weatherReactive: false
+        property bool   skychartPrecession: true
+        property bool   skychartStereographic: true
+        property int    skychartBortle: 6
+        property bool   skychartFaintStars: true
+        property var    astrolabeModules: ({ cpu: true, ram: true, swap: true, net: true, disk: true, temp: true, gpu: true, bat: true })
+        property real   astrolabeRefresh: 1
+        property int    astrolabeTopCount: 5
+        property string astrolabeTopSort: "cpu"
+        property string astrolabeTempUnit: "celsius"
+        property bool   astrolabeColorLoad: false
+        property bool   astrolabeTickRing: true
+        property bool   astrolabeActivity: true
+        property bool   astrolabeLinks: true
+        property bool   astrolabeHideBattery: true
+        property bool   screensaver: true
+        property string saverScene: "windows"       // windows | night
+        property int    idleScreensaverMin: 3
+        property int    idleLockMin: 7
+        property int    idleDpmsMin: 12
+        property bool   lockFingerprint: true
+        property bool   batteryLight: true
+        property bool   lightScenes: false
+        property bool   deviceBattery: true
+        property string menuIcons: "colour"
+        property string clockOpening: "both"        // both | starlight | eclipse
+        property string menuScene: "lake"           // lake | nebula
+        property string lockScene: "tree"           // tree | picture | nebula
+        property string lockSeason: "turn"          // turn | year | blossom
+        property bool lockWeather: true
+        property bool lockFireflies: true
+        property bool lockSurprises: true
+        property string lockPicture: ""             // own lock picture path ("" = the tree)
+        property string lockChibi: ""               // lock centerpiece image/GIF path ("" = moon fallback)
+        property string discSky: ""                 // surfaces backdrop sky override ("" = generated default)
+        property string switcherSky: ""             // switcher sky override ("" = generated default)
+        property string discSkyTint: "#060818"      // tint layer over the surfaces sky (void = darkener)
+        property real   discSkyTintAmount: 0        // tint opacity 0..1 (0 = off)
+        property string switcherSkyTint: "#060818"  // tint layer over the switcher sky
+        property real   switcherSkyTintAmount: 0    // tint opacity 0..1 (0 = off)
+        property string lockSky: ""                 // lock/screensaver sky ("" = follow the surfaces sky)
+        property string lockSkyTint: "#060818"      // tint layer over the lock sky
+        property real   lockSkyTintAmount: 0        // tint opacity 0..1
+        property real   discSkyBlur: 0              // sky blur 0..1 (0 = sharp)
+        property real   switcherSkyBlur: 0          // sky blur 0..1
+        property real   lockSkyBlur: 0              // sky blur 0..1
+        property string discSkyMoon: ""             // moon anchor "x,y,r" of the surfaces sky ("" = none)
+        property bool   switcherPainted: true
+        property bool   switcherShow: true
+        property string switcherSkyMoon: ""         // moon anchor of the switcher sky
+        property string lockSkyMoon: ""             // moon anchor of the lock sky
+        property string discSkyMoonFor: ""          // the sky path each anchor was scanned from
+        property string switcherSkyMoonFor: ""
+        property string lockSkyMoonFor: ""
+        property bool   skyDrift: true              // living sky: Ken-Burns breathe + pointer parallax
+        property real   cosmicOverlayStrength: 1.0  // nebula strength over a custom sky 0..2
+        property real   lockBackdropBright: 1.0      // lock nebula/backdrop brightness 0.4–1.6
+        property string decorPack: ""               // decor pack name ("" = none/procedural)
+        property string ornaments: "engraved"       // ornament set: "engraved" | "classic"
+        property bool   barNet: false               // bar net-rate pill
+        property bool   barClaude: true             // marks for Claude sessions (nothing shows without any)
+        property bool   barHidden: true             // mark while windows are tucked away
+        property bool   barDrives: true             // USB drives in the bar
+        property bool   replayOn: false             // replay buffer during games (uses the graphics card)
+        property int    replaySeconds: 30
+        property bool   barSync: false              // bar SeleneSync RGB pill
+        property bool   meteoreAurora: true         // Météore aurora pane
+        property bool   astrolabeHistory: true      // Astrolabe 24h history sampler
+        property var    ddcBuses: []                 // which /dev/i2c-* buses to dim; empty = find the monitors ourselves (scripts/brightness.sh)
+    }
+
+    // Once after all the changes of a moment, and one write at a time. At the end of a write the library puts what it wrote
+    // back into the settings, which undid a change made meanwhile: so they are taken off the file until it is done.
+    property bool _busy: false
+    property bool _more: false
+    function save() { Qt.callLater(_write) }
+    function _write() {
+        if (file.lost) return
+        if (_busy) { _more = true; return }
+        _busy = true; file.writeAdapter(); file.adapter = null; written.restart()
+    }
+    function _saved() { written.stop(); file.adapter = data; _busy = false; if (_more) { _more = false; save() } }
+    property Timer _written: Timer { id: written; interval: 600; onTriggered: root._saved() }      // when nothing was different, no word comes
+    // one setting by its name, as the rows of the Settings window use it
+    property Store plain: Store {}            // a fresh install
+    function put(key, v) { if (data[key] === v) return; data[key] = v; save() }
+    function changed(key) { return JSON.stringify(data[key]) !== JSON.stringify(plain[key]) }
+    function putBack(keys) { keys.forEach(function(k) { data[k] = plain[k] }); save() }
+    // written by hand, these could leave a shell one cannot use (words of size 0, menus as big as a house)
+    readonly property var safe: ({ fontScale: [0.5, 3], animSpeed: [0.1, 5], animFps: [12, 360], carouselDuration: [100, 5000], motionFeel: [0, 1],
+                                   panelAlpha: [0.2, 1], barAlpha: [0, 1], cursorSize: [8, 128], notifScale: [0.1, 20], uiScrollSpeed: [0.1, 20] })
+    readonly property var colours: ["accent", "cursorBodyColor", "cursorOutlineColor", "cursorTrailColor", "cursorTrailColor2", "cosmicAuroraColor", "moonMaria", "moonEarthshine", "moonGlowColor", "discSkyTint", "switcherSkyTint", "lockSkyTint"]
+    function guard() {
+        for (var k in safe) { var v = data[k], r = safe[k]; if (!(v >= r[0] && v <= r[1])) data[k] = v > r[1] ? r[1] : v < r[0] ? r[0] : plain[k] }
+        for (k in plain) { var a = plain[k], b = data[k]; if (a && typeof a === "object" && b && (typeof b !== "object" || !a.slice !== !b.slice)) data[k] = a }      // a list where a list belongs
+        colours.forEach(function(k) { if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(data[k]) && (data[k] !== "" || plain[k] !== "")) data[k] = plain[k] })
+        var m = data.menuScales || ({}), n = Object.keys(m).filter(function(k) { return !(m[k] >= 0.3 && m[k] <= 3) })
+        if (n.length) { m = Object.assign({}, m); n.forEach(function(k) { delete m[k] }); data.menuScales = m }
+    }
 
     // ── launcher favorites / recents ────────────────────────────────────────
     function recordAppUse(id) {
@@ -208,22 +510,26 @@ QtObject {
         data.paletteTokens = (p.mode === "theme" && p.tokens) ? p.tokens : ({})
         data.activePalette = p.name || ""
         save()
-        Quickshell.execDetached([Quickshell.shellPath("scripts/apply-palette.sh")])   // cascade to external apps
+        spreadColours()
         regenThemedAssets()                    // recolour the baked PNGs to the new palette
     }
-    function resetPalette() {                 // back to Selene's built-in tokens
-        data.paletteTokens = ({}); data.activePalette = ""; save()
-        Quickshell.execDetached([Quickshell.shellPath("scripts/apply-palette.sh")])
+    // the colours go on to the other programs, once after the last of several changes
+    property Timer _spread: Timer { interval: 300; onTriggered: Quickshell.execDetached([Quickshell.shellPath("scripts/apply-palette.sh")]) }
+    function spreadColours() { _spread.restart() }
+    // the accent that belongs to the palette in use, else Selene's own
+    readonly property string paletteAccent: { var n = data.activePalette, p = (data.palettes || []).find(function(x) { return x && x.name === n }); return p && p.accent ? p.accent : plain.accent }
+    function resetPalette() {                 // back to Selene's own colours, the accent too unless the moon chooses it
+        data.paletteTokens = ({}); data.activePalette = ""; if (!data.lunaison) data.accent = plain.accent; save()
+        spreadColours()
         regenThemedAssets()                    // empty tokens → falls back to bundled defaults
     }
     function deletePaletteEntry(name) {
         data.palettes = (data.palettes || []).filter(function(p){ return p && p.name !== name })
         if (data.activePalette === name) resetPalette(); else save()
     }
-    function savePaletteEntry(p) {            // add/replace by name, then apply
-        var list = (data.palettes || []).filter(function(e){ return e && e.name !== p.name })
-        list.push(p)
-        data.palettes = list
+    function savePaletteEntry(p, old) {       // in the place of the one called `old`, or of its own name; else at the end; then apply
+        if (p.drawn) { p.name = t("control.palDrawnName").replace("%1", p.name); delete p.drawn }      // from the wallpaper: never in the place of a palette that happens to be called like the picture
+        data.palettes = Paint.place(data.palettes, p, old)
         applyPalette(p)                       // applyPalette saves
     }
 
@@ -239,15 +545,20 @@ QtObject {
             save()
             return
         }
-        themedRegenProc.running = true
+        if (themedRegenProc.running) themedRegenProc.again = true; else themedRegenProc.running = true
     }
+    // a theme whose pictures were never finished (the shell was stopped while they were made)
+    function finishThemed() { if (!data.themedAssetsReady && Object.keys(data.paletteTokens || {}).length > 0) regenThemedAssets() }
     property Process themedRegenProc: Process {
-        command: ["sh", "-c",
+        property bool again: false        // another palette was chosen meanwhile
+        command: ["nice", "-n", "15", "sh", "-c",
             "O=\"$HOME/.config/selene/themed-assets\"; mkdir -p \"$O\"; S='" + Quickshell.shellPath("scripts") + "'; " +
             "SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-ui-assets.py\" && SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-decor-assets.py\" && SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-switcher-assets.py\" && SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-dial-assets.py\""]
         onExited: function(code, status) {
-            if (code === 0) root.data.themedAssetsReady = true
-            root.data.assetVersion = (root.data.assetVersion || 1) + 1
+            if (again) { again = false; running = true; return }
+            // the palette may have been reset while this ran: then the bundled pictures are the right ones
+            if (code === 0) data.themedAssetsReady = Object.keys(data.paletteTokens || {}).length > 0
+            data.assetVersion = (data.assetVersion || 1) + 1
             root.save()
             root.rescanDecor()
         }
@@ -261,8 +572,14 @@ QtObject {
     //   CUSTOMISATION: drop ~/.config/selene/lexicon.fr.json with just the keys you want renamed.
     // (Lives on Config rather than its own singleton because Quickshell only loads singletons
     //  present at first launch; folding it here keeps it hot-reloadable.)
-    property var lexBase: ({})       // built-in French base (strings/fr.json)
-    property var lexOverride: ({})   // active locale override / customisation
+    // Nobody gets a plain value or a word of the wrong language because a file was not there yet (a message right
+    // after the start): the settings are waited for here, once every property has its plain value, not earlier -
+    // that would come after the file and wipe it. The language stands in them, so the words come second.
+    property bool _begun: false
+    property bool wordsReady: false       // a message that goes out right after the start waits for it, or it is in the wrong language
+    Component.onCompleted: { file.waitForJob(); _begun = true }
+    readonly property var lexBase: _lexParse(lexBaseFile.text())                              // built-in French base (strings/fr.json)
+    readonly property var lexOverride: _begun ? _lexParse(lexOverrideFile.text()) : ({})      // active locale override / customisation
     function t(key) {
         if (key in lexOverride) return lexOverride[key]
         if (key in lexBase)     return lexBase[key]
@@ -270,25 +587,28 @@ QtObject {
     }
     function _lexParse(s) { try { return JSON.parse(s) || ({}) } catch (e) { return ({}) } }
 
+    // Times of the day are written the same way everywhere, as the 24-hour switch says: 14:05 or 2:05 PM.
+    // t: a Date, milliseconds, or "14:05" as it is saved
+    function hm(t) { return Qt.formatTime(typeof t === "string" ? new Date(2000, 0, 1, +t.slice(0, 2), +t.slice(3, 5)) : new Date(t), barClock24 ? "HH:mm" : "h:mm AP") }
+    function hour(h) { return barClock24 ? ("0" + h).slice(-2) + "\u00a0h" : (h % 12 || 12) + (h % 24 < 12 ? "\u00a0AM" : "\u00a0PM") }      // a full hour: 14 h or 2 PM
+
     property FileView _lexBaseFile: FileView {
         id: lexBaseFile
         path: Quickshell.shellPath("strings/fr.json")
-        watchChanges: true
+        blockLoading: true; watchChanges: true
         onFileChanged: reload()
-        onLoaded:     root.lexBase = root._lexParse(lexBaseFile.text())
-        onLoadFailed: root.lexBase = ({})
     }
     property FileView _lexOverrideFile: FileView {
         id: lexOverrideFile
         path: Quickshell.env("HOME") + "/.config/selene/lexicon." + (root.uiLocale || "en") + ".json"
-        watchChanges: true
+        blockLoading: true; watchChanges: true; printErrors: root.uiLocale !== "fr"        // French needs none
         onFileChanged: reload()
-        onLoaded:     root.lexOverride = root._lexParse(lexOverrideFile.text())
-        onLoadFailed: root.lexOverride = ({})
+        onLoaded: root.wordsReady = true
+        onLoadFailed: root.wordsReady = true
     }
 
     // ── decor pack resolver ────────────────────────────────────────────────
-    // Resolve an ornament NAME ("rune-ring", "corner-filigree", "divider",
+    // Resolve an ornament NAME ("rune-ring", "moon-cradle", "divider",
     // "disc-frame"…) to a file:// URL from the active pack (decorPack), or ""
     // when the pack is off / that file is absent — hosts then fall back to
     // their procedural drawing. Packs are folders of optional PNGs: the
@@ -416,7 +736,8 @@ QtObject {
     // guard script protects it). Export/import shuttle json to/from ~/Downloads.
     property var profileList: []
     readonly property string _profilesDir: Quickshell.env("HOME") + "/.config/selene/profiles"
-    function _san(n) { return ("" + (n || "")).replace(/[^A-Za-z0-9 _-]/g, "").trim().replace(/ +/g, "-") }
+    function profileName(n) { return ("" + (n || "")).normalize("NFD").replace(/[^A-Za-z0-9 _-]/g, "").trim().replace(/ +/g, "-") }      // as the file is called
+    signal profileSaid(string words)          // what became of the last button
     property Process profileScanProc: Process {
         property string buf: ""
         command: ["sh", "-c", "ls -1 '" + root._profilesDir + "'/*.json 2>/dev/null | while read f; do basename \"$f\" .json; done"]
@@ -431,42 +752,37 @@ QtObject {
     property Timer _profileInit: Timer { interval: 250; running: true; onTriggered: root.rescanProfiles() }
     property bool _profileLoadPending: false
     property Timer _profileCascade: Timer { interval: 700; onTriggered: root.regenThemedAssets() }
+    property string _profileWords: ""
     property Process profileOpProc: Process {
-        onExited: {
+        stdout: StdioCollector { id: profileOut }
+        onExited: function(code) {
             root.rescanProfiles()
+            var got = profileOut.text.split("\n").filter(function(l) { return / settings taken/.test(l) }).length
+            root.profileSaid(code !== 0 ? root.t("control.toastWriteFailed") : root._profileWords ? root._profileWords : got ? root.t("control.toastProfileImported").replace("%1", got) : root.t("control.toastProfileNone"))
             if (root._profileLoadPending) {   // a profile was just copied over selene.json
                 root._profileLoadPending = false
-                Quickshell.execDetached([Quickshell.shellPath("scripts/apply-palette.sh")])  // re-theme external apps
-                root._profileCascade.restart()                                               // then regen themed assets
+                root.spreadColours()                                 // re-theme external apps
+                Quickshell.execDetached([Quickshell.env("HOME") + "/.config/hypr/scripts/apply-wallpapers.sh"])
+                root._profileCascade.restart()                       // then regen themed assets
             }
         }
     }
+    function _profile(cmd, words) { if (profileOpProc.running) return; _profileWords = words; profileOpProc.command = cmd; profileOpProc.running = true }
     function saveProfile(name) {
-        var n = _san(name); if (!n) return
+        var n = profileName(name); if (!n) return
         save()   // flush current state to selene.json first
-        profileOpProc.command = ["sh", "-c", "mkdir -p '" + _profilesDir + "' && cp -f \"$HOME/.config/selene/selene.json\" '" + _profilesDir + "/" + n + ".json'"]
-        profileOpProc.running = true
+        // a moment later: a change made just now has to be in the file first
+        _profile(["sh", "-c", "sleep 0.3; mkdir -p '" + _profilesDir + "' && cp -f \"$HOME/.config/selene/selene.json\" '" + _profilesDir + "/" + n + ".json'"], root.t("control.toastProfileSaved").replace("%1", n))
     }
     function loadProfile(name) {
-        var n = _san(name); if (!n) return
+        var n = profileName(name); if (!n || profileOpProc.running) return
         _profileLoadPending = true
-        profileOpProc.command = ["sh", "-c", "cp -f '" + _profilesDir + "/" + n + ".json' \"$HOME/.config/selene/selene.json\""]
-        profileOpProc.running = true
+        _profile(["python3", Quickshell.shellPath("scripts/profile-share.py"), "load", n], root.t("control.toastProfileLoaded").replace("%1", n))
     }
-    function deleteProfile(name) {
-        var n = _san(name); if (!n) return
-        profileOpProc.command = ["sh", "-c", "rm -f '" + _profilesDir + "/" + n + ".json'"]
-        profileOpProc.running = true
-    }
-    function exportProfile(name) {
-        var n = _san(name); if (!n) return
-        profileOpProc.command = ["sh", "-c", "cp -f '" + _profilesDir + "/" + n + ".json' \"$HOME/Downloads/selene-" + n + ".json\""]
-        profileOpProc.running = true
-    }
-    function importProfiles() {   // pull any ~/Downloads/selene-*.json into the profiles dir
-        profileOpProc.command = ["sh", "-c", "mkdir -p '" + _profilesDir + "'; for f in \"$HOME\"/Downloads/selene-*.json; do [ -e \"$f\" ] || continue; b=$(basename \"$f\" .json); b=${b#selene-}; cp -f \"$f\" '" + _profilesDir + "'/\"$b\".json; done"]
-        profileOpProc.running = true
-    }
+    function deleteProfile(name) { var n = profileName(name); if (n) _profile(["rm", "-f", _profilesDir + "/" + n + ".json"], root.t("control.toastProfileGone").replace("%1", n)) }
+    function exportProfile(name) { var n = profileName(name); if (n) _profile(["python3", Quickshell.shellPath("scripts/profile-share.py"), "export", n], root.t("control.toastProfileExported").replace("%1", "selene-" + n + ".json")) }
+    // pulls every ~/Downloads/selene-*.json into the profiles dir, checked
+    function importProfiles() { _profile(["python3", Quickshell.shellPath("scripts/profile-share.py"), "import"], "") }
 
     // ── system tool detection ──────────────────────────────────────────────
     // One batched `command -v` sweep at startup fills toolScan; features whose
@@ -474,27 +790,24 @@ QtObject {
     // error-spamming (nmcli polling, curl fetches, cliphist, playerctl, …).
     // has() is pessimistic until the scan lands (<100 ms after start) — pollers
     // simply start on the first scan tick. Shown in Réglages → Intégrations.
-    readonly property var toolList: ["nmcli", "curl", "jq", "playerctl", "cliphist",
-        "wl-copy", "wl-paste", "gpu-screen-recorder", "pw-play", "grim", "slurp",
-        "magick", "brightnessctl", "ddcutil", "gammastep", "awww",
-        "linux-wallpaperengine", "hypridle", "hyprlock", "python3"]
+    property var toolList: []     // commands and fonts named in deps.list, in its order
     property var toolScan: ({})
     property bool toolsScanned: false
     function has(t) { return toolScan[t] === true }
     property Process toolScanProc: Process {
         property string buf: ""
-        command: ["sh", "-c",
-            "for t in " + root.toolList.join(" ") + "; do " +
-            "command -v \"$t\" >/dev/null 2>&1 && echo \"$t 1\" || echo \"$t 0\"; done"]
+        command: ["sh", "-c", 'grep -v "^#" "$1" | cut -d"|" -f2 | grep . | while read -r t; do case "$t" in ' +
+            'font:*) fc-list "${t#font:}" | grep -q . ;; *) command -v "$t" >/dev/null 2>&1 ;; esac && echo "$t|1" || echo "$t|0"; done',
+            "_", Quickshell.shellPath("deps.list")]
         stdout: SplitParser { onRead: function(l) { toolScanProc.buf += l + "\n" } }
         onExited: {
-            var m = ({})
+            var m = ({}), names = []
             var lines = toolScanProc.buf.split("\n")
             for (var i = 0; i < lines.length; i++) {
-                var sp = lines[i].split(" ")
-                if (sp.length === 2) m[sp[0]] = (sp[1] === "1")
+                var sp = lines[i].split("|")
+                if (sp.length === 2) { m[sp[0]] = (sp[1] === "1"); names.push(sp[0]) }
             }
-            root.toolScan = m
+            root.toolScan = m; root.toolList = names
             root.toolsScanned = true
             toolScanProc.buf = ""
         }
@@ -517,6 +830,12 @@ QtObject {
         if (key in root.iconCache) return root.iconCache[key]
         if (!(key in root._iconSeen)) { root._iconSeen[key] = true; root._iconQueue.push(key); iconDebounce.restart() }
         return ""
+    }
+    // a notification's picture; an icon by name goes through the finder above, since Qt draws a
+    // pink square for one it lacks ("" while looking, or when there is none)
+    function pictureUrl(img) {
+        var s = "" + (img || ""), m = /^image:\/\/icon\/([^\/?]+)$/.exec(s)
+        return m ? iconUrl(decodeURIComponent(m[1])) : s
     }
     property Timer iconDebounce: Timer {
         interval: 40
@@ -543,181 +862,37 @@ QtObject {
         }
     }
 
+    property Process _rescue: Process {
+        id: rescue
+        command: ["sh", "-c", 'python3 -m json.tool "$1.bak" >/dev/null 2>&1 && cp -f "$1" "$1.broken" && cp -f "$1.bak" "$1"', "_", file.path]
+        onExited: function(code) { if (code !== 0) file.lost = false; else file.reload() }      // no good copy: start with the plain values
+    }
     property FileView _file: FileView {
         id: file
+        property bool read: false          // a whole file has been read
+        property bool lost: false          // broken at the start: no saving until the good copy is back
         path: Quickshell.env("HOME") + "/.config/selene/selene.json"
         watchChanges: true
         onFileChanged: reload()
         // keep a last-known-good backup — fires on initial load, after each save (writeAdapter →
         // reload), and on external edits. selene-config-guard.sh restores from this if the live file
         // is ever corrupt at startup (before qs runs), instead of losing settings to defaults.
-        onLoaded: { Quickshell.execDetached(["cp", "-f", path, path + ".bak"]); skyMoonQueue.restart() }
-        // create the file with defaults on first run (any load failure → write current adapter)
-        onLoadFailed: writeAdapter()
-
-        JsonAdapter {
-            id: data
-            property string accent: "#e2b96a"
-            property string fontSerif: "DM Serif Display"
-            property string fontSans:  "DM Sans"
-            property string fontMono:  "Space Grotesk"
-            property string wallpaper: ""
-            property var    wallpapersByScreen: ({})   // output name → absolute image path (or "we:<id>" for a live wallpaper)
-            property int    liveWallpaperFps: 30        // fps cap for Wallpaper Engine live wallpapers (linux-wallpaperengine)
-            property bool   liveWallpaperEnabled: true  // master switch for Wallpaper Engine live wallpapers
-            property bool   liveWallpaperAudio: false   // let scene wallpapers play sound (drops --silent)
-            property string liveWallpaperScale: "default" // lwe --scaling: default | fill | fit | stretch
-            property int    liveWallpaperVolume: 15     // lwe --volume (0-100), only when audio is on
-            property bool   liveWallpaperMouse: true    // pointer interaction (--disable-mouse when false)
-            property bool   liveWallpaperParallax: true // parallax (--disable-parallax when false)
-            property bool   liveWallpaperParticles: true // particles (--disable-particles when false)
-            property string liveWallpaperPause: "always" // fullscreen pause: always | active (only active window) | never
-            property var    liveWallpaperProps: ({})    // { "<workshopId>": { "<prop>": "<value>" } } → --set-property
-            property var    liveWallpaperByScreen: ({}) // per-output overrides { "<out>": { fps, scale, audio, volume, mouse, parallax, particles, pause } } (else the globals above)
-            property var    palettes: []               // saved named palettes
-            property string activePalette: ""          // applied palette name
-            property var    paletteTokens: ({})        // applied theme-token overrides
-            property bool   barClock24: true
-            property string paletteWebDefault: "duckduckgo"
-            property string paletteFileRoot: Quickshell.env("HOME")
-            property int    carouselDuration: 600
-            property real   fontScale: 1.18
-            property string uiLocale: "en"             // UI language (English default; French base lexicon underneath)
-            property real   uiScrollSpeed: 1.5         // Settings wheel-scroll multiplier (1.0 ≈ 120 px/notch)
-            property int    assetVersion: 1            // bumped on palette regen to bust Image cache
-            property bool   themedAssetsReady: false   // themed-assets dir populated by a palette regen
-            property var    effectsExclusions: []      // fullscreen apps that are NOT games (effects stay on)
-            property bool   animations: true
-            property real   animSpeed: 1.0
-            property int    animFps: 144               // hand-rolled clock rate (cursor trail, …)
-            property bool   uiSounds: false           // UI chimes (opt-in; see Sounds.qml)
-            property real   uiSoundVolume: 0.4        // 0..1, passed to pw-play --volume
-            property int    cursorSize: 24               // pointer size in px
-            property string cursorBodyColor: ""          // pointer body ("" = palette gold; rebuilds theme)
-            property string cursorOutlineColor: ""       // pointer outline ("" = palette midnight)
-            property bool   cursorTrail: true
-            property string cursorTrailStyle: "braid"    // "braid" | "comet" (Genshin-style ribbons + dust)
-            property string cursorTrailColor: "#e2b96a"  // braid + smoke tint
-            property string cursorTrailColor2: ""        // gradient tail tint ("" = solid)
-            property real   cursorSmoke: 0.6             // smoking-gold density 0..1
-            property bool   cursorShake: true            // plugin shake-to-magnify
-            property int    cursorStrands: 4             // braid strands (3 | 4)
-            property string cursorDynMode: "rotate"      // dynamic-cursors mode
-            property int    cursorRotateLength: 20       // rotate stick length (px)
-            property int    cursorTiltFull: 60           // tilt full angle (°)
-            property int    cursorTiltLimit: 5000        // tilt speed limit (px/s)
-            property int    cursorStretchLimit: 3000     // stretch speed limit (px/s)
-            property string fxOpenEffect: "stardust"     // window-open effect (none = native popin)
-            property string fxCloseEffect: "stardust"    // window-close effect (none = native fade)
-            property int    fxOpenMs: 900                // window-open effect duration (ms)
-            property int    fxCloseMs: 900               // window-close effect duration (ms)
-            property bool   fxThemeColors: true          // retint effects with the live palette
-            property string blurStyle: "kawase"          // compositor blur style (applied via hyprctl reload)
-            property bool   windowGlow: false            // native comet glow around windows
-            property bool   windowWobble: false          // wobbly windows while dragging
-            property bool   barTray: true
-            property bool   barEthernet: true
-            property bool   barWeather: true
-            property string weatherPlace: "Hasselt"
-            property real   weatherLat: 50.93
-            property real   weatherLon: 5.34
-            property string weatherUnit: "celsius"
-            property bool   barClockSeconds: false
-            property bool   dnd: false
-            property real   notifScale: 1.0
-            property bool   notifGroup: true            // group concurrent toasts by app
-            property double dndUntil: 0                  // DND auto-expiry epoch ms (0 = none)
-            property bool   dndSchedule: false           // nightly auto-DND window
-            property string dndStart: "22:00"            // nightly DND window start
-            property string dndEnd: "07:00"              // nightly DND window end
-            property string nightMode: "off"             // off | manual | auto | custom
-            property int    nightTemp: 4000              // night-light colour temperature (K)
-            property string nightStart: "20:00"          // custom night-light window start
-            property string nightEnd: "06:30"            // custom night-light window end
-            property int    recordFps: 60                // screen-recording frame rate
-            property bool   recordAudio: false           // capture system audio while recording
-            property string recordTarget: "focused"      // focused | all | region
-            property var    menuScales: ({})           // per-menu UI scale overrides (empty key = native 1.0)
-            property var    appUsage: ({})              // launcher recents: id → { n, t }
-            property var    appFavorites: []            // launcher pinned app ids
-            property var    clipboardPins: []           // clipboard pinned entries (text)
-            property bool   cosmicBackdrop: true        // animated nebula behind menu surfaces
-            property real   cosmicIntensity: 0.9        // nebula brightness 0..1
-            property real   cosmicDrift: 1.0            // nebula drift-speed multiplier 0..2
-            property bool   cosmicStars: true           // twinkling procedural stars
-            property real   cosmicStarDensity: 1.0      // star-field crowding 0..2
-            property real   cosmicMeteors: 1.0          // shooting-star frequency 0..2
-            property real   cosmicDetail: 1.0           // nebula cloud fineness 0.5..2
-            property real   cosmicHeart: 0.55           // magenta spine strength 0..1
-            property real   cosmicAurora: 0.7           // aurora-ribbon strength 0..2
-            property string cosmicAuroraColor: "#7fdcb0" // aurora curtain hue (default = aurora token)
-            property real   cosmicAuroraSpeed: 1.0       // aurora drift speed 0..2
-            property real   cosmicVibrance: 1.0          // master nebula saturation 0..2
-            property real   cosmicVignette: 1.0          // centre-calm vignette strength 0..1
-            property real   cosmicMeteorBright: 1.0      // meteor brightness scale 0..2
-            property real   cosmicMeteorTrail: 1.0       // meteor tail-length scale 0..2
-            property real   moonGlow: 0.22               // moon outer-bloom strength 0..1
-            property real   moonHaloSpeed: 1.0           // moon halo breathing speed 0.5..2
-            property real   moonPulse: 1.0               // moon music-reactivity intensity 0..2
-            property string moonMaria: "#9985bd"         // dark-maria tone (warmed lavender)
-            property string moonEarthshine: "#382b5c"    // earthshine/shadow tone (warmed navy)
-            property string moonGlowColor: "#b0adff"     // glow-bloom tone (lavender)
-            property real   barSheenSpeed: 1.0           // bar sheen drift speed 0..2
-            property real   motionFeel: 0.5              // motion character 0 snappy .. 1 smooth
-            property bool   barPulse: true              // bar moon reacts to music (persistent low-rate cava)
-            property real   barSheen: 0.32              // drifting aurora sheen over the bar frost 0..1 (0 = off)
-            property bool   consoleCava: true
-            property bool   consoleAlbumArt: true
-            property bool   consoleParticles: true
-            property bool   lunaison: false
-            property bool   weatherReactive: false
-            property bool   skychartPrecession: true
-            property bool   skychartStereographic: true
-            property int    skychartBortle: 6
-            property bool   skychartFaintStars: true
-            property var    astrolabeModules: ({ cpu: true, ram: true, swap: true, net: true, disk: true, temp: true, gpu: true, bat: true })
-            property real   astrolabeRefresh: 1
-            property int    astrolabeTopCount: 5
-            property string astrolabeTopSort: "cpu"
-            property string astrolabeTempUnit: "celsius"
-            property bool   astrolabeColorLoad: false
-            property bool   astrolabeTickRing: true
-            property bool   astrolabeActivity: true
-            property bool   astrolabeLinks: true
-            property bool   astrolabeHideBattery: true
-            property bool   screensaver: true
-            property int    idleScreensaverMin: 3
-            property int    idleLockMin: 7
-            property int    idleDpmsMin: 12
-            property string lockChibi: ""               // lock centerpiece image/GIF path ("" = moon fallback)
-            property string discSky: ""                 // surfaces backdrop sky override ("" = generated default)
-            property string switcherSky: ""             // switcher sky override ("" = generated default)
-            property string discSkyTint: "#060818"      // tint layer over the surfaces sky (void = darkener)
-            property real   discSkyTintAmount: 0        // tint opacity 0..1 (0 = off)
-            property string switcherSkyTint: "#060818"  // tint layer over the switcher sky
-            property real   switcherSkyTintAmount: 0    // tint opacity 0..1 (0 = off)
-            property string lockSky: ""                 // lock/screensaver sky ("" = follow the surfaces sky)
-            property string lockSkyTint: "#060818"      // tint layer over the lock sky
-            property real   lockSkyTintAmount: 0        // tint opacity 0..1
-            property real   discSkyBlur: 0              // sky blur 0..1 (0 = sharp)
-            property real   switcherSkyBlur: 0          // sky blur 0..1
-            property real   lockSkyBlur: 0              // sky blur 0..1
-            property string discSkyMoon: ""             // moon anchor "x,y,r" of the surfaces sky ("" = none)
-            property string switcherSkyMoon: ""         // moon anchor of the switcher sky
-            property string lockSkyMoon: ""             // moon anchor of the lock sky
-            property string discSkyMoonFor: ""          // the sky path each anchor was scanned from
-            property string switcherSkyMoonFor: ""
-            property string lockSkyMoonFor: ""
-            property bool   skyDrift: true              // living sky: Ken-Burns breathe + pointer parallax
-            property real   cosmicOverlayStrength: 1.0  // nebula strength over a custom sky 0..2
-            property real   lockBackdropBright: 1.0      // lock nebula/backdrop brightness 0.4–1.6
-            property string decorPack: ""               // decor pack name ("" = none/procedural)
-            property string ornaments: "engraved"       // ornament set: "engraved" | "classic"
-            property bool   barNet: false               // bar net-rate pill
-            property bool   barSync: false              // bar SeleneSync RGB pill
-            property bool   meteoreAurora: true         // Météore aurora pane
-            property bool   astrolabeHistory: true      // Astrolabe 24h history sampler
-            property var    ddcBuses: [4, 5]             // /dev/i2c-* buses for external-monitor brightness (ddcutil); per-machine — find with `ddcutil detect`
+        onLoaded: seen()
+        // also for a broken file: that one must never replace the good copy, and when it is the first
+        // one read (nothing known yet), the good copy takes its place
+        function seen() {
+            try {
+                JSON.parse(text())
+                if (!adapter) { root._saved(); preload = false; preload = true }      // another program wrote it just now, for example a profile: this puts its values into the settings
+                if (!read) Qt.callLater(root.finishThemed); read = true; lost = false; Quickshell.execDetached(["cp", "-f", path, path + ".bak"]); Qt.callLater(root.guard)
+            } catch (e) { console.warn("selene.json is not valid JSON, backup left alone:", e); if (!read && !lost) { lost = true; rescue.running = true } }
+            skyMoonQueue.restart()
         }
+        // create the file with defaults on first run (any load failure → write what is there)
+        onLoadFailed: root.save()
+        onSaved: root._saved()
+        onSaveFailed: root._saved()
+
+        Store { id: data }
     }
 }

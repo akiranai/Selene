@@ -45,6 +45,15 @@ palette also cascades it to external apps and regenerates the themed art (below)
 | GTK 3 / 4 | `gtk.css` marker block | on next GTK-app launch |
 | cursor theme | `~/.local/share/icons/Selene-cursors/` | **live** (`hyprctl setcursor`) — follows the palette's gold/midnight unless overridden in Settings ▸ Cursor ▸ Pointer |
 | Hyprland window borders + shadow | `hyprctl eval "hl.config({ … })"` | **live** (the comet gradient re-themes border and shadow; reverts on `hyprctl reload`, re-pushed next apply) |
+| Qt 6 programs | `~/.config/qt6ct/colors/Selene.conf` | on next launch. Chosen by itself only when qt6ct has no scheme yet; to switch over from another: `SELENE_QT=1 scripts/apply-palette.sh` |
+| btop | `~/.config/btop/themes/selene.theme` | **live** (chosen by itself while btop is on "Default") |
+| Luciole (files) | `~/.config/luciole/colors.toml`, only when you have none | **live** |
+| Japanese input (fcitx5) | `~/.local/share/fcitx5/themes/selene`, chosen only while you have no `~/.config/fcitx5/conf/classicui.conf` of your own | **live** |
+| OBS | `~/.config/obs-studio/themes/Yami_Selene.ovt` | choose *Yami, style Selene* once in OBS |
+| mpv, imv | their main file, only when you have none | on next launch |
+| Starship, wofi, fuzzel | `~/.config/selene/apps/` | once you point them there: source `apps/prompt.zsh` before `starship init`; `@import url("../selene/apps/wofi.css");` in wofi's style; `include=~/.config/selene/apps/fuzzel.ini` in fuzzel's |
+
+Programs drawn with GTK (Lutris…) or that use the terminal's own colours (Yazi) follow without anything more.
 
 These files are **generated — don't hand-edit them.** To change the mapping, edit the templates in
 `scripts/templates/` (`zed-theme.json`); the literal default-hex values in a template are what
@@ -61,7 +70,8 @@ reads, and may watch, these two files, which `apply-palette.sh` rewrites on ever
 | `~/.config/selene/palette.json` | `{ "version": 1, "accent": "#rrggbb", "tokens": { "void": "#rrggbb", … } }` |
 | `~/.config/selene/palette.css` | `:root { --selene-void: #rrggbb; … --selene-accent: #rrggbb; }` |
 
-Both carry the 15 tokens in the table above plus `accent`. They are replaced atomically (written to a
+Both carry the 15 tokens in the table above, `accent`, and two derived ones: `muted` (secondary text) and `lavender`
+(borders, links). They are replaced atomically (written to a
 temp file, then renamed), so a watcher never reads half a file. Watch the directory, or the file by
 name, rather than an open file handle. New fields may be added under the same `version`; a breaking
 change bumps it.
@@ -76,7 +86,7 @@ the **bundled** (default-palette) art after editing a builder or the shared `art
 ```bash
 cd ~/.config/quickshell/selene/scripts
 python3 build-ui-assets.py        # assets/ui  — seats, frames, gems, guides
-python3 build-decor-assets.py     # assets/decor/selene — rings, filigree, sky
+python3 build-decor-assets.py     # assets/decor/selene — rings, divider, sky
 python3 build-switcher-assets.py  # assets/switcher — crystal cards, clouds, sky
 ```
 
@@ -87,12 +97,12 @@ The builders reproduce the shipped pixels exactly with the default palette.
 
 ## Decor packs
 
-Ornaments (disc frames, corner filigree, dividers, moon cradle) come from a **decor pack** — a folder
+Ornaments (disc frames, dividers, moon cradle) come from a **decor pack** — a folder
 of PNGs. Selene ships one (`selene`). To add your own:
 
 ```
 ~/.config/selene/decor/<your-pack>/
-    disc-frame.png   corner-filigree.png   divider.png   moon-cradle.png   rune-ring.png   sky.png
+    disc-frame.png   divider.png   moon-cradle.png   rune-ring.png   sky.png
 ```
 
 Any subset works — missing pieces fall back to Selene's procedural drawing. Pick the pack in
@@ -109,10 +119,14 @@ These aren't generated — replace the files directly:
 |---|---|---|
 | Wallpapers | `~/Pictures/Wallpapers/Selene/` | or set per-monitor in Settings → Wallpapers; `we:<id>` = a Wallpaper Engine live wallpaper (per-monitor fps/scale/audio+volume, pointer-interaction/parallax/particles toggles, fullscreen-pause mode, and a per-scene *Wallpaper properties* editor driven by the scene's own knobs) |
 | Surfaces sky | Settings → Surfaces → *Custom skies* (Browse or path) | backdrop behind every menu, lock & screensaver; **overrides** the generated `decor/selene/sky.png`; empty = generated. Stored as `discSky`. |
-| Switcher sky | Settings → Surfaces → *Custom skies* | Alt-Tab panorama; overrides the generated `switcher/switcher-sky.png`; empty = generated. Stored as `switcherSky`. |
+| Painted switcher | Settings → Surfaces → *Window switcher* | Painted sky and burning cards (`switcherPainted`), long opening after login (`switcherShow`) |
+| Switcher sky | Settings → Surfaces → *Custom skies* | Alt-Tab panorama, seen when the painted switcher is off; overrides the generated `switcher/switcher-sky.png`; empty = generated. Stored as `switcherSky`. |
+| Behind the menus | Settings → Surfaces → *Behind the menus* | Painted lake with the painted clock, or the earlier nebula and rings (`menuScene`: `lake`, `nebula`); launcher icons in colour or silver (`menuIcons`: `colour`, `silver`) |
+| Lock-screen background | Settings → Lock & Sleep → *Lock screen* | Blossom tree, own picture or nebula (`lockScene`, `lockPicture`) |
+| Life in the blossom tree | Settings → Lock & Sleep → *Lock screen* | Season (`lockSeason`: `turn`, `year`, `blossom`), real weather (`lockWeather`), fireflies with music (`lockFireflies`), rare surprises (`lockSurprises`) |
 | Lock-screen chibi | set `lockChibi` in Settings (abs path to a GIF/PNG) | GIFs are exploded to frames automatically; empty = breathing moon |
 | Avatar | `~/.face` | shown on the lock screen / dashboard |
-| Moon face | `assets/moon-surface.png` | a greyscale albedo map; the shader tints/shades it live to the palette |
+| Moon face | `assets/painted/moon-relief.png` | slope of the ground (red, green) and its tone (blue); `shaders/lake-moon.frag` lights and colours it live. Colours of its seas and its dark side: Settings → Bar → *Moon* |
 
 The sky pickers (surfaces / switcher / lock) set an absolute-path override that beats the
 generated/themed/bundled sky (so your image survives palette changes); the ✕ resets to the
@@ -128,17 +142,25 @@ how strongly the procedural clouds/stars composite over your image.
 
 ## Custom sounds
 
-The five UI chimes (`summon`, `eclipse`, `toast`, `unlock`, `tick`) are generated by
-`scripts/build-sounds.py`. To override any of them, drop a same-named `.wav` in:
+The sounds (`open`, `change`, `close`, `message`, `urgent`, `reminder`, `saved`, `lock`, `unlock`, `wrong`, and
+`tick-0` to `tick-10` for the volume, higher with the level) are played on real instruments: `scripts/build-sounds.py`.
+To override any of them, drop a same-named `.wav` in (one `tick.wav` serves for every level):
 
 ```
-~/.config/selene/sounds/summon.wav      (etc.)
+~/.config/selene/sounds/open.wav      (etc.)
 ```
 
 User files win over the bundled ones. Chimes are opt-in — enable "UI sounds" in Settings and set the
 volume there. (Playback needs `pw-play`; without it the toggle is inert.)
 
 ---
+
+## Screens
+
+Settings, Screens arranges, scales, turns, copies and switches off screens. "Keep it" stores the layout for the
+screens plugged in now, in `~/.config/selene/screens.json`, and writes the one in use to `screens.lua`, which
+`hyprland.lua` reads after its own `hl.monitor` blocks. Delete both files to go back to those blocks. Which
+workspaces belong to which screen is still set in `hyprland.lua`.
 
 ## Keyboard layouts and Japanese input
 

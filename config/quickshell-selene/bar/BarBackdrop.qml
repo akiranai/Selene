@@ -1,4 +1,5 @@
 import "."
+import ".."   // shell-root module: SlowPhase
 import Quickshell
 import Quickshell.Wayland
 import QtQuick
@@ -37,7 +38,7 @@ PanelWindow {
         id: sheen
         anchors.fill: parent
         visible: Config.barSheen > 0.001 && !Effects.gamesActive
-        property real iTime: 0
+        property alias iTime: drift.p
         property vector2d iResolution: Qt.vector2d(width, height)
         // tonight's sky at the wall clock's hour (SkyHours.clock, re-read each minute)
         property var hour: SkyHours.clock
@@ -45,12 +46,13 @@ PanelWindow {
         property color colB: sheen.hour.tip
         property color colC: sheen.hour.veil || Theme.astral
         property real intensity: Config.barSheen
-        property real speed: Config.barSheenSpeed
+        property real speed: 1            // the clock below carries the speed: scaling a running phase would make it jump
         fragmentShader: Qt.resolvedUrl("../shaders/bar-sheen.frag.qsb")
         blending: true
-        FrameAnimation {
-            running: sheen.visible && Motion.on && Config.animations
-            onTriggered: sheen.iTime += frameTime * Math.max(0.25, Config.animSpeed)
+        SlowPhase {
+            id: drift
+            wrap: false; rate: Math.max(0.25, Config.animSpeed) * Config.barSheenSpeed
+            running: sheen.visible && !Motion.covered
         }
     }
 }

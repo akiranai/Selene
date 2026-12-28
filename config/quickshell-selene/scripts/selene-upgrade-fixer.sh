@@ -3,7 +3,10 @@
 #
 # Three pieces of this desktop are compiled against exact system versions:
 #   - quickshell uses Qt's private API: any Qt point release kills the shell
-#     until quickshell is rebuilt against the new Qt;
+#     until quickshell is rebuilt against the new Qt. Repos sometimes ship a build
+#     made for an older Qt, so quickshell is always built here, from Arch's recipe,
+#     with an epoch that outranks the repos' versions (pacman -Syu never swaps it
+#     back); a new release in Arch's recipe triggers a rebuild too;
 #   - the hyprimate and dynamic-cursors Hyprland plugins refuse to load after
 #     any Hyprland upgrade (even a pkgrel bump) until they are rebuilt.
 #
@@ -33,6 +36,7 @@ PENDING="$STATE/quickshell-pending"    # path of a built package waiting for sud
 PLUGDIR="$HOME/.local/share/hyprland-plugins"
 QS_PKGDIR="$HOME/.local/src/quickshell-pkg"
 QS_PKGREPO="https://gitlab.archlinux.org/archlinux/packaging/packages/quickshell.git"
+QS_EPOCH=9                             # our build's epoch: pacman ranks 9:x above any repo x
 UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 UNIT="selene-upgrade-fixer"
 mkdir -p "$STATE"
@@ -47,18 +51,40 @@ qt_version() { pacman -Q qt6-base 2>/dev/null | awk '{print $2}' | sed 's/-.*//;
 qs_built_for() { strings "$1" 2>/dev/null | grep -xE '6\.[0-9]+\.[0-9]+' | head -1; }
 hypr_version() { pacman -Q hyprland 2>/dev/null; }
 
-qs_stale() {
-    forced qs && return 0
-    local bin; bin="$(command -v quickshell)" || return 1     # not installed: nothing to fix
-    local built qt; built="$(qs_built_for "$bin")"; qt="$(qt_version)"
-    [ -n "$built" ] && [ -n "$qt" ] && [ "$built" != "$qt" ]
+qs_installed() { pacman -Q quickshell 2>/dev/null | awk '{print $2}'; }    # e.g. 9:0.3.2-1
+
+# pkgver-pkgrel of Arch's current quickshell recipe (fetched once per run; empty offline).
+QS_RECIPE=""
+qs_recipe_version() {
+    if [ -z "$QS_RECIPE" ] && [ -d "$QS_PKGDIR/.git" ]; then
+        timeout 20 git -C "$QS_PKGDIR" fetch -q origin 2>/dev/null
+        local pb; pb="$(git -C "$QS_PKGDIR" show '@{upstream}:PKGBUILD' 2>/dev/null)" || pb="$(cat "$QS_PKGDIR/PKGBUILD" 2>/dev/null)"
+        local v r; v="$(sed -n 's/^pkgver=//p' <<<"$pb" | head -1)"; r="$(sed -n 's/^pkgrel=//p' <<<"$pb" | head -1)"
+        [ -n "$v" ] && [ -n "$r" ] && QS_RECIPE="$v-$r"
+    fi
+    printf '%s' "$QS_RECIPE"
 }
 
-# A package already built for the current Qt and still waiting to be installed?
+# Why quickshell needs a rebuild (empty: it doesn't).
+qs_stale_reason() {
+    forced qs && { echo "forced"; return; }
+    local bin; bin="$(command -v quickshell)" || return     # not installed: nothing to fix
+    local built qt; built="$(qs_built_for "$bin")"; qt="$(qt_version)"
+    if [ -n "$built" ] && [ -n "$qt" ] && [ "$built" != "$qt" ]; then echo "built for Qt $built, system has $qt"; return; fi
+    local inst; inst="$(qs_installed)"
+    case "$inst" in "$QS_EPOCH":*) ;; *) echo "installed $inst is not Selene's build"; return ;; esac
+    local want; want="$(qs_recipe_version)"
+    [ -n "$want" ] && [ "$inst" != "$QS_EPOCH:$want" ] && echo "Arch's recipe is at $want, installed $inst"
+}
+qs_stale() { [ -n "$(qs_stale_reason)" ]; }
+
+# A package already built for the current Qt (and the current recipe) still waiting to be installed?
 qs_pending_ok() {
     [ -f "$PENDING" ] || return 1
-    local pkg; pkg="$(cat "$PENDING")"
-    [ -f "$pkg" ] && [ "$(cat "$PENDING.qt" 2>/dev/null)" = "$(qt_version)" ]
+    local pkg want; pkg="$(cat "$PENDING")"; want="$(qs_recipe_version)"
+    [ -f "$pkg" ] && [ "$(cat "$PENDING.qt" 2>/dev/null)" = "$(qt_version)" ] || return 1
+    case "$(basename "$pkg")" in "quickshell-$QS_EPOCH:"*) ;; *) return 1 ;; esac
+    [ -z "$want" ] || case "$(basename "$pkg")" in "quickshell-$QS_EPOCH:$want-"*) ;; *) return 1 ;; esac
 }
 
 plugins_present() { [ -f "$PLUGDIR/hyprimate.so" ] || [ -f "$PLUGDIR/dynamic-cursors.so" ]; }
@@ -119,17 +145,20 @@ build_quickshell() {
         mkdir -p "$(dirname "$QS_PKGDIR")"
         run_build "quickshell: fetch packaging" git clone "$QS_PKGREPO" "$QS_PKGDIR" || return 1
     fi
+    # Arch's recipe plus our epoch, in a side file so `git pull` never conflicts.
+    sed -e '/^epoch=/d' -e "/^pkgrel=/a epoch=$QS_EPOCH" "$QS_PKGDIR/PKGBUILD" >"$QS_PKGDIR/PKGBUILD.selene"
+    # -C: start from clean sources; reused objects would keep the old Qt's private headers.
     # No -s: installing missing build dependencies needs sudo; a missing one fails here
     # and the log names it.
     local from; from="$(wc -l <"$LOG")" built_ok=0
-    ( cd "$QS_PKGDIR" && run_build "quickshell: makepkg" makepkg -f --noconfirm ) && built_ok=1
+    ( cd "$QS_PKGDIR" && run_build "quickshell: makepkg" makepkg -p PKGBUILD.selene -C -f --noconfirm ) && built_ok=1
     if [ $built_ok = 0 ] && tail -n +"$((from + 1))" "$LOG" | grep -q 'Failure while downloading' \
        && qs_source_from_git; then
         # The tarball was made locally from upstream's release tag, so it cannot match
         # the recipe's checksum of the server-made archive.
         from="$(wc -l <"$LOG")"
         ( cd "$QS_PKGDIR" && run_build "quickshell: makepkg (source from git tag)" \
-            makepkg -f --noconfirm --skipchecksums ) && built_ok=1
+            makepkg -p PKGBUILD.selene -C -f --noconfirm --skipchecksums ) && built_ok=1
     fi
     if [ $built_ok = 0 ]; then
         # The usual cause: a build-only dependency was cleaned up as an orphan.
@@ -141,7 +170,7 @@ build_quickshell() {
         return 1
     fi
     local pkg
-    pkg="$(cd "$QS_PKGDIR" && makepkg --packagelist 2>/dev/null | grep -v -- '-debug-' | head -1)"
+    pkg="$(cd "$QS_PKGDIR" && makepkg -p PKGBUILD.selene --packagelist 2>/dev/null | grep -v -- '-debug-' | head -1)"
     [ -f "$pkg" ] || { log "makepkg finished but no package file found"; return 1; }
     local built; built="$(qs_built_for "$QS_PKGDIR/pkg/quickshell/usr/bin/quickshell")"
     if ! forced qs && [ "$built" != "$(qt_version)" ]; then
@@ -181,9 +210,11 @@ report() {   # report <title> <body> <want-install-button: 0|1>
 cmd_status() {
     echo "Qt installed:            $(qt_version)"
     echo "quickshell built for Qt: $(qs_built_for "$(command -v quickshell)")"
+    echo "quickshell installed:    $(qs_installed)  (Selene's build = $QS_EPOCH:<version>; Arch recipe: $(qs_recipe_version))"
     echo "Hyprland installed:      $(hypr_version)"
     echo "plugins built for:       $(cat "$STAMP" 2>/dev/null || echo '(never recorded)')"
-    qs_stale && echo "→ quickshell needs a rebuild" || echo "→ quickshell is fine"
+    local why; why="$(qs_stale_reason)"
+    [ -n "$why" ] && echo "→ quickshell needs a rebuild ($why)" || echo "→ quickshell is fine"
     qs_pending_ok && echo "→ a rebuilt quickshell package is waiting: $(cat "$PENDING")"
     plugins_stale && echo "→ Hyprland plugins need a rebuild" || echo "→ Hyprland plugins are fine"
     echo "log: $LOG"
@@ -209,6 +240,7 @@ cmd_run() {
     fi
 
     log "════ run: qt=$(qt_version) hyprland='$(hypr_version)' qs=$do_qs plugins=$do_plug"
+    [ $do_qs = 1 ] && log "   quickshell: $(qs_stale_reason)"
     local ok=() bad=() install=0
     if [ $do_plug = 1 ]; then
         local any_bad=0 rc

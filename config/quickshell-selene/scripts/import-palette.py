@@ -124,6 +124,14 @@ def lighten(rgb, target_v=0.86):
     r, g, b = colorsys.hsv_to_rgb(h, min(s, 0.22), max(v, target_v))
     return (r * 255, g * 255, b * 255)
 
+def raised(rgb, least=0.6):
+    """Words are written in this colour on dark plates: lighter until it can be read, same hue."""
+    h, s, v = hsv(rgb)
+    while lum(rgb) < least and (v < 1 or s > 0.05):
+        v, s = (min(1, v + 0.04), s) if v < 1 else (1, s - 0.04)
+        rgb = tuple(c * 255 for c in colorsys.hsv_to_rgb(h, max(0, s), v))
+    return rgb
+
 def from_wallpaper(path):
     from PIL import Image
     im = Image.open(path).convert("RGB")
@@ -132,7 +140,7 @@ def from_wallpaper(path):
     counts = q.getcolors(maxcolors=4096) or []
     rgbs = dedupe_rgb([c for _, c in counts])
     rgbs.sort(key=lum)
-    name = "Fond - " + os.path.splitext(os.path.basename(path))[0]
+    name = os.path.splitext(os.path.basename(path))[0]
 
     tokens = dict(DEFAULTS)
     if len(rgbs) >= 6:
@@ -154,9 +162,9 @@ def from_wallpaper(path):
             if score < bestscore:
                 best, bestscore = c, score
         if best is not None and hue_dist(hsv(best)[0] * 360, target) < 40:
-            tokens[tok] = to_hex(*best)
+            tokens[tok] = to_hex(*(raised(best) if tok in ("cyan", "gold", "rose", "teal", "aurora") else best))
     accent = tokens["gold"]
-    return {"name": name, "mode": "theme", "accent": accent,
+    return {"name": name, "drawn": True, "mode": "theme", "accent": accent,      # drawn: Config.savePaletteEntry says in the name where it is from
             "swatches": [to_hex(*c) for c in rgbs], "tokens": tokens}
 
 # ── helpers ─────────────────────────────────────────────────────────────────

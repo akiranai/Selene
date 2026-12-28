@@ -1,4 +1,5 @@
 import "."
+import ".."
 import QtQuick
 
 // Eclipse close flash — a gold ring that rides the collapsing disc rim,
@@ -12,7 +13,7 @@ Item {
     property real discP: 0
     property real rim: 516       // full rim diameter
     property real minD: 86       // where the ring stops (the moon)
-    visible: glow > 0.01
+    visible: glow > 0.01 && Config.menuScene === "nebula"     // on the lake the water closes it
 
     Rectangle {
         anchors.centerIn: parent

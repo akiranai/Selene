@@ -1,7 +1,7 @@
 pragma Singleton
 import QtQuick
 
-// SkyHours — the nine hours of the Nod-Krai night. Every surface that shows Selene's sky
+// SkyHours — the nine hours of the night. Every surface that shows Selene's sky
 // lives at a fixed hour; swapping carousel discs turns the sky forward through them
 // (spec: docs/dev/superpowers/specs/2026-12-05-sky-hours-aurora-design.md).
 //
@@ -11,7 +11,7 @@ import QtQuick
 // 15° per hour of the real sky), abyss smoke, meteor multiplier, the aurora's three style
 // weights (curtains / veils / crown) and strength, the calm hole around the disc, and the
 // aurora's hem/tip colours, its veil colour and how high the veils sit (`veilY`, + = lower).
-// Colours are Fable's art direction, nudged toward the live palette
+// Colours are the chosen art direction, nudged toward the live palette
 // by hc() so hours follow palette changes without losing their lightness.
 QtObject {
     id: sky
@@ -88,8 +88,6 @@ QtObject {
     // crossing between the last and first hour (pre-dawn ↔ nightfall) skips the day
     function isWrap(from, to) { return (from === "settings" && to === "launcher") || (from === "launcher" && to === "settings") }
     // darkening bump for a wrap swap: 0 at both ends, ~0.85 mid-way
-    // a copy of an hour with no wrap dip — for surfaces that borrow the hour mid-turn and hold it
-    function settled(h) { var o = {}; for (var k in h) o[k] = h[k]; o.dip = 0; return o }
     function dipAt(t) { var s = Math.sin(Math.PI * Math.max(0, Math.min(1, t))); return 0.85 * s * s }
 
     // blend two records; colours per channel, numbers linearly. `forward`: the star angle may
@@ -163,8 +161,4 @@ QtObject {
     property var clock: clockHour(_nowH())
     property Timer _clockTick: Timer { interval: 60000; running: true; repeat: true
                                        onTriggered: clock = clockHour(_nowH()) }
-
-    // the carousel sky publishes what it shows (the shortcuts overlay borrows it)
-    property var current: hour("calendar")
-    property bool carouselActive: false
 }

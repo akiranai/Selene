@@ -1,93 +1,280 @@
 import "."
+import "settings"
 import ".."   // shell-root module — resolves the Motion singleton from any subdir
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
 import QtQuick
+import "../search-logic.js" as Search
+import "../settings-index.js" as SettingsIndex
 
-// Selene Control — Réglages (selene-control/SELENE-CONTROL.md). Codex two-page spread:
-// 8-chapter illuminated table of contents on the left, selected chapter's content on the
-// right. Reads/writes Config (selene.json, live). The
-// Raccourcis chapter renders bindings read-only via BindingModel (parsed hyprland.lua);
-// inline editing + Lua write-back is a later step. `settings toggle` IPC / SUPER+, / Esc.
+// Selene Control — Settings. Two pages of a codex: the chapters (or what a search found) on the left, the
+// chosen chapter on the right. A chapter is settings/<name>Page.qml, made of the rows of settings/SetRow.qml,
+// which read and write Config (selene.json), an option of Hyprland (HyprOptions) or a state of the shell.
+// This file has what they share: the way through chapters and rows by mouse, keys and search, the questions
+// at the foot, the shortcut editor, wallpapers, palettes. `settings toggle` IPC / SUPER+, / Esc.
 PanelWindow {
     id: root
     visible: false
     color: "transparent"
     anchors { top: true; bottom: true; left: true; right: true }
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: visible && !closeAnim.running ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    mask: closeAnim.running && (prog === 0 || ModalState.active !== "") ? nowhere : null      // gone for the eye, or another menu is there: the clicks are not its own any more
+    Region { id: nowhere }
     WlrLayershell.namespace: "selene:settings"
+    exclusiveZone: -1  // the whole screen, like every menu: the clock has one place
 
     IpcHandler {
         target: "settings"
         function toggle(): void { root.toggle() }
-        // jump to the n-th chapter of the spine (0 = first), opening Settings if needed
-        function chapter(n: int): void {
-            var o = root.chapterOrder
-            if (n < 0 || n >= o.length) return
-            root.cat = o[n]
-            if (!root.visible) root.open()
+        // the n-th chapter of the list (0 = first), opening Settings if needed
+        function chapter(n: int): void { if (n < 0 || n >= root.ids.length) return; root.cat = n; if (!root.visible) root.open() }
+        // open on one setting, by its text key ("control.dnd") — the launcher uses this
+        function find(key: string): void { root.goTo(key) }
+    }
+
+    // ── the chapters, in the order of the list ──────────────────────────────
+    // <name>Page.qml; the words are control.chap<name>Name, …Sub (under the title) and …Keys (other words for the search)
+    readonly property var ids: ["Look", "Wall", "Menus", "Bar", "Motion", "Notif", "Screens", "Windows", "Input", "Lock", "Weather", "Astrolabe", "Shortcuts", "Orbit", "About"]
+    readonly property var sigils: ["✦", "❀", "◯", "☰", "☾", "❖", "▭", "▣", "➤", "☽", "☁", "✶", "⌨", "☌", "ⓘ"]
+    readonly property var chapters: ids.map(function(n, i) { return { sigil: root.sigils[i], name: Config.t("control.chap" + n + "Name"), sub: Config.t("control.chap" + n + "Sub"), keys: Config.t("control.chap" + n + "Keys") } })
+    function subFor(i) { return ids[i] === "Shortcuts" ? BindingModel.bindings.length + Config.t("control.bindingsCountSuffix") : root.chapters[i].sub }
+    property int cat: 0                          // the chosen chapter …
+    property int shown: 0                        // … and the one on the page, once the old one has gone
+    property int way: 1                          // where the new one comes from: 1 below, -1 above
+    onCatChanged: {
+        setMark(null); question = null; stopCatching(); foundAnim.stop()
+        way = cat > shown ? 1 : -1
+        if (!visible || !Motion.on || prog < 0.05) { turn.stop(); turned(); leaf.opacity = 1; leafAt.y = 0; foundGlow.opacity = 0 }
+        else if (cat === shown) { turn.stop(); settle.restart() }        // back before the old one had gone
+        else { settle.stop(); turn.restart() }
+    }
+    function turned() { shown = cat; rollAnim.stop(); rFlick.contentY = 0; enter() }
+    // what a page wants to know freshly when it is shown
+    function enter() { var n = ids[shown]; if (n === "Screens") LunarConsoleState.listScreens(); if (n === "Motion") loadRunningApps(); if (n === "Orbit") OrbitState.scan() }
+    onVisibleChanged: if (visible) { rest.focus = true; inPage = false; setMark(null); HyprOptions.refresh(); enter() } else { question = null; tocSearch.text = ""; toast = "" }
+    function stepChapter(d) { cat = Math.max(0, Math.min(ids.length - 1, cat + d)) }
+
+    // ── the search: every row and chapter (settings-index.js, written by scripts/settings-index.py) and shortcut, best first ──
+    readonly property var without: Laptop.present ? [] : SettingsIndex.laptop      // what this machine does not have
+    readonly property var everything: SettingsIndex.rows.filter(function(r) { return without.indexOf(r[0]) < 0 }).map(function(r) { var under = r[3][0] ? Config.t(r[3][0]) : ""; return { key: r[0], name: Config.t(r[0]), under: under, more: [r[1] ? Config.t(r[1]) : "", under].concat(r[3].slice(1).map(function(k) { return Config.t(k) })), cat: r[2] } })
+        .concat(chapters.map(function(c, i) { return { key: "", name: c.name, more: [c.sub, c.keys], cat: i } }))
+        .concat(BindingModel.bindings.map(function(b) { var c = (b.mods || []).concat([b.key]).join(" + "); return { key: BindingModel.label(b), combo: true, name: BindingModel.label(b), under: c, more: [c], cat: root.ids.indexOf("Shortcuts") } }))
+    property string query: ""
+    readonly property bool searching: query.trim() !== ""
+    // chapters before titles before rows that fit as well; shortcuts only behind the settings
+    readonly property var hits: {
+        if (!searching) return []
+        var l = Search.rank(query, everything, function(x) { return [x.name, x.more, !x.key ? 2 : x.under ? 0 : 1] })
+        return l.filter(function(x) { return !x.combo }).concat(l.filter(function(x) { return x.combo }).slice(0, 4)).slice(0, 12)
+    }
+    property int hitAt: 0
+    onHitsChanged: hitAt = 0
+    function showHit(i, keys) { var h = hits[i]; if (!h) return; hitAt = i; if (h.combo && sheet()) sheet().searchField.text = ""; goTo(h.key || "control.chap" + ids[h.cat] + "Name", h.cat, keys) }
+
+    // to one setting, by the key of its words; `keys`: the keyboard goes there too
+    function goTo(key, chapter, keys) {
+        var c = chapter === undefined ? -1 : chapter
+        if (c < 0) SettingsIndex.rows.forEach(function(r) { if (r[0] === key) c = r[2] })
+        if (c < 0) c = ids.findIndex(function(n) { return "control.chap" + n + "Name" === key })
+        if (c < 0) return
+        if (!root.visible || closeAnim.running) root.open()
+        locate.key = key; locate.keys = keys === true; locate.wait = 60
+        root.cat = c; locate.restart()
+    }
+    // the rows of a page in their order, also those folded away or hidden: [{ it, label }]
+    function rowsOf(item) {
+        var out = []
+        function walk(it) { for (var i = 0; i < it.children.length; i++) { var c = it.children[i]; if (c.label && (c.undo || c.press)) out.push(c); walk(c) } }
+        walk(item); return out
+    }
+    function findText(item, text) {
+        if (!item || !item.visible) return null
+        if (item.text === text) return item
+        for (var i = 0; i < item.children.length; i++) { var f = findText(item.children[i], text); if (f) return f }
+        return null
+    }
+    Timer {
+        id: locate
+        property string key: ""
+        property bool keys: false
+        property int wait: 60                    // a new page is laid out when it is first drawn
+        interval: wait
+        onTriggered: {
+            var page = leaves.itemAt(root.cat); page = page ? page.item : null
+            if (root.shown !== root.cat || !page) { restart(); return }
+            var l = root.rowsOf(page), i = l.findIndex(function(r) { return r.label === Config.t(key) }), it = l[i]
+            for (var p = it ? it.parent : null, folded = false; p && p !== page; p = p.parent) if (p.open === false) { p.open = true; folded = true }
+            if (folded) { wait = Theme.durMed + 60; restart(); return }
+            while (it && !it.visible) it = l[--i]                                    // hidden now: the row before it that decides
+            if (!it) { it = root.findText(page, Config.t(key)); while (it && it.parent && it.parent !== page && it.parent.height <= 64) it = it.parent }
+            if (!it) { var r = SettingsIndex.rows.find(function(x) { return x[0] === key }); if (r && r[3][0]) it = root.findText(page, Config.t(r[3][0])) }      // a row this machine does not have: its group
+            if (keys) {                                                              // a greyed row: the one before it that decides; a title: the first row under it
+                var s = root.stops(), y = it ? root.seat(it).y : 0, n = it && it.undo && !it.stop ? root.it_y.filter(function(v) { return v <= y }).length - 1 : s.indexOf(it)
+                if (n < 0) n = root.it_y.findIndex(function(v) { return v >= y })
+                root.inPage = true; root.setMark(s[Math.max(0, n)] || null)
+            }
+            if (!it) return                                                          // a chapter
+            foundGlow.it = it; foundAnim.restart(); foundGlow.follow(true)
         }
     }
-    function stepChapter(d) {
-        var o = root.chapterOrderFiltered
-        if (!o.length) return
-        var i = o.indexOf(root.cat)
-        root.cat = o[i < 0 ? 0 : Math.max(0, Math.min(o.length - 1, i + d))]
+
+    // ── by keys: from row to row ─────────────────────────────────────────────
+    // A `stop` is anything with stop: true (settings/SetRow.qml says what else it can have) or a button or switch.
+    property bool inPage: false                  // the keys walk in the page, not in the list of chapters
+    property bool byKeys: false                  // … and were used last: the frame is seen until the mouse moves
+    property Item mark: null
+    onByKeysChanged: if (mark && mark.marked !== undefined) mark.marked = byKeys
+    function stops() {
+        var out = []
+        function walk(it) {
+            if (!it.visible || it.opacity < 0.05) return
+            if (it.stop === false && !it.holds) return
+            if (it.stop === true && !it.holds || it.live === true && (it.act || it.toggled)) {
+                var at = seat(it); out.push(it); it_x.push(at.x); it_y.push(at.y); return
+            }
+            for (var i = 0; i < it.children.length; i++) walk(it.children[i])
+        }
+        it_x = []; it_y = []
+        walk(leaf); return out
     }
+    property var it_x: []; property var it_y: []       // where stops() found them
+    // where a row rests: on a page that is still gliding in, the place it will come to
+    function seat(it) {
+        var at = it.mapToItem(pages, 0, 0)
+        for (var p = it; p; p = p.parent) if (p === leaf) { at.y -= leafAt.y; break }
+        return at
+    }
+    // a frame has as much air above the words as below the row: most rows begin with their words, a switch has air of its own
+    function airOver(it) { return it.words && it.words.y === 0 ? 5 : 2 }
+    function setMark(it) {
+        if (mark && mark !== it && mark.marked !== undefined) mark.marked = false
+        mark = it
+        if (!it) return
+        byKeys = true
+        if (it.marked !== undefined) it.marked = true
+        if (typing) rest.forceActiveFocus()
+        here.follow(true)
+        var y = here.goalY; if (y - 14 < rollGoal) roll(y - 14); else if (y + here.goalH + 14 > rollGoal + rFlick.height) roll(y + here.goalH + 14 - rFlick.height)
+    }
+    // the next line, there the stop nearest to the left edge of this one
+    function goLine(d) {
+        var l = stops(), i = l.indexOf(mark); if (!l.length) return
+        if (i < 0) { setMark(d > 0 ? l[0] : l[l.length - 1]); return }
+        var best = -1, cost = 1e9, top = it_y[i], end = top + l[i].height
+        l.forEach(function(o, k) {
+            var gap = d > 0 ? it_y[k] - end : top - it_y[k] - o.height; if (k === i || gap < -6) return
+            var c = gap * 10 + Math.abs(it_x[k] - it_x[i]); if (c < cost) { cost = c; best = k }
+        })
+        if (best >= 0) setMark(l[best]); else roll(d > 0 ? 1e9 : 0)
+    }
+    function goSide(d) {
+        var l = stops(), i = l.indexOf(mark), best = -1, cost = 1e9; if (i < 0) return false
+        l.forEach(function(o, k) { var dx = (it_x[k] - it_x[i]) * d; if (k !== i && dx > 1 && dx < cost && it_y[k] < it_y[i] + l[i].height - 2 && it_y[k] + o.height > it_y[i] + 2) { cost = dx; best = k } })
+        if (best >= 0) setMark(l[best])
+        return best >= 0
+    }
+    function intoPage() { inPage = true; var l = stops(); setMark(mark && l.indexOf(mark) >= 0 ? mark : l[0] || null); if (!mark) inPage = false }
+    function toList() { inPage = false; setMark(null); if (searching) tocSearch.forceActiveFocus(); else rest.forceActiveFocus() }
+    // letters go straight into the search, as in the launcher
+    function typeOn(e) {
+        e.accepted = e.text.length === 1 && e.text > " " && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+        if (e.accepted) { tocSearch.forceActiveFocus(); tocSearch.text = e.text }
+    }
+    // the page glides to where the wheel or the keys lead
+    readonly property real rollGoal: rollAnim.running ? rollAnim.to : rFlick.contentY
+    function within(y) { return Math.max(0, Math.min(Math.max(0, rFlick.contentHeight - rFlick.height), y)) }
+    function roll(y) { y = within(y); if (!Motion.on) { rollAnim.stop(); rFlick.contentY = y } else if (y !== rollGoal) { rollAnim.stop(); rollAnim.to = y; rollAnim.start() } }
+    // back as it came: the marked row, or the one it stands in
+    function undoMark() { for (var p = mark; p && p !== leaf; p = p.parent) if (p.undo) { if (p.own && p.live) p.undo(); return } }
+    function pressMark() { if (mark.press) mark.press(); else if (mark.act) mark.act(); else if (mark.toggled) mark.toggled(!mark.value) }
+
+    // something is being tried and goes back by itself: a setting of Hyprland, or how the screens stand
+    readonly property var screens: { var l = leaves.count > 6 ? leaves.itemAt(ids.indexOf("Screens")) : null; return l ? l.item : null }
+    readonly property bool onTrial: HyprOptions.trying || !!screens && screens.trying && ids[shown] === "Screens"
+    // ── a question at the foot of the page: Enter is yes, Esc is no ──
+    property var question: null                  // { text, yes, no }
+    function ask(text, yes) { question = { text: text, yes: yes }; rest.forceActiveFocus() }
+    function answer(ok) { var q = question; question = null; if (ok && q) q.yes() }
+    // everything on this page back as it came (not what one has made or collected: palettes, favourites, rules, commands)
+    function resetPage() {
+        var l = rowsOf(leaves.itemAt(shown).item).filter(function(r) { return r.own }); if (!l.length) { showToast(Config.t("control.pageResetNone")); return }
+        ask(Config.t(l.length === 1 ? "control.pageResetOne" : "control.pageResetAsk").replace("%1", l.length), function() {
+            var keys = []; l.forEach(function(r) { if (r.keys.length) keys = keys.concat(r.keys); else r.undo() }); if (keys.length) Config.putBack(keys) })
+    }
+
     Connections {
         target: ModalState
         function onActiveChanged() {
             if (ModalState.active !== "" && ModalState.active !== "settings" && root.visible) root.close()
         }
+        function onCall(name) { if (name === "settings") root.open() }
     }
     function open()   {
         closeAnim.stop()   // (no eclipseGlow here — settings has no rim-flash channel)
-        ModalState.requestOpen("settings"); loadWallpapers(); loadLiveWallpapers(); refreshLwe(); loadLocales(); loadDecorPacks(); Effects.probeDynCursors(); loadRunningApps(); loadSysVersions()
+        ModalState.requestOpen("settings"); loadWallpapers(); loadLiveWallpapers(); refreshLwe(); loadLocales(); loadDecorPacks(); Effects.probeDynCursors(); loadSysVersions()
         visible = true
-        if (Motion.on) { prog = 0; openAnim.restart() } else prog = 1
+        if (CarouselManager.styled && prog < 0.02) late.restart(); else { late.stop(); up = true }
         focusItem.forceActiveFocus()
     }
     function close()  {
         if (closeAnim.running) return
-        if (root.editingLine >= 0) root.cancelEdit()
+        root.letGo()
         ModalState.released("settings"); Config.save()
-        openAnim.stop()
-        if (Motion.on) closeAnim.restart()
-        else { prog = 0; visible = false }
+        late.stop()
+        if (Motion.on || ModalState.active !== "") closeAnim.restart()
+        else { up = false; visible = false }
     }
     function toggle() { (visible && !closeAnim.running) ? close() : open() }   // mid-eclipse counts as closed
 
-    // codex choreography — the content page is readable first (within a disc's open time);
-    // the spine settles alongside it
-    property real prog: 0
-    NumberAnimation { id: openAnim; target: root; property: "prog"; to: 1; duration: Motion.summonDur; easing.type: Easing.OutCubic }
+    // the window itself (Sheet) comes and goes as every other. From another menu it comes when that one's things have gone
+    // (its clock fades meanwhile, Settings has none)
+    property bool up: false
+    readonly property real prog: card.p
+    Timer { id: late; interval: CarouselManager.styleDur * 0.34; onTriggered: root.up = true }
     SequentialAnimation {
         id: closeAnim
-        NumberAnimation { target: root; property: "prog"; to: 0; duration: Motion.eclipseDur; easing.type: Motion.easeEclipse }
-        ScriptAction { script: root.visible = false }
+        ScriptAction { script: if (Motion.on) root.up = false }        // without animations it stays until the next menu is there
+        PauseAnimation { duration: Motion.shutDur + Motion.tail }
+        ScriptAction { script: { root.up = false; root.visible = false } }
     }
-    // page reveal windows (cubic-out inside each window)
-    readonly property real pageL: { var t = Math.max(0, Math.min(1, (prog - 0.10) / 0.60)); return 1 - Math.pow(1 - t, 3) }
-    readonly property real pageR: { var t = Math.max(0, Math.min(1, prog / 0.55)); return 1 - Math.pow(1 - t, 3) }
 
+    // ── what needs more than the value itself, however it was changed (a row, its way back, a profile) ──
+    Connections {
+        target: Config; enabled: root.visible
+        function onAccentChanged() { Config.spreadColours() }
+        // the moon gives the accent back, unless one is being chosen
+        function onLunaisonChanged() { if (Config.lunaison || root.byHand) return; if (!(Config.palettes || []).some(function(p) { return p.name === Config.activePalette })) Config.activePalette = ""; Config.put("accent", Config.paletteAccent) }
+        function onScreensaverChanged() { idleApply.restart() }
+        function onIdleScreensaverMinChanged() { idleApply.restart() }
+        function onIdleLockMinChanged() { idleApply.restart() }
+        function onIdleDpmsMinChanged() { idleApply.restart() }
+        function onIdleSuspendMinChanged() { idleApply.restart() }
+        function onNightModeChanged() { LunarConsoleState.reconcileTimer.restart() }
+        function onCursorSizeChanged() { cursorSizeTimer.restart() }
+        function onCursorBodyColorChanged() { cursorThemeTimer.restart() }
+        function onCursorOutlineColorChanged() { cursorThemeTimer.restart() }
+        function onLiveWallpaperEnabledChanged() { if (!Config.liveWallpaperEnabled) Quickshell.execDetached(["sh", "-c", "pkill -CONT -f -- linux-wallpaperengine; pkill -f -- linux-wallpaperengine"]); liveSoon.restart() }
+        function onProfileSaid(words) { root.showToast(words) }
+    }
+    Timer { id: liveSoon; interval: 300; onTriggered: Quickshell.execDetached([Quickshell.env("HOME") + "/.config/hypr/scripts/apply-wallpapers.sh"]) }      // live wallpapers start again with what was changed
     Timer { id: idleApply; interval: 700; onTriggered: Quickshell.execDetached(["bash", Quickshell.env("HOME") + "/.config/hypr/scripts/apply-idle.sh"]) }
-    function scheduleIdleApply() { Config.save(); idleApply.restart() }
-    // screensaver test: fires AFTER Settings has closed. Preview mode — mouse motion
-    // doesn't exit (click/wheel does), unlike the real idle-triggered saver
+    // the pointer's own pictures are made again (a few seconds), after the settings have been written
+    Timer { id: cursorThemeTimer; interval: 700; onTriggered: Quickshell.execDetached(["bash", Quickshell.shellPath("scripts/build-cursor-theme.sh")]) }
+    // the size needs none of that; programs without Wayland follow at the next login (hyprland.lua)
+    Timer { id: cursorSizeTimer; interval: 300; onTriggered: Quickshell.execDetached(["hyprctl", "setcursor", "Selene-cursors", "" + Config.cursorSize]) }
+    // the screen saver, to look at it: comes when Settings has gone, a moving mouse does not end it
     Timer { id: idleTestTimer; interval: 600; onTriggered: IdleState.enterPreview() }
-    // pointer colour override → rebuild + reinstall the cursor theme (a few seconds;
-    // the script hyprctl-setcursor's at the end so it applies live). Debounced past
-    // Config.save() so the json is on disk when the script reads it.
-    Timer { id: cursorThemeTimer; interval: 250
-            onTriggered: Quickshell.execDetached(["bash", Quickshell.shellPath("scripts/build-cursor-theme.sh")]) }
-    // size needs no rebuild — setcursor rescales the theme live (env for XWayland
-    // apps follows at next login via hyprland.lua's selene.json block)
-    Timer { id: cursorSizeTimer; interval: 300
-            onTriggered: Quickshell.execDetached(["hyprctl", "setcursor", "Selene-cursors", "" + Config.cursorSize]) }
+    function testIdleSoon() { idleTestTimer.restart() }
+    // an accent chosen by hand: the moon no longer changes it, and a palette that was only this colour is not in use any more
+    property bool byHand: false
+    function ownAccent() {
+        byHand = true; if (Config.lunaison) Config.put("lunaison", false); byHand = false
+        var p = (Config.palettes || []).find(function(x) { return x.name === Config.activePalette }); if (!p || p.mode !== "theme") Config.put("activePalette", "")
+    }
 
-    // ── Raccourcis editor: in-place key capture + Lua write-back via scripts/rebind.py ──
+    // ── the shortcut editor: in-place key capture + Lua write-back via scripts/rebind.py ──
     // The panel holds exclusive keyboard focus while open, so we capture the combo straight
     // from Keys (the global-shortcut dispatch path is dead on this build). Editing only ever
     // rewrites the combo of one hl.bind() line; the dispatcher/action is left verbatim.
@@ -97,10 +284,8 @@ PanelWindow {
     property string capConflict: ""
     property string toast: ""
     property string scQuery: ""
-    property int deletingLine: -1
     property bool addCapturing: false
     property bool adding: false
-    property bool confirmingReset: false
     property string pendingMsg: ""
 
     function modsFromEvent(e) {
@@ -148,12 +333,19 @@ PanelWindow {
         }
         return ""
     }
+    property bool capPlain: false             // a letter, an arrow … alone was pressed: as a shortcut it could no longer be typed
+    onCapKeyChanged: capPlain = false
+    onAddCapturingChanged: capPlain = false
+    onEditingLineChanged: capPlain = false
     function captureKey(e) {
-        var key = root.keyNameFromEvent(e)
+        var key = root.keyNameFromEvent(e), mods = root.modsFromEvent(e)
         if (key === "") return
-        root.capMods = root.modsFromEvent(e)
+        if (!/^(F[0-9]+|Print)$/.test(key) && !mods.some(function(m) { return m !== "SHIFT" })) {
+            root.capMods = []; root.capKey = ""; root.capConflict = ""; root.capPlain = true; return
+        }
+        root.capMods = mods
         root.capKey = key
-        root.capConflict = root.findConflict(root.capMods, key)
+        root.capConflict = root.findConflict(mods, key)
     }
     function comboStr() { return root.capMods.concat([root.capKey]).join(" + ") }
     // Enter an empty submap (defined in hyprland.lua) so EVERY key reaches this surface during
@@ -162,10 +354,18 @@ PanelWindow {
     function exitCapture()  { Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.submap(\"reset\")"]) }
     function startEdit(line) {
         if (line < 0) return
+        root.cancelAdd()
         root.editingLine = line; root.capMods = []; root.capKey = ""; root.capConflict = ""
         root.enterCapture()
-        focusItem.forceActiveFocus()
+        rest.forceActiveFocus()
     }
+    // a field of text or another chapter wants the keys: Tab or an arrow there must not become the shortcut
+    function stopCatching() { if (root.editingLine >= 0) root.cancelEdit(); if (root.addCapturing) { root.addCapturing = false; root.exitCapture() } }
+    onTypingChanged: if (typing) stopCatching()
+    // the form for a new one goes: the keys do not stay in its fields
+    onAddingChanged: { var s = sheet(); if (!adding && s && (s.commandField.activeFocus || s.labelField.activeFocus)) rest.forceActiveFocus() }
+    // on closing: the keys belong to the desktop again
+    function letGo() { if (root.editingLine >= 0) root.cancelEdit(); if (root.adding) root.cancelAdd() }
     function cancelEdit() { root.editingLine = -1; root.capMods = []; root.capKey = ""; root.capConflict = ""; root.exitCapture() }
     function runRebind(args, msg) {
         root.pendingMsg = msg
@@ -177,24 +377,24 @@ PanelWindow {
         root.exitCapture()
         root.runRebind(["--line", String(root.editingLine), "--combo", root.comboStr()], Config.t("control.toastRebindUpdated"))
     }
-    // delete a binding
-    function startDelete(line) { if (line < 0) return; root.cancelEdit(); root.deletingLine = line }
-    function cancelDelete()    { root.deletingLine = -1 }
-    function confirmDelete()   { if (root.deletingLine < 0) return; root.runRebind(["--line", String(root.deletingLine), "--delete"], Config.t("control.toastRebindDeleted")) }
+    function deleteLine(line) { root.letGo(); root.runRebind(["--line", String(line), "--delete"], Config.t("control.toastRebindDeleted")) }
     // add a new exec binding
-    function startAdd()        { root.adding = true; root.capMods = []; root.capKey = ""; root.capConflict = ""; addCmd.text = ""; addLbl.text = "" }
-    function cancelAdd()       { root.adding = false; root.addCapturing = false; root.exitCapture(); root.capMods = []; root.capKey = "" }
-    function startAddCapture() { root.addCapturing = true; root.capMods = []; root.capKey = ""; root.capConflict = ""; root.enterCapture(); focusItem.forceActiveFocus() }
+    readonly property int keysPage: ids.indexOf("Shortcuts")
+    function sheet() { var l = leaves.itemAt(keysPage); return l ? l.item : null }
+    function startAdd()        { root.letGo(); root.adding = true; root.capMods = []; root.capKey = ""; root.capConflict = ""; sheet().commandField.text = ""; sheet().labelField.text = "" }
+    function cancelAdd()       { if (!root.adding) return; root.adding = false; root.addCapturing = false; root.exitCapture(); root.capMods = []; root.capKey = "" }
+    function startAddCapture() { root.addCapturing = true; root.capMods = []; root.capKey = ""; root.capConflict = ""; root.enterCapture(); rest.forceActiveFocus() }
     function confirmAdd() {
-        if (root.capKey === "" || addCmd.text.trim() === "") return
+        var c = sheet().commandField.text.trim(); if (root.capKey === "" || c === "") return
         root.exitCapture()
-        root.runRebind(["--add", "--combo", root.comboStr(), "--exec", addCmd.text.trim(), "--label", addLbl.text.trim()], Config.t("control.toastRebindAdded"))
+        root.runRebind(["--add", "--combo", root.comboStr(), "--exec", c, "--label", sheet().labelField.text.trim()], Config.t("control.toastRebindAdded"))
     }
-    // reset to the first-use snapshot
-    function doReset() { root.confirmingReset = false; root.runRebind(["--reset"], Config.t("control.toastRebindReset")) }
+    // undo what this editor changed, and nothing else
+    function doReset() { root.letGo(); root.runRebind(["--reset"], Config.t("control.toastRebindReset")) }
     function showToast(t) { root.toast = t; toastTimer.restart() }
+    readonly property bool typing: { var i = focusItem.Window.activeFocusItem; return !!i && i.cursorPosition !== undefined }
 
-    // local search filter — independent of the Visualizer's shared BindingModel.query
+    // the search field of the page of shortcuts
     function rowsFor(cat) {
         var q = root.scQuery.trim().toLowerCase(), bs = BindingModel.bindings, res = []
         for (var i=0;i<bs.length;i++) {
@@ -226,32 +426,30 @@ PanelWindow {
             root.showToast(ok ? root.pendingMsg : Config.t("control.toastWriteFailed"))
             if (ok) BindingModel.reload()
             // clear every transient editor state
-            root.editingLine = -1; root.deletingLine = -1; root.addCapturing = false
-            root.adding = false; root.confirmingReset = false
+            root.editingLine = -1; root.addCapturing = false; root.adding = false
             root.capMods = []; root.capKey = ""; root.capConflict = ""
             root.exitCapture(); rebindProc.buf = ""
         }
     }
     Timer { id: toastTimer; interval: 2200; onTriggered: root.toast = "" }
 
-    // ── Météore: geocoding (Open-Meteo) so the weather location is searchable ──
+    // ── the place of the weather, by its name (Open-Meteo) ──
     property var geoResults: []
+    property string geoNote: ""                  // "looking…", or why there is nothing to choose
     Process { id: geoProc; property string buf: ""
         stdout: SplitParser { splitMarker: ""; onRead: function(t) { geoProc.buf += t } }
-        onExited: {
-            try {
-                var r = JSON.parse(geoProc.buf), rs = r.results || []
-                root.geoResults = rs.map(function(x) {
-                    return { name: x.name, country: x.country || "", admin1: x.admin1 || "", lat: x.latitude, lon: x.longitude }
-                })
-            } catch (e) { root.geoResults = [] }
+        onExited: function(code) {
+            var l = null; try { l = JSON.parse(geoProc.buf).results || [] } catch (e) {}
+            root.geoResults = (l || []).map(function(x) { return { name: x.name, country: x.country || "", admin1: x.admin1 || "", lat: x.latitude, lon: x.longitude } })
+            root.geoNote = !l ? Config.t("control.weatherOffline") : l.length ? "" : Config.t("control.weatherNothing")
             geoProc.buf = ""
         }
     }
     function searchPlace(q) {
         if (!q || q.trim() === "") return
-        geoProc.command = ["sh", "-c", "curl -sf 'https://geocoding-api.open-meteo.com/v1/search?name="
-                           + encodeURIComponent(q.trim()) + "&count=6&language=fr'"]
+        geoProc.command = ["curl", "-sf", "--max-time", "8", "https://geocoding-api.open-meteo.com/v1/search?name="
+                           + encodeURIComponent(q.trim()) + "&count=6&language=" + encodeURIComponent(Config.uiLocale || "en")]
+        root.geoResults = []; root.geoNote = Config.t("control.weatherLooking")
         geoProc.buf = ""; geoProc.running = true
     }
     function pickPlace(r) {
@@ -259,47 +457,6 @@ PanelWindow {
         root.geoResults = []
     }
 
-    property int cat: 0
-    // chapter CONTENT indices are stable (the visible: cat===N columns below);
-    // chapterOrder decides the table-of-contents sequence: visual → behaviour →
-    // surfaces/data → system → meta.
-    // `keys` = translated keyword haystack for the TOC search (control.chap<X>Keys)
-    readonly property var chapters: [
-        { sigil: "✦", name: Config.t("control.chapAppearanceName"),     sub: Config.t("control.chapAppearanceSub"),    keys: Config.t("control.chapAppearanceKeys") },
-        { sigil: "☾", name: Config.t("control.chapMotionName"),     sub: Config.t("control.chapMotionSub"),        keys: Config.t("control.chapMotionKeys") },
-        { sigil: "◯", name: Config.t("control.chapSurfacesName"),      sub: Config.t("control.chapSurfacesSub"),      keys: Config.t("control.chapSurfacesKeys") },
-        { sigil: "⌨", name: Config.t("control.chapShortcutsName"),    sub: "",                                       keys: Config.t("control.chapShortcutsKeys") },
-        { sigil: "☁", name: Config.t("control.chapWeatherName"),       sub: Config.t("control.chapWeatherSub"),       keys: Config.t("control.chapWeatherKeys") },
-        { sigil: "⚙", name: Config.t("control.chapIntegrationsName"),  sub: Config.t("control.chapIntegrationsSub"),  keys: Config.t("control.chapIntegrationsKeys") },
-        { sigil: "ⓘ", name: Config.t("control.chapAboutName"),      sub: Config.t("control.chapAboutSub"),         keys: Config.t("control.chapAboutKeys") },
-        { sigil: "✶", name: Config.t("control.chapAstrolabeName"),     sub: Config.t("control.chapAstrolabeSub"),     keys: Config.t("control.chapAstrolabeKeys") },
-        { sigil: "⤢", name: Config.t("control.chapScalesName"),      sub: Config.t("control.chapScalesSub"),        keys: Config.t("control.chapScalesKeys") },
-        { sigil: "❖", name: Config.t("control.chapNotifName"),       sub: Config.t("control.chapNotifSub"),         keys: Config.t("control.chapNotifKeys") },
-        { sigil: "☽", name: Config.t("control.chapLockName"),        sub: Config.t("control.chapLockSub"),          keys: Config.t("control.chapLockKeys") },
-        { sigil: "➤", name: Config.t("control.chapCursorName"),      sub: Config.t("control.chapCursorSub"),        keys: Config.t("control.chapCursorKeys") }
-    ]
-    readonly property var chapterOrder: [0, 2, 1, 11, 9, 10, 4, 7, 3, 5, 8, 6]
-    // TOC search — matches chapter name, subtitle and keyword haystack
-    property string chapterQuery: ""
-    readonly property var chapterOrderFiltered: {
-        var q = chapterQuery.trim().toLowerCase()
-        if (!q) return chapterOrder
-        var out = []
-        for (var i = 0; i < chapterOrder.length; i++) {
-            var ch = chapters[chapterOrder[i]]
-            if ((ch.name + " " + ch.sub + " " + (ch.keys || "")).toLowerCase().indexOf(q) >= 0)
-                out.push(chapterOrder[i])
-        }
-        return out
-    }
-    function subFor(i) { return i === 3 ? (BindingModel.bindings.length + Config.t("control.bindingsCountSuffix")) : root.chapters[i].sub }
-    readonly property var accentSwatches: [ Theme.gold, Theme.cyan, Theme.magenta, Theme.aurora,
-                                            Theme.rose, Theme.crystal, Theme.teal, Theme.starlight ]
-
-    // ── font + wallpaper pickers (Apparence) ──────────────────────────────
-    readonly property var serifFonts: [ {key:"DM Serif Display",label:Config.t("control.fontSerifDmSerif")}, {key:"Cormorant",label:Config.t("control.fontSerifCormorant")}, {key:"Lora",label:Config.t("control.fontSerifLora")} ]
-    readonly property var sansFonts:  [ {key:"DM Sans",label:Config.t("control.fontSansDmSans")}, {key:"Inter",label:Config.t("control.fontSansInter")}, {key:"Fira Sans",label:Config.t("control.fontSansFiraSans")} ]
-    readonly property var monoFonts:  [ {key:"Space Grotesk",label:Config.t("control.fontMonoSpaceGrotesk")}, {key:"JetBrains Mono",label:Config.t("control.fontMonoJetBrains")} ]
     // ── UI language ── built-in French (strings/fr.json) + any ~/.config/selene/lexicon.<code>.json
     property var localeFiles: []   // locale codes discovered as translation override files
     // autonyms — a language is always listed in its own name, so these are NOT translated
@@ -322,47 +479,6 @@ PanelWindow {
         onExited: function(){ root.localeFiles = root.localeListProc._l.slice(); root.localeListProc._l = [] }
     }
     function loadLocales() { localeListProc.running = true }
-    // command-palette (Intégrations)
-    readonly property var webEngineOpts: [ {key:"duckduckgo",label:Config.t("control.webDuckDuckGo")}, {key:"google",label:Config.t("control.webGoogle")}, {key:"brave",label:Config.t("control.webBrave")} ]
-    readonly property var fileRoots: [ {key:Quickshell.env("HOME"),label:Config.t("control.fileRootHome")}, {key:Quickshell.env("HOME")+"/Documents",label:Config.t("control.fileRootDocuments")}, {key:Quickshell.env("HOME")+"/.config",label:Config.t("control.fileRootConfig")} ]
-    function hexValid(s) { return /^#[0-9a-fA-F]{6}$/.test(s) }
-
-    // ── Astrolabe chapter (cat 8) ── module map + display/data options
-    readonly property var astroModules: [
-        {key:"cpu",label:Config.t("control.astroModCpu")},        {key:"ram",label:Config.t("control.astroModRam")},
-        {key:"swap",label:Config.t("control.astroModSwap")},                    {key:"net",label:Config.t("control.astroModNet")},
-        {key:"disk",label:Config.t("control.astroModDisk")},                  {key:"temp",label:Config.t("control.astroModTemp")},
-        {key:"gpu",label:Config.t("control.astroModGpu")},    {key:"bat",label:Config.t("control.astroModBat")}
-    ]
-    function astroModuleOn(key) { var m = Config.astrolabeModules || ({}); return m[key] !== false }
-    function setAstroModule(key, v) {
-        var m = Object.assign({}, Config.astrolabeModules || ({})); m[key] = v
-        Config.astrolabeModules = m; Config.save()
-    }
-    // ── Échelles chapter (cat 9) ── per-menu UI scale (keys match Theme.menuScale calls)
-    readonly property var menuList: [
-        {key:"launcher",   label:Config.t("control.menuLauncher")},
-        {key:"console",    label:Config.t("control.menuConsole")},
-        {key:"settings",   label:Config.t("control.menuSettings")},
-        {key:"power",      label:Config.t("control.menuPower")},
-        {key:"switcher",   label:Config.t("control.menuSwitcher")},
-        {key:"calendar",   label:Config.t("control.menuCalendar")},
-        {key:"journal",    label:Config.t("control.menuJournal")},
-        {key:"workspaces", label:Config.t("control.menuWorkspaces")},
-        {key:"astrolabe",  label:Config.t("control.menuAstrolabe")},
-        {key:"skychart",   label:Config.t("control.menuSkychart")},
-        {key:"meteore",    label:Config.t("control.menuMeteore")},
-        {key:"shortcuts",  label:Config.t("control.menuShortcuts")}
-    ]
-    function menuScaleOf(key) { var m = Config.menuScales || ({}); return (m[key] && m[key] > 0) ? m[key] : 1.0 }
-    function setMenuScale(key, v) {
-        var m = Object.assign({}, Config.menuScales || ({})); m[key] = Math.round(v*20)/20
-        Config.menuScales = m; Config.save()
-    }
-    readonly property var astroRefreshOpts: [ {key:"0.5",label:Config.t("control.astroRefreshHalf")}, {key:"1",label:Config.t("control.astroRefresh1")}, {key:"2",label:Config.t("control.astroRefresh2")}, {key:"5",label:Config.t("control.astroRefresh5")} ]
-    readonly property var astroCountOpts:   [ {key:"3",label:"3"}, {key:"5",label:"5"}, {key:"8",label:"8"}, {key:"10",label:"10"} ]
-    readonly property var astroSortOpts:    [ {key:"cpu",label:Config.t("control.astroSortCpu")}, {key:"mem",label:Config.t("control.astroSortMem")} ]
-    readonly property var astroTempOpts:    [ {key:"celsius",label:"°C"}, {key:"fahrenheit",label:"°F"} ]
     property var wallpapers: []
     property Process wpListProc: Process {
         command: ["sh","-c","ls -1 \"$HOME/Pictures/Wallpapers/Selene/\" 2>/dev/null | grep -iE '\\.(png|jpe?g|webp)$'"]
@@ -397,29 +513,16 @@ PanelWindow {
         if (screen === "*") { var a = []; for (var i = 0; i < Quickshell.screens.length; i++) a.push(Quickshell.screens[i].name); return a }
         return screen ? [screen] : []
     }
-    // re-launch the live renderers so fps/audio/scaling flag changes take effect
-    function reapplyLive() { Quickshell.execDetached([Quickshell.env("HOME") + "/.config/hypr/scripts/apply-wallpapers.sh"]) }
-    // per-monitor live-wallpaper settings (fps/scale/audio) — override map, falling back to the global.
+    // a live wallpaper: what one screen has of its own, else what is common (Config.liveWallpaperFps, …Audio, …Volume and so on)
+    function lwCommon(key) { return Config["liveWallpaper" + key[0].toUpperCase() + key.slice(1)] }
     function lwSetting(screen, key) {
-        var glob = key === "fps" ? Config.liveWallpaperFps
-                 : key === "scale" ? Config.liveWallpaperScale
-                 : key === "audio" ? Config.liveWallpaperAudio
-                 : key === "volume" ? Config.liveWallpaperVolume
-                 : key === "mouse" ? Config.liveWallpaperMouse
-                 : key === "parallax" ? Config.liveWallpaperParallax
-                 : key === "particles" ? Config.liveWallpaperParticles
-                 : Config.liveWallpaperPause
-        var m = Config.liveWallpaperByScreen || ({})
-        var s = screen === "*" ? root.screensFor("*")[0] : screen   // "*" shows the first screen's value
-        var o = s ? m[s] : null
-        return (o && o[key] !== undefined) ? o[key] : glob
+        var o = (Config.liveWallpaperByScreen || ({}))[screensFor(screen)[0]]          // "*" shows the first screen's value
+        return o && o[key] !== undefined ? o[key] : lwCommon(key)
     }
-    function lwSet(screen, key, val) {
-        var ss = root.screensFor(screen); if (!ss.length) return
+    function lwSet(screen, key, val) {                // without a value: back to the common one
         var m = Object.assign({}, Config.liveWallpaperByScreen || ({}))
-        for (var i = 0; i < ss.length; i++) { var o = Object.assign({}, m[ss[i]] || ({})); o[key] = val; m[ss[i]] = o }
-        Config.liveWallpaperByScreen = m
-        Config.save(); root.reapplyLive()
+        screensFor(screen).forEach(function(s) { var o = Object.assign({}, m[s] || ({})); if (val === undefined) delete o[key]; else o[key] = val; m[s] = o })
+        Config.liveWallpaperByScreen = m; Config.save(); liveSoon.restart()
     }
     // ── About chapter: live stack versions (probed once per settings open) ──
     property string sysHyprland: ""
@@ -499,7 +602,6 @@ PanelWindow {
     }
     function parseWeProps(text) {
         var out = []
-        var saved = (Config.liveWallpaperProps || ({}))[wePropsId] || ({})
         var blocks = text.split(/\n(?=\S)/)
         for (var i = 0; i < blocks.length; i++) {
             var lines = blocks[i].split("\n")
@@ -517,26 +619,27 @@ PanelWindow {
             }
             if (!p.label) p.label = p.name.substring(0, 32)
             if (p.label.length > 48) p.label = p.label.substring(0, 48) + "…"
-            if (saved[p.name] !== undefined) p.value = "" + saved[p.name]   // user's choice wins
             out.push(p)
         }
         return out
     }
+    function weOwn(name) { return ((Config.liveWallpaperProps || ({}))[wePropsId] || ({}))[name] }
+    function weProp(p) { var v = weOwn(p.name); return v !== undefined ? "" + v : p.value }      // chosen, else what it brings
     function setWeProp(name, val) {
         if (!wePropsId) return
         var all = Object.assign({}, Config.liveWallpaperProps || ({}))
         var cur = Object.assign({}, all[wePropsId] || ({}))
-        cur[name] = val; all[wePropsId] = cur
+        if (val === undefined) delete cur[name]; else cur[name] = val
+        all[wePropsId] = cur
         Config.liveWallpaperProps = all
-        Config.save(); root.reapplyLive()
+        Config.save(); liveSoon.restart()
     }
     function resetWeProps(id) {
         if (!id) return
         var all = Object.assign({}, Config.liveWallpaperProps || ({}))
         delete all[id]
         Config.liveWallpaperProps = all
-        Config.save(); root.reapplyLive()
-        loadWeProps(id)   // re-read the scene defaults
+        Config.save(); liveSoon.restart()
     }
     // lwe colours are "r, g, b(, a)" floats 0-1 ↔ the picker's #rrggbb
     function weColorToHex(v) {
@@ -549,20 +652,6 @@ PanelWindow {
         var r = parseInt(hex.substr(1, 2), 16) / 255, g = parseInt(hex.substr(3, 2), 16) / 255, b = parseInt(hex.substr(5, 2), 16) / 255
         return r.toFixed(6) + " " + g.toFixed(6) + " " + b.toFixed(6)
     }
-    // apply a Wallpaper Engine live wallpaper to one or all outputs (persists "we:<id>").
-    // Leaves Config.wallpaper untouched so the lockscreen keeps its static fallback.
-    function applyLiveWallpaper(id, screen) {
-        if (!id || !root.lweInstalled || !Config.liveWallpaperEnabled) return
-        var ss = root.screensFor(screen); if (!ss.length) return
-        var m = Object.assign({}, Config.wallpapersByScreen || ({}))
-        for (var i = 0; i < ss.length; i++) {
-            Quickshell.execDetached([Quickshell.env("HOME") + "/.config/hypr/scripts/apply-live-wallpaper.sh", ss[i], id])
-            m[ss[i]] = "we:" + id
-        }
-        Config.wallpapersByScreen = m
-        Config.save()
-    }
-
     // ── decor packs: bundled assets/decor/* + user ~/.config/selene/decor/* ──
     property var decorPacks: []
     property Process decorListProc: Process {
@@ -580,45 +669,21 @@ PanelWindow {
 
     // ── per-screen wallpaper ──────────────────────────────────────────────
     // Which monitor the gallery currently edits. Options come from Quickshell.screens.
+    // DP-1 is no name for a person: its model stands before it
+    function screenName(n) { var s = Quickshell.screens.find(function(x) { return x.name === n }); return n === "panel" ? Config.t("screens.panel") : s && s.model ? s.model + " · " + n : /^\d+$/.test(n) ? Config.t("control.screenLabel") + " " + n : n }
     readonly property var screenOpts: {
         var a = []
-        for (var i = 0; i < Quickshell.screens.length; i++) a.push({ key: Quickshell.screens[i].name, label: Quickshell.screens[i].name })
+        for (var i = 0; i < Quickshell.screens.length; i++) a.push({ key: Quickshell.screens[i].name, label: root.screenName(Quickshell.screens[i].name) })
         if (a.length > 1) a.unshift({ key: "*", label: Config.t("control.screenAll") })   // broadcast to every screen
         return a
     }
     property string wpScreen: Quickshell.screens.length ? Quickshell.screens[0].name : ""
-    // absolute path currently shown on a given output (per-screen override → global default → none).
-    // For "*" (All screens) return the common value across every screen, else "" (no single highlight).
+    // the wallpaper shown on a given output. For "*" (all screens) the one they all have, else "" (none of them marked)
     function wpFor(screen) {
-        var m = Config.wallpapersByScreen || ({})
-        var fallback = Config.wallpaper ? wpDir + Config.wallpaper : ""
-        if (screen === "*") {
-            var ss = root.screensFor("*"); if (!ss.length) return ""
-            var v0 = m[ss[0]] || fallback
-            for (var i = 1; i < ss.length; i++) { if ((m[ss[i]] || fallback) !== v0) return "" }
-            return v0
-        }
-        if (m[screen]) return m[screen]
-        return fallback
+        if (screen !== "*") return WallpaperState.current(screen)
+        var all = root.screensFor("*").map(function(x) { return WallpaperState.current(x) })
+        return all.length && all.every(function(p) { return p === all[0] }) ? all[0] : ""
     }
-    // apply an absolute image path to one or all outputs and persist the override(s)
-    function applyWallpaperPath(path, screen) {
-        var ss = root.screensFor(screen); if (!ss.length) return
-        var m = Object.assign({}, Config.wallpapersByScreen || ({}))
-        for (var i = 0; i < ss.length; i++) {
-            var s = ss[i]
-            // drop any Wallpaper Engine renderer on this output so awww shows through
-            // (CONT first so a power-saver-stopped renderer can be reaped, not just signalled)
-            Quickshell.execDetached(["pkill","-CONT","-f","--","linux-wallpaperengine.*screen-root " + s])
-            Quickshell.execDetached(["pkill","-f","--","linux-wallpaperengine.*screen-root " + s])
-            Quickshell.execDetached(["awww","img", path, "-o", s, "--resize","crop","--crop-gravity","center","--transition-type","fade","--transition-duration","1"])
-            m[s] = path
-        }
-        Config.wallpapersByScreen = m
-        Config.wallpaper = path.split("/").pop()   // remember last as the global default (lockscreen/fallback)
-        Config.save()
-    }
-    function applyWallpaper(name, screen) { applyWallpaperPath(wpDir + name, screen || root.wpScreen) }
 
     // import an arbitrary image: pick via zenity, copy into the Selene gallery, apply to wpScreen
     property string wpImportTarget: ""
@@ -627,7 +692,7 @@ PanelWindow {
         stdout: SplitParser { onRead: function(l){ if (l) root.wpImportProc._name = l.trim() } }
         onExited: function(){
             var n = root.wpImportProc._name; root.wpImportProc._name = ""
-            if (n !== "") { root.loadWallpapers(); root.applyWallpaper(n, root.wpImportTarget) }
+            if (n !== "") { root.loadWallpapers(); WallpaperState.apply(root.wpDir + n, root.wpImportTarget) }
         }
     }
     // POSIX single-quote a string for safe interpolation into an `sh -c …` command (so a
@@ -641,11 +706,11 @@ PanelWindow {
             "f=$(zenity --file-selection --title=" + root.shq(Config.t("control.importImageTitle")) + " " +
             "--file-filter=" + root.shq(imgFilter) + " 2>/dev/null); " +
             "[ -z \"$f\" ] && exit 0; b=$(basename \"$f\"); " +
-            "mkdir -p \"$HOME/Pictures/Wallpapers/Selene\"; cp -f \"$f\" \"$HOME/Pictures/Wallpapers/Selene/$b\" && echo \"$b\""]
+            "mkdir -p \"$HOME/Pictures/Wallpapers/Selene\"; cd \"$HOME/Pictures/Wallpapers/Selene\" || exit 1; n=1; s=\"$b\"; while [ -e \"$b\" ] && ! cmp -s \"$f\" \"$b\"; do n=$((n+1)); b=\"${s%.*}-$n.${s##*.}\"; done; cp -f \"$f\" \"$b\" && echo \"$b\""]
         wpImportProc.running = true
     }
     // pick a sky background via zenity → store its ABSOLUTE path as an override (no copy;
-    // Config.skyImage() makes it win over the generated sky). kind: "disc" | "switcher".
+    // Config.skyImage() makes it win over the generated sky). kind: "disc" | "switcher" | "lock" | "lockPicture" | "lockChibi".
     property string skyPickKind: ""
     property Process skyPickProc: Process {
         property string _path: ""
@@ -681,6 +746,7 @@ PanelWindow {
         }
     }
     function applySkyPick(kind, path) {
+        if (kind === "lockPicture" || kind === "lockChibi") { Config.put(kind, path); return }      // the lock screen's own pictures
         Config.setSky(kind, path)
         if (path && Config.has("magick")) {
             skyLumaKind = kind
@@ -691,37 +757,33 @@ PanelWindow {
     // first static wallpaper currently applied (per-monitor map first, global fallback)
     function currentWallpaperPath() {
         var m = Config.wallpapersByScreen || ({})
-        for (var k in m) { var v = m[k]; if (v && v.indexOf("we:") !== 0) return v }
-        return Config.wallpaper ? root.wpDir + Config.wallpaper : ""
+        for (var k in m) { var v = m[k]; if (WallpaperState.painted(v)) return WallpaperState.preview(v).slice(7); if (v && !WallpaperState.live(v)) return v }
+        var w = WallpaperState.current(""); return WallpaperState.painted(w) ? WallpaperState.preview(w).slice(7) : w
     }
 
     // ── colour palettes (import .gpl / base16 / from wallpaper) ────────────
     readonly property string paletteScript: Quickshell.shellPath("scripts/import-palette.py")
-    // apply a saved/imported palette: accent always, full token map only in "theme" mode
-    // palette apply/save/delete live on Config (shared with Vision's editor);
-    // these wrappers keep the historical call sites below unchanged.
-    function applyPalette(p)     { Config.applyPalette(p) }
-    function resetPalette()      { Config.resetPalette() }
-    function deletePalette(name) { Config.deletePaletteEntry(name) }
-    function savePalette(p)      { Config.savePaletteEntry(p) }
     // run the importer; stdout is one line of normalized palette JSON
     property Process palImportProc: Process {
         property string _buf: ""
         stdout: SplitParser { splitMarker: ""; onRead: function(t){ root.palImportProc._buf += t } }
         onExited: function(code){
             var raw = root.palImportProc._buf; root.palImportProc._buf = ""
-            if (code !== 0 || raw.trim() === "") { if (code !== 0 && code !== 1) root.toast = Config.t("control.toastImportCancelled"); return }
-            try { root.savePalette(JSON.parse(raw.trim())); root.toast = Config.t("control.toastPaletteImported") }
-            catch (e) { root.toast = Config.t("control.toastPaletteUnreadable") }
-            toastTimer.restart()
+            if (code === 9) return                       // nothing chosen
+            try { Config.savePaletteEntry(JSON.parse(raw.trim())); root.showToast(Config.t("control.toastPaletteImported")) }
+            catch (e) { root.showToast(Config.t("control.toastPaletteUnreadable")) }
         }
     }
     // kind: "gpl" | "base16" | "wallpaper". File kinds open a zenity picker first.
     function importPalette(kind) {
         palImportProc._buf = ""
         if (kind === "wallpaper") {
-            var wp = root.wpFor(root.wpScreen) || (Config.wallpaper ? root.wpDir + Config.wallpaper : "")
-            if (!wp) { root.toast = Config.t("control.toastNoWallpaper"); toastTimer.restart(); return }
+            var wp = root.wpFor(root.wpScreen) || WallpaperState.current("")
+            if (wp.indexOf("we:") === 0) {       // a live one: its picture in the Workshop folder
+                var lw = root.liveWallpapers.find(function(x) { return "we:" + x.id === wp }); wp = lw ? lw.preview : ""
+            }
+            if (WallpaperState.painted(wp)) wp = WallpaperState.preview(wp).slice(7)
+            if (!wp) { root.showToast(Config.t("control.toastNoWallpaper")); return }
             palImportProc.command = [root.paletteScript, "--wallpaper", wp]
         } else {
             var flag = kind === "base16" ? "--base16" : "--gpl"
@@ -731,231 +793,89 @@ PanelWindow {
             palImportProc.command = ["sh","-c",
                 "f=$(zenity --file-selection --title=" + root.shq(Config.t("control.importPaletteTitle")) +
                 " --file-filter=" + root.shq(filt) + " --file-filter=" + root.shq(allFilt) + " 2>/dev/null); " +
-                "[ -z \"$f\" ] && exit 1; exec " + root.paletteScript + " " + flag + " \"$f\""]
+                "[ -z \"$f\" ] && exit 9; exec " + root.paletteScript + " " + flag + " \"$f\""]
         }
         palImportProc.running = true
     }
 
-    // ── reusable controls ────────────────────────────────────────────────
-    component SectionTitle: Text { font.family: Theme.fontSerif; font.pixelSize: Theme.cfs(20); color: Theme.moonstone; bottomPadding: 4 }
-    component Info: Text { color: Qt.rgba(0.8,0.83,0.92,0.78); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); wrapMode: Text.WordWrap; width: parent ? parent.width : 300 }
-    component ToggleRow: Item {
-        id: tr
-        property string label: ""; property string hint: ""; property bool value: false
-        property bool enabled: true        // false → greyed out + clicks ignored
-        signal changed(bool v)
-        implicitHeight: 44; width: parent ? parent.width : 360
-        opacity: tr.enabled ? 1 : 0.4
-        Column {
-            anchors.verticalCenter: parent.verticalCenter
-            Text { text: tr.label; color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14) }
-            Text { text: tr.hint; visible: tr.hint !== ""; color: Qt.rgba(0.75,0.79,0.9,0.7); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-        }
-        // moon-phase toggle: off = a thin pale crescent, on = the full gold moon (the shadow
-        // disc slides off the face — the moon waxes)
-        Item {
-            id: moonTog
-            anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
-            width: 24; height: 24
-            property real lit: tr.value ? 1 : 0
-            Behavior on lit { enabled: Motion.on; NumberAnimation { duration: 260; easing.type: Easing.InOutCubic } }
-            Rectangle { anchors.centerIn: parent; width: 34; height: 34; radius: 17   // soft halo when full
-                        color: Theme.gold; opacity: 0.16 * moonTog.lit }
-            Rectangle {
-                id: moonFace
-                anchors.fill: parent; radius: width / 2; clip: true
-                color: Qt.tint(Theme.tint(Theme.moonstone, 0.55), Theme.tint(Theme.gold, moonTog.lit))
-                border.color: moonTog.lit > 0.5 || moonHover.containsMouse ? Theme.gold : Theme.tint(Theme.gold, 0.45); border.width: 1
-                Rectangle {           // the shadow disc
-                    width: parent.width; height: parent.height; radius: width / 2
-                    x: 4 + moonTog.lit * (parent.width + 2); y: 0
-                    color: Qt.rgba(0.031, 0.047, 0.13, 1)
-                }
-            }
-            MouseArea { id: moonHover; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true
-                        enabled: tr.enabled; cursorShape: Qt.PointingHandCursor; onClicked: tr.changed(!tr.value) }
-        }
-    }
-    component SliderRow: Item {
-        id: sr
-        property string label: ""; property real value: 0.5; property real from: 0.0; property real to: 1.0; property string suffix: ""
-        signal moved(real v)
-        implicitHeight: 50; width: parent ? parent.width : 360
-        Text { text: sr.label; color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14) }
-        Text { anchors.right: parent.right; text: (Math.round(sr.value*100)/100) + sr.suffix; color: Theme.accent; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(13) }
-        Rectangle {
-            id: track
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: 6 }
-            // an engraved rail: gold up to the value, faint beyond; the value is a star bead
-            height: 2; radius: 1; color: Qt.rgba(1, 1, 1, 0.13)
-            readonly property real frac: (sr.value - sr.from) / (sr.to - sr.from)
-            readonly property real fx: parent.width * Math.max(0, Math.min(1, track.frac))
-            Rectangle { height: parent.height; radius: 1; width: track.fx
-                        gradient: Gradient { orientation: Gradient.Horizontal
-                            GradientStop { position: 0; color: Theme.tint(Theme.gold, 0.45) }
-                            GradientStop { position: 1; color: Theme.gold } } }
-            Rectangle { width: 22; height: 22; radius: 11; color: Theme.gold; opacity: 0.18
-                        x: track.fx - width / 2; y: (parent.height - height) / 2 }
-            Text { text: "✦"; color: Qt.tint(Theme.moonstone, Theme.tint(Theme.gold, 0.35)); font.pixelSize: 17
-                   x: track.fx - width / 2; y: (parent.height - height) / 2 }
-            MouseArea { anchors.fill: parent; anchors.margins: -8; cursorShape: Qt.PointingHandCursor
-                function setFromX(mx){ var f=Math.max(0,Math.min(1,mx/track.width)); sr.moved(sr.from+f*(sr.to-sr.from)) }
-                onPressed: function(e){ setFromX(e.x) }
-                onPositionChanged: function(e){ if(pressed) setFromX(e.x) } }
-        }
-    }
-    component Segmented: Row {
-        id: seg
-        property var options: []; property string value: ""
-        signal picked(string key)
-        spacing: 8
-        Repeater { model: seg.options
-            delegate: Rectangle {
-                required property var modelData
-                // engraved tab: hairline gold frame; the chosen one is struck in gold
-                radius: 3; height: 28; width: segLabel.implicitWidth + 22
-                color: seg.value===modelData.key ? Theme.gold : Qt.rgba(0.031, 0.047, 0.13, 0.6)
-                border.color: seg.value===modelData.key ? Theme.gold : Theme.tint(Theme.gold, 0.4); border.width: 1
-                Text { id: segLabel; anchors.centerIn: parent; text: modelData.label; color: seg.value===modelData.key ? Qt.rgba(0.031, 0.047, 0.13, 1) : Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); font.weight: seg.value===modelData.key ? Font.Medium : Font.Normal }
-                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: seg.picked(modelData.key) } } }
-    }
-    // wrap-aware Segmented for full-width rows with 4+ / long / dynamic options —
-    // pills flow onto extra lines instead of cropping at the column edge. Same API.
-    // (Segmented above stays a Row for the short pickers embedded in label Rows.)
-    component SegmentedWrap: Flow {
-        id: segw
-        property var options: []; property string value: ""
-        signal picked(string key)
-        width: parent ? parent.width : 360
-        spacing: 8
-        Repeater { model: segw.options
-            delegate: Rectangle {
-                required property var modelData
-                // engraved tab: hairline gold frame; the chosen one is struck in gold
-                radius: 3; height: 28; width: segwLabel.implicitWidth + 22
-                color: segw.value===modelData.key ? Theme.gold : Qt.rgba(0.031, 0.047, 0.13, 0.6)
-                border.color: segw.value===modelData.key ? Theme.gold : Theme.tint(Theme.gold, 0.4); border.width: 1
-                Text { id: segwLabel; anchors.centerIn: parent; text: modelData.label; color: segw.value===modelData.key ? Qt.rgba(0.031, 0.047, 0.13, 1) : Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); font.weight: segw.value===modelData.key ? Font.Medium : Font.Normal }
-                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: segw.picked(modelData.key) } } }
-    }
-    // HH:MM time field — validates on commit, normalises to zero-padded "HH:MM"
-    component TimeField: Rectangle {
-        id: tf
-        property string value: "00:00"
-        signal committed(string v)
-        width: 84; height: 30; radius: 8
-        color: Theme.indigo; border.color: tfIn.activeFocus ? Theme.accent : Theme.panelBorder; border.width: 1
-        TextInput {
-            id: tfIn
-            anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
-            verticalAlignment: TextInput.AlignVCenter
-            text: tf.value
-            color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(12)
-            selectByMouse: true
-            selectionColor: Qt.rgba(Theme.accent.r,Theme.accent.g,Theme.accent.b,0.35)
-            onEditingFinished: {
-                var m = /^([0-9]{1,2}):([0-9]{2})$/.exec(text)
-                if (m && parseInt(m[1]) < 24 && parseInt(m[2]) < 60) {
-                    var v = ("0" + m[1]).slice(-2) + ":" + m[2]
-                    if (v !== tf.value) tf.committed(v); else text = v
-                } else text = tf.value
-            }
-        }
-    }
-    // colour picker row: theme-token wells + free hex field (cursor trail tints)
-    component ColorPick: Column {
-        id: cp
-        property string label: ""
-        property string value: ""
-        signal picked(string c)
-        width: parent ? parent.width : 360
-        spacing: 6
-        Text { text: cp.label; color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14) }
-        Row { spacing: 8
-            Repeater {
-                model: [Theme.gold.toString(), Theme.starlight.toString(), Theme.cyan.toString(), Theme.astral.toString(), Theme.rose.toString(), Theme.accent.toString()]
-                delegate: Rectangle { required property var modelData
-                    readonly property bool sel: (cp.value || "").toLowerCase() === modelData.toLowerCase()
-                    width: 26; height: 26; radius: 13
-                    color: modelData
-                    border.width: sel ? 2 : 1
-                    border.color: sel ? Theme.moonstone : Theme.panelBorder
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: cp.picked(modelData) } } }
-            Rectangle { width: 96; height: 26; radius: 8
-                color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                anchors.verticalCenter: parent.verticalCenter
-                TextInput { anchors.fill: parent; anchors.leftMargin: 10; verticalAlignment: TextInput.AlignVCenter
-                    color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(12); selectByMouse: true
-                    text: cp.value
-                    onEditingFinished: {
-                        if (/^#[0-9a-fA-F]{6}$/.test(text)) { if (text.toLowerCase() !== cp.value) cp.picked(text.toLowerCase()) }
-                        else text = cp.value
-                    } } }
-        }
-    }
-    // keycap chain for the Raccourcis chapter
-    component KeyCap: Rectangle {
-        property string text: ""; property int kind: 0
-        height: 18; radius: 4; width: Math.max(20, kc.implicitWidth + 12)
-        color: kind===0 ? Theme.void_ : kind===2 ? Qt.rgba(0.08,0.11,0.27,0.6) : Theme.indigo
-        border.width: 1
-        border.color: kind===0 ? Theme.tint(Theme.gold, 0.78) : kind===2 ? Theme.tint(Theme.cyan, 0.51) : Theme.crystal
-        Text { id: kc; anchors.centerIn: parent; text: parent.text; font.family: Theme.fontMono; font.pixelSize: Theme.textXS; font.weight: Font.Bold
-               color: parent.kind===0 ? Theme.gold : parent.kind===2 ? Theme.tint(Theme.cyan, 0.78) : Theme.starlight }
-    }
-    component Combo: Row {
-        property var mods: []; property string mainKey: ""
-        spacing: 3
-        Repeater { model: parent.mods
-            delegate: Row { spacing: 3
-                KeyCap { text: modelData; kind: 0 }
-                Text { text:"+"; color: Theme.cyan; font.family: Theme.fontSans; font.pixelSize: Theme.textXS; font.weight: Font.Bold; anchors.verticalCenter: parent.verticalCenter } } }
-        KeyCap { text: (parent.mods && parent.mods.length===0) ? "—" : parent.mainKey; kind: (parent.mods && parent.mods.length===0) ? 2 : 1 }
-    }
-    component DropTitle: Row {
-        property string head: ""; property string rest: ""
-        spacing: 1
-        Text { text: head; font.family: Theme.fontSerif; font.pixelSize: Theme.cfs(34); color: Theme.gold }
-        Text { text: rest; font.family: Theme.fontSerif; font.pixelSize: Theme.cfs(21); color: Theme.moonstone; anchors.bottom: parent.bottom; anchors.bottomMargin: 4 }
-    }
+    // the pages; each is made when it is first shown
+    readonly property list<Component> sheets: [
+        Component { LookPage { ctl: root } }, Component { WallPage { ctl: root } }, Component { MenusPage { ctl: root } }, Component { BarPage { ctl: root } }, Component { MotionPage { ctl: root } },
+        Component { NotifPage { ctl: root } }, Component { ScreensPage { ctl: root } }, Component { WindowsPage { ctl: root } }, Component { InputPage { ctl: root } }, Component { LockPage { ctl: root } },
+        Component { WeatherPage { ctl: root } }, Component { AstrolabePage { ctl: root } }, Component { ShortcutsPage { ctl: root } }, Component { OrbitPage { ctl: root } }, Component { AboutPage { ctl: root } }
+    ]
 
     FocusScope {
         id: focusItem
         anchors.fill: parent
+        readonly property real fit: Theme.menuScale("settings") * Math.min(1, (height - 72) / 690, (width - 250) / 1080)      // on a small screen the card shrinks with it
+        readonly property real cardEnd: height / 2 + card.height * fit / 2
         Keys.onPressed: function(e) {
-            if (root.editingLine < 0 && !root.addCapturing && (e.modifiers & Qt.ControlModifier) && (e.key === Qt.Key_Right || e.key === Qt.Key_Left)) { CarouselManager.navigate(e.key === Qt.Key_Right ? 1 : -1); e.accepted = true; return }
-            if (root.editingLine >= 0) {                       // capturing a new combo (edit)
-                if (e.key === Qt.Key_Escape) { root.cancelEdit(); e.accepted = true; return }
-                if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { root.confirmEdit(); e.accepted = true; return }
-                root.captureKey(e); e.accepted = true; return
+            var enter = e.key === Qt.Key_Return || e.key === Qt.Key_Enter, esc = e.key === Qt.Key_Escape, down = e.key === Qt.Key_Down, up = e.key === Qt.Key_Up
+            var side = e.key === Qt.Key_Right ? 1 : e.key === Qt.Key_Left ? -1 : 0, tab = e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab
+            e.accepted = true
+            if (root.editingLine >= 0) {                       // a new combination for a shortcut: every key belongs to it
+                if (esc) root.cancelEdit(); else if (enter) root.confirmEdit(); else root.captureKey(e)
+                return
             }
-            if (root.addCapturing) {                           // capturing a combo for a new binding
-                if (e.key === Qt.Key_Escape || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) {
-                    root.addCapturing = false; root.exitCapture(); e.accepted = true; return
-                }
-                root.captureKey(e); e.accepted = true; return
+            if (root.addCapturing) { if (esc || enter) { root.addCapturing = false; root.exitCapture() } else root.captureKey(e); return }
+            if (side && (e.modifiers & Qt.ControlModifier)) { CarouselManager.navigate(side); return }
+            if (root.question) { if (enter || esc) root.answer(enter); return }
+            if (root.onTrial && !root.typing && (enter || esc)) { if (HyprOptions.trying) { if (enter) HyprOptions.keep(); else HyprOptions.back() } else root.screens.answer(enter); return }
+            if (esc) { root.close(); return }
+            if (tocSearch.activeFocus) {
+                if (down || up) { if (root.searching) root.showHit(Math.max(0, Math.min(root.hits.length - 1, root.hitAt + (down ? 1 : -1)))); else root.stepChapter(down ? 1 : -1) }
+                else if (enter && root.searching) root.showHit(root.hitAt, true)
+                else if (tab || enter) root.intoPage()
+                else e.accepted = false
+                return
             }
-            if (e.key === Qt.Key_Slash && root.cat === 3) { scSearch.forceActiveFocus(); e.accepted = true; return }
-            // walk the spine
-            if (e.key === Qt.Key_Down || e.key === Qt.Key_Up) { root.stepChapter(e.key === Qt.Key_Down ? 1 : -1); e.accepted = true; return }
-            if (e.key === Qt.Key_Escape) { root.close(); e.accepted = true }
+            if (root.typing) {
+                if (!down && !up && !tab) { e.accepted = false; return }
+                var field = focusItem.Window.activeFocusItem.parent; root.inPage = true
+                if (field.stop) root.setMark(field)          // from the field that has the keys, also when the mouse went there
+                root.goLine(up || e.key === Qt.Key_Backtab ? -1 : 1)
+                if (tab && root.mark && root.mark.input) root.mark.press()          // Tab: from field to field, as in every form
+                return
+            }
+            if (e.key === Qt.Key_Slash && root.shown === root.keysPage) { root.sheet().searchField.forceActiveFocus(); return }
+            if (e.key === Qt.Key_PageDown || e.key === Qt.Key_PageUp) { root.roll(root.rollGoal + (e.key === Qt.Key_PageDown ? 1 : -1) * (rFlick.height - 60)); return }
+            if (!root.inPage) {
+                if (down || up) root.stepChapter(down ? 1 : -1)
+                else if (e.key === Qt.Key_Home || e.key === Qt.Key_End) root.cat = e.key === Qt.Key_Home ? 0 : root.ids.length - 1
+                else if (enter || tab || side > 0) root.intoPage()
+                else root.typeOn(e)
+                return
+            }
+            if (!root.byKeys && root.mark && (down || up || side || enter)) { root.setMark(root.mark); if (!side && !enter) return }       // shown again where it was
+            if (down || up) root.goLine(down ? 1 : -1)
+            else if (e.key === Qt.Key_Home || e.key === Qt.Key_End) { root.setMark(null); root.goLine(e.key === Qt.Key_Home ? 1 : -1) }
+            else if (tab) root.toList()
+            else if (!root.mark) { if (side < 0) root.toList(); else root.typeOn(e) }
+            else if (side && root.mark.nudge) root.mark.nudge(side)
+            else if (side) { if (!root.goSide(side) && side < 0) root.toList() }
+            else if (enter || e.key === Qt.Key_Space) root.pressMark()
+            else if (e.key === Qt.Key_Backspace) root.undoMark()
+            else if (e.key === Qt.Key_Delete) { if (root.mark.erase) root.mark.erase() }
+            else root.typeOn(e)
         }
+        Item { id: rest; focus: true }           // has the keys while no field wants them: a FocusScope hands them back to the field that had them
+        // the frame of the keys goes when the hand is back on the mouse
+        HoverHandler { property point last; onPointChanged: { var p = point.scenePosition; if (Math.abs(p.x - last.x) + Math.abs(p.y - last.y) < 3) return; last = p; root.byKeys = false } }
 
         MouseArea { anchors.fill: parent; onClicked: root.close() }
 
-        // ── codex card ─────────────────────────────────────────────────
-        Rectangle {
+        // ── the window ─────────────────────────────────────────────────
+        Sheet {
             id: card
+            shown: root.up
             anchors.centerIn: parent
             width: 1080; height: 690; radius: 12   // 690: absorbs the TOC search row; chapter list + footer keep clear air
-            // summon: the codex settles in (0.96 → 1) and fades with the page clock
-            scale: Theme.menuScale("settings") * (0.96 + 0.04 * root.prog); transformOrigin: Item.Center
-            opacity: Math.min(1, root.prog * 1.8)
-            color: Qt.rgba(0.031,0.047,0.13,0.95)
-            border.color: Theme.gold; border.width: 2
-            MouseArea { anchors.fill: parent }
-            Rectangle { anchors.fill: parent; anchors.margins: 5; radius: 8; color: "transparent"; border.color: Theme.tint(Theme.gold, 0.51); border.width: 1; visible: !Ornaments.engraved }   // the engraved frame draws its own inner rule
-            PanelFrame { anchors.fill: parent; z: 5 }   // ornate nine-patch frame
+            scale: focusItem.fit; zoom: focusItem.fit
+            openMs: CarouselManager.styled ? CarouselManager.styleDur * 0.64 : Math.round(Motion.summonDur * 1.6)
+            closeMs: CarouselManager.styled ? CarouselManager.styleDur * 0.32 : Math.round(Motion.eclipseDur * 1.6)
+            plate: Theme.tint(Theme.ink, 0.95)
+            Rectangle { anchors.fill: parent; anchors.margins: 5; radius: 8; color: "transparent"; border.color: Theme.tint(Theme.gold, 0.51); border.width: 1; visible: !Ornaments.engraved && Config.menuScene === "nebula" }   // the engraved frame draws its own inner rule
 
             // (no card header: the spine names the codex, each page has its own title plate)
 
@@ -967,92 +887,125 @@ PanelWindow {
             Rectangle {
                 anchors { horizontalCenter: spineRule.horizontalCenter; top: parent.top; topMargin: 30 }
                 width: 8; height: 8; radius: 4; color: Theme.gold
-                rotation: 45
-                SequentialAnimation on scale {
-                    running: root.visible && Motion.on; loops: Animation.Infinite
-                    NumberAnimation { to: 1.35; duration: 2600; easing.type: Easing.InOutSine }
-                    NumberAnimation { to: 1.0;  duration: 2600; easing.type: Easing.InOutSine }
-                }
+                rotation: 45; scale: 1 + 0.35 * breath.wave
+                SlowPhase { id: breath; period: 5200; running: root.visible }
             }
 
-            // ── LEFT PAGE — table of contents ──
+            // ── LEFT PAGE — the chapters, or what was found ──
             Item {
                 id: leftPage
                 anchors { left: parent.left; leftMargin: 30; top: parent.top; topMargin: 32; bottom: parent.bottom; bottomMargin: 24 }
-                width: 220
-                opacity: root.pageL
-                transform: Translate { y: 10 * (1 - root.pageL) }
-                Text { id: lTitle; text: Config.t("control.dropTitleHead") + Config.t("control.dropTitleRest")
-                       font.family: Theme.fontSerif; font.pixelSize: Theme.cfs(20); color: Theme.gold; leftPadding: 8 }
-                Column {
+                width: Math.max(220, Math.min(268, Theme.cfs(178)))
+                Text { id: lTitle; text: Config.t("control.headerTitle")
+                       font.family: Theme.fontSerif; font.pixelSize: Theme.cfs(20); color: Theme.gold; leftPadding: 8
+                       width: parent.width; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 14 }
+                Rectangle { id: seek
                     anchors { top: lTitle.bottom; topMargin: 14; left: parent.left; right: parent.right }
-                    spacing: 2
-                    // TOC search — filters chapters by name/subtitle/keywords
-                    Rectangle {
-                        width: parent.width; height: 30; radius: 8
-                        color: Theme.tint(Theme.indigo, 0.55)
-                        border.color: tocSearch.activeFocus ? Theme.accent : Theme.panelBorder; border.width: 1
-                        Text { anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
-                               text: "⌕"; color: Theme.tint(Theme.moonstone, 0.55); font.pixelSize: 14 }
-                        TextInput {
-                            id: tocSearch
-                            anchors { fill: parent; leftMargin: 28; rightMargin: 10 }
-                            verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true
-                            color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12)
-                            onTextChanged: root.chapterQuery = text
-                            Keys.onEscapePressed: function(e) {
-                                if (text !== "") { text = ""; e.accepted = true }   // 1st Esc clears; 2nd closes
-                                else e.accepted = false
-                            }
-                            Text { anchors.fill: parent; verticalAlignment: Text.AlignVCenter; visible: !tocSearch.text
-                                   text: Config.t("control.tocSearch"); color: Theme.tint(Theme.moonstone, 0.4); font: tocSearch.font }
-                        }
-                    }
-                    Item { width: 1; height: 6 }
-                    Repeater {
-                        model: root.chapterOrderFiltered
-                        delegate: Rectangle {
-                            required property var modelData
-                            readonly property int ci: modelData          // chapter CONTENT index
-                            readonly property var ch: root.chapters[ci]
-                            width: parent.width; height: 31; radius: 2
-                            readonly property bool sel: root.cat===ci
-                            gradient: Gradient { orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: sel ? Theme.tint(Theme.gold, 0.16) : (spineHover.containsMouse ? Theme.tint(Theme.gold, 0.06) : "transparent") }
-                                GradientStop { position: 1; color: "transparent" } }
-                            Rectangle { width: 2; height: parent.height; color: Theme.gold; visible: parent.sel }
-                            Text { id: tocSigil
-                                   anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
-                                   text: ch.sigil; font.pixelSize: 15; color: root.cat===ci ? Theme.gold : Theme.tint(Theme.gold, 0.55)
-                                   // the active chapter's sigil breathes
-                                   SequentialAnimation on scale {
-                                       running: root.cat===ci && root.visible && Motion.on; loops: Animation.Infinite
-                                       onRunningChanged: if (!running) tocSigil.scale = 1
-                                       NumberAnimation { to: 1.22; duration: 2000; easing.type: Easing.InOutSine }
-                                       NumberAnimation { to: 1.0;  duration: 2000; easing.type: Easing.InOutSine }
-                                   } }
-                            Text { anchors { left: parent.left; leftMargin: 38; right: parent.right; verticalCenter: parent.verticalCenter }
-                                   text: ch.name; elide: Text.ElideRight
-                                   color: parent.sel ? Theme.gold : (spineHover.containsMouse ? Theme.moonstone : Theme.tint(Theme.moonstone, 0.72))
-                                   font.family: Theme.fontSans; font.pixelSize: Theme.cfs(13); font.weight: parent.sel ? Font.Medium : Font.Normal }
-                            MouseArea { id: spineHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.cat = ci }
-                        }
+                    height: 30; radius: Theme.radiusSm; color: Theme.tint(Theme.indigo, 0.55); border.color: tocSearch.activeFocus ? Theme.accent : Theme.panelBorder; border.width: 1
+                    Text { anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter } text: "⌕"; color: Theme.tint(Theme.moonstone, 0.55); font.pixelSize: 14 }
+                    TextInput {
+                        id: tocSearch
+                        anchors { fill: parent; leftMargin: 28; rightMargin: 10 }
+                        verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true; maximumLength: 80
+                        color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12)
+                        onTextChanged: root.query = text
+                        onActiveFocusChanged: if (activeFocus) { root.inPage = false; root.setMark(null) }
+                        Keys.onRightPressed: function(e) { e.accepted = text === ""; if (e.accepted) root.intoPage() }
+                        Keys.onEscapePressed: function(e) { e.accepted = text !== ""; text = ""; if (e.accepted) rest.forceActiveFocus() }   // the first Esc ends the search, the next one closes
+                        Text { anchors.fill: parent; verticalAlignment: Text.AlignVCenter; visible: !tocSearch.text
+                               text: Config.t("control.tocSearch"); elide: Text.ElideRight; color: Theme.tint(Theme.moonstone, 0.4); font: tocSearch.font }
                     }
                 }
-                Text { anchors { bottom: parent.bottom; bottomMargin: 4; left: parent.left; leftMargin: 10 }   // off the corner filigree curl
-                       text: Config.t("control.leftFooter"); color: Qt.rgba(0.6,0.65,0.8,0.68); font.family: Theme.fontMono; font.pixelSize: Theme.cfs(10) }
+                Flickable {
+                    id: tocView
+                    anchors { top: seek.bottom; topMargin: 10; left: parent.left; right: parent.right; bottom: parent.bottom }
+                    contentHeight: root.searching ? found.height : toc.height; clip: true; boundsBehavior: Flickable.StopAtBounds; interactive: contentHeight > height
+                    // the chapters go before what was found comes, and the other way round
+                    Item {
+                        id: toc
+                        width: tocView.width; height: root.ids.length * 33 - 2; opacity: root.searching ? 0 : 1; visible: opacity > 0.01
+                        Behavior on opacity { enabled: Motion.on; SequentialAnimation { PauseAnimation { duration: root.searching ? 0 : Theme.durFast * 0.6 } NumberAnimation { duration: Theme.durFast * 0.8 } } }
+                        Rectangle { y: root.cat * 33; width: parent.width; height: 31; radius: 2
+                            Behavior on y { enabled: Motion.on && root.visible; NumberAnimation { duration: Theme.durFast * 1.2; easing.type: Easing.OutCubic } }
+                            gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Theme.tint(Theme.gold, root.inPage && root.byKeys ? 0.08 : 0.16) } GradientStop { position: 1; color: "transparent" } }
+                            Rectangle { width: 2; height: parent.height; color: Theme.gold } }
+                        Repeater {
+                            model: root.ids.length
+                            Rectangle { id: chap
+                                required property int index
+                                readonly property bool sel: root.cat === index
+                                y: index * 33; width: toc.width; height: 31; radius: 2
+                                gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Theme.tint(Theme.gold, over.containsMouse && !chap.sel ? 0.06 : 0) } GradientStop { position: 1; color: "transparent" } }
+                                Text { textFormat: Text.PlainText; id: sigil
+                                       x: 12; width: 18; horizontalAlignment: Text.AlignHCenter; anchors.verticalCenter: parent.verticalCenter
+                                       text: root.sigils[chap.index]; font.pixelSize: 15; color: chap.sel ? Theme.gold : Theme.tint(Theme.gold, 0.55)
+                                       // the active chapter's sigil breathes with it
+                                       property real lively: chap.sel ? 1 : 0
+                                       Behavior on lively { enabled: Motion.on; NumberAnimation { duration: Theme.durMed } }
+                                       scale: 1 + 0.22 * breath.wave * lively }
+                                Text { textFormat: Text.PlainText; anchors { left: parent.left; leftMargin: 40; right: parent.right; verticalCenter: parent.verticalCenter }
+                                       text: root.chapters[chap.index].name; elide: Text.ElideRight
+                                       color: chap.sel ? Theme.gold : over.containsMouse ? Theme.moonstone : Theme.tint(Theme.moonstone, 0.72)
+                                       font.family: Theme.fontSans; font.pixelSize: Theme.cfs(13); font.weight: chap.sel ? Font.Medium : Font.Normal }
+                                MouseArea { id: over; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.toList(); root.cat = chap.index } }
+                            }
+                        }
+                    }
+                    Column {
+                        id: found
+                        width: tocView.width; opacity: root.searching ? 1 : 0; visible: opacity > 0.01
+                        Behavior on opacity { enabled: Motion.on; SequentialAnimation { PauseAnimation { duration: root.searching ? Theme.durFast * 0.6 : 0 } NumberAnimation { duration: Theme.durFast * 0.8 } } }
+                        Repeater {
+                            model: root.hits
+                            Rectangle {
+                                id: hit
+                                required property var modelData
+                                required property int index
+                                readonly property bool sel: root.hitAt === index
+                                width: found.width; height: said.height + 10; radius: 2
+                                gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Theme.tint(Theme.gold, hit.sel ? 0.16 : near.containsMouse ? 0.06 : 0) } GradientStop { position: 1; color: "transparent" } }
+                                Rectangle { width: 2; height: parent.height; color: Theme.gold; visible: hit.sel }
+                                Column { id: said
+                                    anchors { left: parent.left; leftMargin: 12; right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                                    Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; text: hit.modelData.name
+                                           color: hit.sel ? Theme.gold : Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
+                                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight; text: root.sigils[hit.modelData.cat] + "  " + (hit.modelData.key ? root.chapters[hit.modelData.cat].name + (hit.modelData.under ? " · " + hit.modelData.under : "") : Config.t("control.wholeChapter"))
+                                           color: Theme.tint(Theme.gold, 0.6); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
+                                }
+                                MouseArea { id: near; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.showHit(hit.index) }
+                            }
+                        }
+                        Text { visible: root.searching && root.hits.length === 0; leftPadding: 12; topPadding: 4; width: parent.width; wrapMode: Text.WordWrap; text: Config.t("misc.noMatch")
+                               color: Theme.textSecondary; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
+                    }
+                }
             }
 
             // ── RIGHT PAGE — chapter content ──
             Item {
                 id: rightPage
                 anchors { right: parent.right; rightMargin: 34; top: parent.top; topMargin: 32; bottom: parent.bottom; bottomMargin: 24; left: spineRule.right; leftMargin: 30 }
-                opacity: root.pageR
-                transform: Translate { y: 10 * (1 - root.pageR) }
+                // the page turns: the old one goes, the new one comes from the side one went to
+                SequentialAnimation { id: turn
+                    ParallelAnimation {
+                        NumberAnimation { target: leaf; property: "opacity"; to: 0; duration: Theme.durFast * 0.65; easing.type: Easing.InOutSine }
+                        NumberAnimation { target: foundGlow; property: "opacity"; to: 0; duration: Theme.durFast * 0.65; easing.type: Easing.InOutSine }
+                    }
+                    ScriptAction { script: { root.turned(); leafAt.y = 14 * root.way } }
+                    ParallelAnimation {
+                        NumberAnimation { target: leaf; property: "opacity"; to: 1; duration: Theme.durFast * 1.3; easing.type: Easing.OutCubic }
+                        NumberAnimation { target: leafAt; property: "y"; to: 0; duration: Theme.durFast * 1.3; easing.type: Easing.OutCubic }
+                    }
+                }
+                ParallelAnimation { id: settle
+                    NumberAnimation { target: leaf; property: "opacity"; to: 1; duration: Theme.durFast; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: leafAt; property: "y"; to: 0; duration: Theme.durFast; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: foundGlow; property: "opacity"; to: 0; duration: Theme.durFast }
+                }
                 Item { id: rTitle
-                    width: parent.width; height: plateText.height + rSub.height + 4
-                    Text { id: plateText; anchors.horizontalCenter: parent.horizontalCenter
-                           text: root.chapters[root.cat].name
+                    width: parent.width; height: plateText.height + rSub.height + 4; opacity: leaf.opacity
+                    Text { textFormat: Text.PlainText; id: plateText; anchors.horizontalCenter: parent.horizontalCenter
+                           text: root.chapters[root.shown].name
                            font.family: Theme.fontSerif; font.pixelSize: Theme.cfs(22); color: Theme.gold }
                     // gold rules flank the plate, fading outward
                     Rectangle { anchors { verticalCenter: plateText.verticalCenter; right: plateText.left; rightMargin: 14; left: parent.left }
@@ -1065,1144 +1018,115 @@ PanelWindow {
                                 gradient: Gradient { orientation: Gradient.Horizontal
                                     GradientStop { position: 0; color: Theme.tint(Theme.gold, 0.7) }
                                     GradientStop { position: 1; color: "transparent" } } }
-                    Text { id: rSub; anchors { top: plateText.bottom; topMargin: 2; horizontalCenter: parent.horizontalCenter }
-                           text: root.subFor(root.cat) !== "" ? root.subFor(root.cat)
-                                 : (root.cat===3 ? Config.t("control.rSubShortcuts") : Config.t("control.rSubDefault"))
-                           color: Theme.tint(Theme.moonstone, 0.55); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(11) }
+                    Text { textFormat: Text.PlainText; id: rSub; anchors { top: plateText.bottom; topMargin: 2; horizontalCenter: parent.horizontalCenter }
+                           text: root.subFor(root.shown); color: Theme.tint(Theme.moonstone, 0.55); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(11) }
                 }
 
                 Flickable {
                     id: rFlick
-                    anchors { top: rTitle.bottom; topMargin: 16; left: parent.left; right: parent.right; bottom: parent.bottom }
+                    anchors { top: rTitle.bottom; topMargin: 16; left: parent.left; leftMargin: -8; right: parent.right; rightMargin: -8; bottom: parent.bottom }      // 8 px of air on both sides of the page
                     contentHeight: pages.height; clip: true; boundsBehavior: Flickable.StopAtBounds
-                    // wheel scrolling bypasses Flickable's sluggish default — distance per
-                    // notch is user-tunable (Interface ▸ Souris)
+                    onMovementStarted: rollAnim.stop()
+                    // the wheel glides to where it leads, a touchpad is followed as it moves (distance: Mouse and keyboard)
                     WheelHandler {
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                         onWheel: function(ev) {
-                            rFlick.cancelFlick()
-                            rFlick.contentY = Math.max(0, Math.min(Math.max(0, rFlick.contentHeight - rFlick.height),
-                                                                   rFlick.contentY - ev.angleDelta.y * Config.uiScrollSpeed))
+                            var d = ev.angleDelta.y * Config.uiScrollSpeed; rFlick.cancelFlick()
+                            if (Math.abs(ev.angleDelta.y) >= 60) root.roll(root.rollGoal - d); else { rollAnim.stop(); rFlick.contentY = root.within(rFlick.contentY - d) }
                         }
                     }
-                    // chapter switch: scroll home + the incoming page rises in (the
-                    // outgoing one is gone the same frame — the entrance masks the flip)
-                    Connections {
-                        target: root
-                        function onCatChanged() {
-                            rFlick.contentY = 0
-                            if (Motion.on) { pageFlip.stop(); pageFlip.restart(); titleFlip.restart() }
-                        }
-                    }
-                    ParallelAnimation {
-                        id: pageFlip
-                        NumberAnimation { target: pages; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
-                        NumberAnimation { target: pagesTr; property: "y"; from: 10; to: 0; duration: 240; easing.type: Easing.OutCubic }
-                    }
-                    SequentialAnimation {
-                        id: titleFlip
-                        NumberAnimation { target: rTitle; property: "opacity"; to: 0.3; duration: 70 }
-                        NumberAnimation { target: rTitle; property: "opacity"; to: 1; duration: 180; easing.type: Easing.OutCubic }
-                    }
-                    Column {
-                        id: pages; width: parent.width; spacing: 6
-                        transform: Translate { id: pagesTr }
-
-                        // 0 Apparence
-                        Column { visible: root.cat===0; width: parent.width; spacing: 12
-                            Text { text: Config.t("control.accentColor"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14) }
-                            Flow { width: parent.width; spacing: 10
-                                Repeater { model: root.accentSwatches
-                                    delegate: Rectangle { required property var modelData
-                                        width: 36; height: 36; radius: 18; color: modelData
-                                        border.width: Qt.colorEqual(Config.accent, modelData) ? 3 : 1
-                                        border.color: Qt.colorEqual(Config.accent, modelData) ? Theme.moonstone : Theme.panelBorder
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { Config.accent = modelData; Config.save() } } } } }
-                            // custom hex accent
-                            Row { spacing: 8
-                                Rectangle { width: 30; height: 30; radius: 15; anchors.verticalCenter: parent.verticalCenter
-                                    color: root.hexValid(hexInput.text) ? hexInput.text : Theme.indigo
-                                    border.color: root.hexValid(hexInput.text) ? Theme.moonstone : Theme.panelBorder; border.width: 1 }
-                                Rectangle { width: 130; height: 30; radius: 8; anchors.verticalCenter: parent.verticalCenter
-                                    color: Theme.indigo; border.color: hexInput.activeFocus ? Theme.accent : Theme.panelBorder; border.width: 1
-                                    TextInput { id: hexInput; anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
-                                        verticalAlignment: TextInput.AlignVCenter
-                                        text: Config.accent; color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(13)
-                                        selectionColor: Qt.rgba(Theme.accent.r,Theme.accent.g,Theme.accent.b,0.35); maximumLength: 7
-                                        onAccepted: { if (root.hexValid(text)) { Config.accent = text; Config.save() } } } }
-                                Text { text: "↵"; color: root.hexValid(hexInput.text) ? Theme.accent : Qt.rgba(1,1,1,0.3); font.pixelSize: 16; anchors.verticalCenter: parent.verticalCenter }
+                    NumberAnimation { id: rollAnim; target: rFlick; property: "contentY"; duration: Theme.durFast; easing.type: Easing.OutCubic }
+                    Item {
+                        id: pages; x: 8; width: parent.width - 16; height: leaf.height + (back.visible ? back.height + 22 : 0) + 8
+                        onHeightChanged: { foundGlow.follow(false); here.follow(false); if (!rollAnim.running && rFlick.contentY > root.within(rFlick.contentY)) rFlick.contentY = root.within(rFlick.contentY) }
+                        // marks the setting a search led to, then fades
+                        Rectangle {
+                            id: foundGlow
+                            property Item it: null
+                            property real goal: 0
+                            property bool glide: false
+                            // also when rows come in above it a moment later (the screens and their brightness)
+                            function follow(first) {
+                                if (!it || !foundAnim.running) return
+                                var was = goal, up = root.airOver(it)
+                                glide = first && opacity > 0.5; goal = root.seat(it).y - up; y = goal; height = it.height + up + 2
+                                if (first) root.roll(goal - rFlick.height * 0.3); else if (goal !== was) root.roll(root.rollGoal + goal - was)
                             }
-
-                            // ── Palettes ──────────────────────────────────────────────
-                            Row { spacing: 8; topPadding: 6
-                                Text { text: Config.t("control.palettesTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; anchors.verticalCenter: parent.verticalCenter }
-                                Item { width: 4; height: 1 }
-                                Repeater {
-                                    model: [ {k:"gpl", t:Config.t("control.palImportGpl")}, {k:"base16", t:Config.t("control.palImportBase16")}, {k:"wallpaper", t:Config.t("control.palImportWallpaper")} ]
-                                    delegate: Rectangle { required property var modelData
-                                        width: impLbl.implicitWidth + 18; height: 24; radius: 8
-                                        color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        Text { id: impLbl; anchors.centerIn: parent; text: modelData.t; color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.importPalette(modelData.k) }
-                                    }
-                                }
-                            }
-                            // reset-to-default + saved palette cards
-                            Row { spacing: 8
-                                Rectangle {
-                                    width: rstLbl.implicitWidth + 18; height: 22; radius: 8
-                                    color: Config.activePalette === "" ? Qt.rgba(Theme.accent.r,Theme.accent.g,Theme.accent.b,0.18) : Theme.indigo
-                                    border.color: Config.activePalette === "" ? Theme.accent : Theme.panelBorder; border.width: 1
-                                    Text { id: rstLbl; anchors.centerIn: parent; text: Config.t("control.paletteDefault"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.resetPalette() }
-                                }
-                            }
-                            Flow { width: parent.width; spacing: 8
-                                Repeater { model: Config.palettes || []
-                                    delegate: Rectangle { required property var modelData
-                                        readonly property bool active: Config.activePalette === modelData.name
-                                        width: 168; height: 50; radius: 8; clip: true
-                                        color: Theme.indigo
-                                        border.color: active ? Theme.accent : Theme.panelBorder; border.width: active ? 2 : 1
-                                        // bottom layer: clicking the card body applies the palette.
-                                        // Declared first so the swatch + delete MouseAreas (below) sit on top.
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.applyPalette(modelData) }
-                                        Column {
-                                            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 7 }
-                                            spacing: 5
-                                            Row {
-                                                width: parent.width; spacing: 5
-                                                Text { width: parent.width - 52; elide: Text.ElideRight; text: modelData.name || Config.t("control.paletteFallbackName")
-                                                       color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.Bold }
-                                                Text { text: modelData.mode === "theme" ? Config.t("control.paletteModeTheme") : Config.t("control.paletteModeAccent"); color: Theme.tint(Theme.cyan, 0.75)
-                                                       font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); anchors.verticalCenter: parent.verticalCenter }
-                                            }
-                                            // swatch strip — click a swatch to set the accent; whole card applies the palette
-                                            Row { spacing: 3
-                                                Repeater { model: (modelData.swatches || []).slice(0, 9)
-                                                    delegate: Rectangle { required property var modelData
-                                                        width: 16; height: 16; radius: 3; color: modelData
-                                                        border.color: Qt.colorEqual(Config.accent, modelData) ? Theme.moonstone : Qt.rgba(0,0,0,0.25); border.width: 1
-                                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                                            onClicked: { Config.accent = parent.color; Config.save() } } }
-                                                }
-                                            }
-                                        }
-                                        // delete ×
-                                        Text { anchors { top: parent.top; right: parent.right; margins: 4 } text: "✕"; font.pixelSize: Theme.textSM
-                                               color: delH.hovered ? Theme.rose : Theme.tint(Theme.gold, 0.4)
-                                               HoverHandler { id: delH }
-                                               MouseArea { anchors.fill: parent; anchors.margins: -5; cursorShape: Qt.PointingHandCursor; onClicked: root.deletePalette(modelData.name) } }
-                                    }
-                                }
-                            }
-                            Info { text: Config.t("control.paletteInfo") }
-
-                            // ── Ornements (decor packs) — live swatch cards ───────────
-                            // thumbnail resolution mirrors Config.decorFiles precedence:
-                            // user ~/.config/selene/decor/<pack>/ wins over the bundled assets
-                            component DecorThumb: Image {
-                                property string pack: ""
-                                property string file: ""
-                                property bool triedBundled: false
-                                source: pack === "" ? "" : "file://" + Quickshell.env("HOME") + "/.config/selene/decor/" + pack + "/" + file
-                                onStatusChanged: if (status === Image.Error && !triedBundled) {
-                                    triedBundled = true
-                                    source = "file://" + Quickshell.shellPath("assets/decor/" + pack + "/" + file)
-                                }
-                                fillMode: Image.PreserveAspectFit; smooth: true; asynchronous: true
-                            }
-                            Text { text: Config.t("control.decorTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 6 }
-                            Flow {
-                                width: parent.width; spacing: 8
-                                Repeater {
-                                    model: [""].concat(root.decorPacks || [])
-                                    delegate: Rectangle {
-                                        id: decorCard
-                                        required property string modelData
-                                        property bool on: Config.decorPack === modelData
-                                        width: 110; height: 84; radius: 10
-                                        color: on ? Theme.tint(Theme.gold, 0.10) : Theme.tint(Theme.indigo, 0.5)
-                                        border.color: on ? Theme.gold : Theme.tint(Theme.crystal, dch.hovered ? 0.7 : 0.3)
-                                        border.width: on ? 1.5 : 1
-                                        Behavior on border.color { ColorAnimation { duration: 120 } }
-                                        Column {
-                                            anchors.centerIn: parent; spacing: 5
-                                            Row {
-                                                anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
-                                                visible: decorCard.modelData !== ""
-                                                DecorThumb { pack: decorCard.modelData; file: "corner-filigree.png"; width: 36; height: 36 }
-                                                DecorThumb { pack: decorCard.modelData; file: "rune-ring.png"; width: 36; height: 36 }
-                                            }
-                                            Text { visible: decorCard.modelData === ""; text: "∅"; color: Theme.textSecondary
-                                                   font.pixelSize: 24; anchors.horizontalCenter: parent.horizontalCenter }
-                                            Text {
-                                                anchors.horizontalCenter: parent.horizontalCenter
-                                                text: decorCard.modelData === "" ? Config.t("control.decorNone") : decorCard.modelData
-                                                color: decorCard.on ? Theme.gold : Theme.moonstone
-                                                font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10)
-                                            }
-                                        }
-                                        HoverHandler { id: dch }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                                    onClicked: { Config.decorPack = decorCard.modelData; Config.save() } }
-                                    }
-                                }
-                            }
-                            Info { text: Config.t("control.decorInfo") }
-
-                            ToggleRow { label: Config.t("control.lunaison"); hint: Config.t("control.lunaisonHint"); value: Config.lunaison; onChanged: function(v){ Config.lunaison=v; Config.save() } }
-
-                            SliderRow { label: Config.t("control.textSize"); from: 0.85; to: 1.6; suffix: "×"; value: Config.fontScale
-                                onMoved: function(v){ Config.fontScale = Math.round(v*100)/100; Config.save() } }
-                            Info { text: Config.t("control.textSizeInfo") }
-
-                            Text { text: Config.t("control.fontTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 6 }
-                            Text { text: Config.t("control.fontSerifLabel"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
-                            Segmented { options: root.serifFonts; value: Config.fontSerif; onPicked: function(k){ Config.fontSerif = k; Config.save() } }
-                            Text { text: Config.t("control.fontSansLabel"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); topPadding: 4 }
-                            Segmented { options: root.sansFonts; value: Config.fontSans; onPicked: function(k){ Config.fontSans = k; Config.save() } }
-                            Text { text: Config.t("control.fontMonoLabel"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); topPadding: 4 }
-                            Segmented { options: root.monoFonts; value: Config.fontMono; onPicked: function(k){ Config.fontMono = k; Config.save() } }
-
-                            Text { text: Config.t("control.language"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 10 }
-                            SegmentedWrap { options: root.localeOpts; value: Config.uiLocale || "en"; onPicked: function(k){ Config.uiLocale = k; Config.save() } }
-                            Info { text: Config.t("control.languageInfo") }
-
-                            Text { text: Config.t("control.mouseTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 10 }
-                            SliderRow { label: Config.t("control.uiScrollSpeed"); from: 0.5; to: 4; suffix: "×"; value: Config.uiScrollSpeed; onMoved: function(v){ Config.uiScrollSpeed = Math.round(v*10)/10; Config.save() } }
-
-                            Row { spacing: 10
-                                Text { text: Config.t("control.wallpaperTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 10; anchors.verticalCenter: parent.verticalCenter }
-                                // import button → zenity file picker → copy into gallery → apply to wpScreen
-                                Rectangle {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: impT.implicitWidth + 22; height: 24; radius: 8
-                                    color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                    Text { id: impT; anchors.centerIn: parent; text: Config.t("control.wallpaperImport"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.importWallpaper(root.wpScreen) }
-                                }
-                            }
-                            // per-monitor target selector (only shown with >1 screen)
-                            Row { visible: root.screenOpts.length > 1; spacing: 8
-                                Text { text: Config.t("control.screenLabel"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); anchors.verticalCenter: parent.verticalCenter }
-                                Segmented { options: root.screenOpts; value: root.wpScreen; onPicked: function(k){ root.wpScreen = k } }
-                            }
-                            Flow { width: parent.width; spacing: 10
-                                Repeater { model: root.wallpapers
-                                    delegate: Rectangle { required property var modelData
-                                        readonly property bool sel: root.wpFor(root.wpScreen) === root.wpDir + modelData
-                                        width: 104; height: 60; radius: 8; clip: true
-                                        color: Theme.indigo
-                                        border.width: sel ? 3 : 1
-                                        border.color: sel ? Theme.accent : Theme.panelBorder
-                                        Image { anchors.fill: parent; anchors.margins: 2; source: "file://" + root.wpDir + modelData
-                                                fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.applyWallpaper(modelData, root.wpScreen) } } } }
-                            Info { visible: root.wallpapers.length === 0; text: Config.t("control.wallpaperEmpty") }
-                            Info { visible: root.screenOpts.length > 1; text: Config.t("control.wallpaperMultiScreen") }
-
-                            // ── live wallpapers (Wallpaper Engine) ──
-                            Text { text: Config.t("control.liveWallpaperTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 12 }
-                            // master switch — greyed when the renderer isn't installed
-                            ToggleRow {
-                                label: Config.t("control.liveWallpaperEnableLabel"); hint: Config.t("control.liveWallpaperEnableHint")
-                                value: Config.liveWallpaperEnabled; enabled: root.lweInstalled
-                                onChanged: function(v){
-                                    Config.liveWallpaperEnabled = v; Config.save()
-                                    if (!v) { Quickshell.execDetached(["pkill","-CONT","-f","--","linux-wallpaperengine"]); Quickshell.execDetached(["pkill","-f","--","linux-wallpaperengine"]) }
-                                    // reconcile every output: off → static fallback, on → respawn live
-                                    Quickshell.execDetached([Quickshell.env("HOME") + "/.config/hypr/scripts/apply-wallpapers.sh"])
-                                }
-                            }
-                            Info { visible: !root.lweInstalled; text: Config.t("control.liveWallpaperNotInstalled") }
-                            // gallery — greyed/inert when disabled or the renderer is missing
-                            Flow { width: parent.width; spacing: 10
-                                readonly property bool live: root.lweInstalled && Config.liveWallpaperEnabled
-                                opacity: live ? 1 : 0.4; enabled: live
-                                Repeater { model: root.liveWallpapers
-                                    delegate: Rectangle { required property var modelData
-                                        readonly property bool sel: root.wpFor(root.wpScreen) === "we:" + modelData.id
-                                        width: 104; height: 60; radius: 8; clip: true
-                                        color: Theme.indigo
-                                        border.width: sel ? 3 : 1
-                                        border.color: sel ? Theme.accent : Theme.panelBorder
-                                        Image { anchors.fill: parent; anchors.margins: 2; source: modelData.preview ? "file://" + modelData.preview : ""
-                                                fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true }
-                                        Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                                                    anchors.margins: 2; height: tl.implicitHeight + 4; radius: 6
-                                                    color: Qt.rgba(0, 0, 0, 0.55); visible: modelData.title !== ""
-                                            Text { id: tl; anchors.centerIn: parent; width: parent.width - 8; text: modelData.title
-                                                   color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(8)
-                                                   elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter } }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.applyLiveWallpaper(modelData.id, root.wpScreen) } } } }
-                            Info { visible: root.lweInstalled && Config.liveWallpaperEnabled && root.liveWallpapers.length === 0; text: Config.t("control.liveWallpaperEmpty") }
-                            // live-wallpaper settings — per the selected screen; relaunch on change (brief reload)
-                            Column { width: parent.width; spacing: 4
-                                readonly property bool live: root.lweInstalled && Config.liveWallpaperEnabled
-                                opacity: live ? 1 : 0.4; enabled: live
-                                Info { visible: root.screenOpts.length > 1; text: Config.t("control.liveWallpaperPerScreen") }
-                                SliderRow { label: Config.t("control.liveWallpaperFpsLabel"); from: 15; to: 60; suffix: " fps"; value: root.lwSetting(root.wpScreen, "fps")
-                                            onMoved: function(v){ root.lwSet(root.wpScreen, "fps", Math.round(v)) } }
-                                Text { text: Config.t("control.liveWallpaperScaleLabel"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); topPadding: 4 }
-                                SegmentedWrap { options: [ {key:"default", label:Config.t("control.liveScaleDefault")}, {key:"fill", label:Config.t("control.liveScaleFill")}, {key:"fit", label:Config.t("control.liveScaleFit")}, {key:"stretch", label:Config.t("control.liveScaleStretch")} ]
-                                            value: root.lwSetting(root.wpScreen, "scale"); onPicked: function(k){ root.lwSet(root.wpScreen, "scale", k) } }
-                                ToggleRow { label: Config.t("control.liveWallpaperAudioLabel"); hint: Config.t("control.liveWallpaperAudioHint")
-                                            value: root.lwSetting(root.wpScreen, "audio"); onChanged: function(v){ root.lwSet(root.wpScreen, "audio", v) } }
-                                SliderRow { visible: root.lwSetting(root.wpScreen, "audio") === true
-                                            label: Config.t("control.lweVolume"); from: 0; to: 100; suffix: " %"; value: root.lwSetting(root.wpScreen, "volume")
-                                            onMoved: function(v){ root.lwSet(root.wpScreen, "volume", Math.round(v/5)*5) } }
-                                ToggleRow { label: Config.t("control.lweMouse"); hint: Config.t("control.lweMouseHint")
-                                            value: root.lwSetting(root.wpScreen, "mouse"); onChanged: function(v){ root.lwSet(root.wpScreen, "mouse", v) } }
-                                ToggleRow { label: Config.t("control.lweParallax")
-                                            value: root.lwSetting(root.wpScreen, "parallax"); onChanged: function(v){ root.lwSet(root.wpScreen, "parallax", v) } }
-                                ToggleRow { label: Config.t("control.lweParticles")
-                                            value: root.lwSetting(root.wpScreen, "particles"); onChanged: function(v){ root.lwSet(root.wpScreen, "particles", v) } }
-                                Text { text: Config.t("control.lwePause"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); topPadding: 4 }
-                                SegmentedWrap { options: [ {key:"always", label:Config.t("control.lwePauseAlways")},
-                                                       {key:"active", label:Config.t("control.lwePauseActive")},
-                                                       {key:"never",  label:Config.t("control.lwePauseNever")} ]
-                                            value: root.lwSetting(root.wpScreen, "pause"); onPicked: function(k){ root.lwSet(root.wpScreen, "pause", k) } }
-
-                                // ── per-wallpaper properties (--list-properties / --set-property) ──
-                                Rectangle {
-                                    id: wePropsDrop
-                                    property bool open: false
-                                    visible: root.weActiveId(root.wpScreen) !== ""
-                                    width: parent.width; height: 30; radius: 8
-                                    color: open ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14) : Theme.indigo
-                                    border.color: open ? Theme.accent : Theme.panelBorder; border.width: 1
-                                    Row { anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter } spacing: 8
-                                        Text { text: wePropsDrop.open ? "⌄" : "›"; color: Theme.accent; font.pixelSize: 14; anchors.verticalCenter: parent.verticalCenter }
-                                        Text { text: Config.t("control.lweProps"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); anchors.verticalCenter: parent.verticalCenter }
-                                    }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                                onClicked: { wePropsDrop.open = !wePropsDrop.open
-                                                             if (wePropsDrop.open) root.loadWeProps(root.weActiveId(root.wpScreen)) } }
-                                }
-                                Column {
-                                    width: parent.width; spacing: 4
-                                    visible: wePropsDrop.open && root.weActiveId(root.wpScreen) !== ""
-                                    Info { visible: root.wePropsLoading; text: Config.t("control.lwePropsLoading") }
-                                    Info { visible: !root.wePropsLoading && root.weProps.length === 0; text: Config.t("control.lwePropsEmpty") }
-                                    Repeater {
-                                        model: root.weProps
-                                        delegate: Loader {
-                                            id: wePropRow
-                                            required property var modelData
-                                            width: parent.width
-                                            sourceComponent: modelData.type === "boolean" ? wePropBool
-                                                           : modelData.type === "slider" ? wePropSlider
-                                                           : modelData.type === "color" ? wePropColor : null
-                                            Component { id: wePropBool
-                                                ToggleRow { label: wePropRow.modelData.label
-                                                            value: wePropRow.modelData.value === "1" || wePropRow.modelData.value === "true"
-                                                            onChanged: function(v){ root.setWeProp(wePropRow.modelData.name, v ? "1" : "0") } } }
-                                            Component { id: wePropSlider
-                                                SliderRow { label: wePropRow.modelData.label
-                                                            from: wePropRow.modelData.min; to: wePropRow.modelData.max
-                                                            value: parseFloat(wePropRow.modelData.value) || 0
-                                                            onMoved: function(v){
-                                                                var st = wePropRow.modelData.step > 0 ? wePropRow.modelData.step : 0.1
-                                                                root.setWeProp(wePropRow.modelData.name, "" + (Math.round(v/st)*st).toFixed(2)) } } }
-                                            Component { id: wePropColor
-                                                ColorPick { label: wePropRow.modelData.label
-                                                            value: root.weColorToHex(wePropRow.modelData.value)
-                                                            onPicked: function(c){ root.setWeProp(wePropRow.modelData.name, root.hexToWeColor(c)) } } }
-                                        }
-                                    }
-                                    Rectangle {
-                                        visible: !root.wePropsLoading && root.weProps.length > 0
-                                        width: wePropsResetT.implicitWidth + 22; height: 26; radius: 8
-                                        color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                        Text { id: wePropsResetT; anchors.centerIn: parent; text: Config.t("control.lwePropsReset"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(11) }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                                    onClicked: root.resetWeProps(root.weActiveId(root.wpScreen)) }
-                                    }
-                                }
-                            }
-
-                            // ── settings profiles ──────────────────────────────
-                            Text { text: Config.t("control.profilesTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 12 }
-                            Info { text: Config.t("control.profilesInfo") }
-                            Row {
-                                width: parent.width; spacing: 8
-                                Rectangle {
-                                    width: parent.width - 176; height: 30; radius: 8
-                                    color: Theme.tint(Theme.indigo, 0.5); border.color: Theme.panelBorder; border.width: 1
-                                    TextInput { id: profName; anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
-                                        verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true
-                                        color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12)
-                                        onAccepted: { if (text.trim()) { Config.saveProfile(text); text = "" } }
-                                        Text { anchors.fill: parent; verticalAlignment: Text.AlignVCenter; visible: !profName.text
-                                               text: Config.t("control.profilesNamePlaceholder"); color: Theme.tint(Theme.moonstone, 0.4); font: profName.font } }
-                                }
-                                Rectangle {
-                                    width: 78; height: 30; radius: 8
-                                    color: Theme.tint(Theme.gold, 0.14); border.color: Theme.gold; border.width: 1
-                                    Text { anchors.centerIn: parent; text: Config.t("control.profilesSave"); color: Theme.gold; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { if (profName.text.trim()) { Config.saveProfile(profName.text); profName.text = "" } } }
-                                }
-                                Rectangle {
-                                    width: 78; height: 30; radius: 8
-                                    color: Theme.tint(Theme.crystal, 0.12); border.color: Theme.tint(Theme.crystal, 0.6); border.width: 1
-                                    Text { anchors.centerIn: parent; text: Config.t("control.profilesImport"); color: Theme.tint(Theme.crystal, 0.9); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Config.importProfiles() }
-                                }
-                            }
-                            Repeater { model: Config.profileList
-                                delegate: Row {
-                                    required property string modelData
-                                    width: parent.width; spacing: 6; topPadding: 2
-                                    Text { text: modelData; color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12)
-                                           width: parent.width - 210; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
-                                    Rectangle { width: 60; height: 26; radius: 7; color: Theme.tint(Theme.gold, 0.12); border.color: Theme.gold; border.width: 1
-                                        Text { anchors.centerIn: parent; text: Config.t("control.profilesLoad"); color: Theme.gold; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(11) }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Config.loadProfile(modelData) } }
-                                    Rectangle { width: 66; height: 26; radius: 7; color: "transparent"; border.color: Theme.tint(Theme.crystal, 0.5); border.width: 1
-                                        Text { anchors.centerIn: parent; text: Config.t("control.profilesExport"); color: Theme.tint(Theme.crystal, 0.9); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(11) }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Config.exportProfile(modelData) } }
-                                    Rectangle { width: 26; height: 26; radius: 7; color: "transparent"; border.color: Theme.tint(Theme.rose, 0.6); border.width: 1
-                                        Text { anchors.centerIn: parent; text: "✕"; color: Theme.rose; font.pixelSize: Theme.cfs(11) }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Config.deleteProfile(modelData) } }
-                                }
+                            x: -7; width: parent.width + 14; radius: Theme.radiusSm; opacity: 0; visible: opacity > 0.01
+                            transform: Translate { y: leafAt.y }
+                            Behavior on y { enabled: Motion.on && foundGlow.glide; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
+                            Behavior on height { enabled: Motion.on && foundGlow.glide; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
+                            color: Theme.tint(Theme.gold, 0.14); border.color: Theme.tint(Theme.gold, 0.55); border.width: 1
+                            SequentialAnimation {
+                                id: foundAnim
+                                NumberAnimation { target: foundGlow; property: "opacity"; to: 1; duration: Motion.on ? Theme.durFast : 0; easing.type: Easing.OutCubic }
+                                PauseAnimation { duration: 1400 }
+                                NumberAnimation { target: foundGlow; property: "opacity"; to: 0; duration: Motion.pace(700); easing.type: Easing.InOutSine }
                             }
                         }
-                        // 1 Mouvement
-                        Column { visible: root.cat===1; width: parent.width; spacing: 4
-                            ToggleRow { label: Config.t("control.motionAnimationsLabel"); hint: Config.t("control.motionAnimationsHint"); value: Config.animations; onChanged: function(v){ Config.animations=v; Config.save() } }
-                            // ── window open/close shader effects (hyprimate compositor plugin) ──
-                            // Dimmed + hint when the plugin isn't loaded — the pushes are
-                            // silent no-ops without it (probe re-runs on every settings open)
-                            Text { text: Config.t("control.hyprfxTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 10 }
-                            Column { width: parent.width; spacing: 6; opacity: Effects.windowFxActive ? 1 : 0.4
-                                Text { text: Config.t("control.hyprfxOpen"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14) }
-                                SegmentedWrap { value: Config.fxOpenEffect
-                                            options: [{key:"stardust",label:Config.t("control.hyprfxStardust")},{key:"comet",label:Config.t("control.hyprfxComet")},{key:"aurora",label:Config.t("control.hyprfxAurora")},{key:"moonrise",label:Config.t("control.hyprfxMoonrise")},{key:"dawn",label:Config.t("control.hyprfxDawn")},{key:"constellation",label:Config.t("control.hyprfxConstellation")},{key:"void",label:Config.t("control.hyprfxVoid")},{key:"liquid",label:Config.t("control.fxStyleLiquid")},{key:"paper",label:Config.t("control.fxStylePaper")},{key:"cloth",label:Config.t("control.fxStyleCloth")},{key:"swarm",label:Config.t("control.fxStyleSwarm")},{key:"bubble",label:Config.t("control.fxStyleBubble")},{key:"smoke",label:Config.t("control.fxStyleSmoke")},{key:"burn",label:Config.t("control.fxStyleBurn")},{key:"construction",label:Config.t("control.fxStyleConstruction")},{key:"none",label:Config.t("control.hyprfxNone")}]
-                                            onPicked: function(k){ Config.fxOpenEffect=k; Config.save() } }
-                                Text { text: Config.t("control.hyprfxClose"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14); topPadding: 4 }
-                                SegmentedWrap { value: Config.fxCloseEffect
-                                            options: [{key:"stardust",label:Config.t("control.hyprfxStardust")},{key:"comet",label:Config.t("control.hyprfxComet")},{key:"aurora",label:Config.t("control.hyprfxAurora")},{key:"moonrise",label:Config.t("control.hyprfxMoonrise")},{key:"dawn",label:Config.t("control.hyprfxDawn")},{key:"constellation",label:Config.t("control.hyprfxConstellation")},{key:"void",label:Config.t("control.hyprfxVoid")},{key:"liquid",label:Config.t("control.fxStyleLiquid")},{key:"paper",label:Config.t("control.fxStylePaper")},{key:"cloth",label:Config.t("control.fxStyleCloth")},{key:"swarm",label:Config.t("control.fxStyleSwarm")},{key:"bubble",label:Config.t("control.fxStyleBubble")},{key:"smoke",label:Config.t("control.fxStyleSmoke")},{key:"burn",label:Config.t("control.fxStyleBurn")},{key:"construction",label:Config.t("control.fxStyleConstruction")},{key:"none",label:Config.t("control.hyprfxNone")}]
-                                            onPicked: function(k){ Config.fxCloseEffect=k; Config.save() } }
+                        // the frame of the keys: glides from stop to stop
+                        Rectangle {
+                            id: here
+                            property real goalY: 0
+                            property real goalH: 0
+                            property bool glide: false
+                            readonly property bool on: root.inPage && root.byKeys && !!root.mark && root.mark.visible
+                            function follow(gliding) {
+                                var m = root.mark; if (!m) return
+                                var at = root.seat(m), wide = m.width > pages.width * 0.9, a = wide ? 7 : 4, up = wide ? root.airOver(m) : a
+                                glide = gliding && opacity > 0.5; goalY = at.y; goalH = m.height; x = at.x - a; y = at.y - up; width = m.width + 2 * a; height = m.height + up + (wide ? 2 : a)
                             }
-                            Info { visible: !Effects.windowFxActive; text: Config.t("control.hyprfxMissing") }
-                            SliderRow { visible: Config.fxOpenEffect!=="none"; opacity: Effects.windowFxActive ? 1 : 0.4; label: Config.t("control.hyprfxOpenDur"); from: 300; to: 2000; suffix: " ms"; value: Config.fxOpenMs; onMoved: function(v){ Config.fxOpenMs=Math.round(v/50)*50; Config.save() } }
-                            SliderRow { visible: Config.fxCloseEffect!=="none"; opacity: Effects.windowFxActive ? 1 : 0.4; label: Config.t("control.hyprfxCloseDur"); from: 300; to: 2000; suffix: " ms"; value: Config.fxCloseMs; onMoved: function(v){ Config.fxCloseMs=Math.round(v/50)*50; Config.save() } }
-                            ToggleRow { opacity: Effects.windowFxActive ? 1 : 0.4; label: Config.t("control.hyprfxThemeLabel"); hint: Config.t("control.hyprfxThemeHint"); value: Config.fxThemeColors; onChanged: function(v){ Config.fxThemeColors=v; Config.save() } }
-                            // ── Hyprland 0.57 window looks (applied by re-parsing hyprland.lua) ──
-                            Text { text: Config.t("control.windowLookTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 10 }
-                            Text { text: Config.t("control.blurStyleLabel"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14) }
-                            SegmentedWrap { value: Config.blurStyle
-                                            options: [{key:"kawase",label:Config.t("control.blurStyle_kawase")},{key:"frost",label:Config.t("control.blurStyle_frost")},{key:"acrylic",label:Config.t("control.blurStyle_acrylic")},{key:"prism",label:Config.t("control.blurStyle_prism")},{key:"water",label:Config.t("control.blurStyle_water")},{key:"aurora",label:Config.t("control.blurStyle_aurora")},{key:"haze",label:Config.t("control.blurStyle_haze")},{key:"drops",label:Config.t("control.blurStyle_drops")},{key:"ripple",label:Config.t("control.blurStyle_ripple")},{key:"heat_shimmer",label:Config.t("control.blurStyle_heat_shimmer")},{key:"fluid_jar",label:Config.t("control.blurStyle_fluid_jar")}]
-                                            onPicked: function(k){ Config.blurStyle=k; Config.save() } }
-                            ToggleRow { label: Config.t("control.windowGlowLabel"); hint: Config.t("control.windowGlowHint"); value: Config.windowGlow; onChanged: function(v){ Config.windowGlow=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.windowWobbleLabel"); hint: Config.t("control.windowWobbleHint"); value: Config.windowWobble; onChanged: function(v){ Config.windowWobble=v; Config.save() } }
-                            SliderRow { label: Config.t("control.motionFeel"); from: 0; to: 1; suffix: ""; value: Config.motionFeel; onMoved: function(v){ Config.motionFeel=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.motionAnimSpeed"); from: 0.5; to: 2.0; suffix: "×"; value: Config.animSpeed; onMoved: function(v){ Config.animSpeed=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.motionAnimFps"); from: 24; to: 144; suffix: " fps"; value: Config.animFps; onMoved: function(v){ Config.animFps=Math.round(v/12)*12; Config.save() } }
-                            SliderRow { label: Config.t("control.carouselDuration"); from: 250; to: 1200; suffix: " ms"; value: Config.carouselDuration; onMoved: function(v){ Config.carouselDuration=Math.round(v/50)*50; Config.save() } }
-                            ToggleRow { label: Config.t("control.uiSoundsLabel"); hint: Config.t("control.uiSoundsHint"); value: Config.uiSounds
-                                        onChanged: function(v){ Config.uiSounds=v; Config.save(); if (v) Sounds.play("summon") } }
-                            SliderRow { label: Config.t("control.uiSoundVolume"); from: 0.05; to: 1.0; suffix: ""; value: Config.uiSoundVolume
-                                        onMoved: function(v){ Config.uiSoundVolume=Math.round(v*20)/20; Config.save(); Sounds.play("toast") } }
-
-                            // ── fullscreen-effects exclusions ──
-                            // effects pause behind fullscreen windows (games); apps here are
-                            // NOT games and keep the trail/halos/live wallpaper alive
-                            Text { text: Config.t("control.fxExclTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 10 }
-                            Info { text: Config.t("control.fxExclHint") }
-                            Flow {
-                                width: parent.width; spacing: 8
-                                visible: (Config.effectsExclusions || []).length > 0
-                                Repeater {
-                                    model: Config.effectsExclusions || []
-                                    delegate: Rectangle {
-                                        required property var modelData
-                                        radius: 8; height: 28; width: exclT.implicitWidth + 40
-                                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
-                                        border.color: Theme.accent; border.width: 1
-                                        Text { id: exclT; anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
-                                               text: parent.modelData; color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(11) }
-                                        Text { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                                               text: "✕"; color: Theme.tint(Theme.rose, 0.8); font.pixelSize: 11 }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                                    onClicked: root.removeExclusion(parent.modelData) }
-                                    }
-                                }
-                            }
-                            Info { visible: root.runningApps.length > 0; text: Config.t("control.fxExclRunning") }
-                            Flow {
-                                width: parent.width; spacing: 8
-                                Repeater {
-                                    model: root.runningApps
-                                    delegate: Rectangle {
-                                        required property var modelData
-                                        visible: (Config.effectsExclusions || []).indexOf(modelData) < 0
-                                        radius: 8; height: 28; width: runT.implicitWidth + 40
-                                        color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                        Text { id: runT; anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
-                                               text: parent.modelData; color: Theme.tint(Theme.moonstone, 0.75); font.family: Theme.fontMono; font.pixelSize: Theme.cfs(11) }
-                                        Text { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                                               text: "+"; color: Theme.tint(Theme.aurora, 0.9); font.pixelSize: 13 }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                                    onClicked: root.addExclusion(parent.modelData) }
-                                    }
-                                }
-                            }
-                            Rectangle {
-                                width: 300; height: 30; radius: 8
-                                color: Theme.tint(Theme.indigo, 0.5); border.color: exclInput.activeFocus ? Theme.accent : Theme.panelBorder; border.width: 1
-                                TextInput { id: exclInput; anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
-                                    verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true
-                                    color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(11)
-                                    onAccepted: { if (text.trim()) { root.addExclusion(text.trim()); text = "" } }
-                                    Text { anchors.fill: parent; verticalAlignment: Text.AlignVCenter; visible: !exclInput.text
-                                           text: Config.t("control.fxExclAdd"); color: Theme.tint(Theme.moonstone, 0.4); font: exclInput.font }
-                                }
-                            }
+                            transform: Translate { y: leafAt.y }
+                            radius: Theme.radiusSm; color: Theme.tint(Theme.gold, 0.06); border.color: Theme.tint(Theme.gold, 0.75); border.width: 1; opacity: on ? 1 : 0; visible: opacity > 0.01
+                            Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: Theme.durFast } }
+                            Behavior on x { enabled: Motion.on && here.glide; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
+                            Behavior on y { enabled: Motion.on && here.glide; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
+                            Behavior on width { enabled: Motion.on && here.glide; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
+                            Behavior on height { enabled: Motion.on && here.glide; NumberAnimation { duration: Theme.durFast; easing.type: Easing.OutCubic } }
                         }
-                        // 11 Curseur — trail braid, pose plugin, shake
-                        Column { visible: root.cat===11; width: parent.width; spacing: 4
-                            // ── pointer sprite colour ──
-                            // overrides land in selene.json and the theme rebuild reads them,
-                            // so they persist across palette changes ("" = follow the palette)
-                            Text { text: Config.t("control.cursorColorTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8 }
-                            ColorPick { label: Config.t("control.cursorBodyColor")
-                                        value: Config.cursorBodyColor !== "" ? Config.cursorBodyColor
-                                             : ((Config.paletteTokens && Config.paletteTokens.gold) ? Config.paletteTokens.gold : "#e2b96a")
-                                        onPicked: function(c){ Config.cursorBodyColor = c; Config.save(); cursorThemeTimer.restart() } }
-                            ColorPick { label: Config.t("control.cursorOutlineColor")
-                                        value: Config.cursorOutlineColor !== "" ? Config.cursorOutlineColor
-                                             : ((Config.paletteTokens && Config.paletteTokens.midnight) ? Config.paletteTokens.midnight : "#0c1230")
-                                        onPicked: function(c){ Config.cursorOutlineColor = c; Config.save(); cursorThemeTimer.restart() } }
-                            Rectangle {
-                                visible: Config.cursorBodyColor !== "" || Config.cursorOutlineColor !== ""
-                                width: cursorResetT.implicitWidth + 22; height: 26; radius: 8
-                                color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                Text { id: cursorResetT; anchors.centerIn: parent; text: Config.t("control.cursorColorReset"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(11) }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                            onClicked: { Config.cursorBodyColor = ""; Config.cursorOutlineColor = ""; Config.save(); cursorThemeTimer.restart() } }
-                            }
-                            Info { text: Config.t("control.cursorColorHint") }
-                            SliderRow { label: Config.t("control.cursorSize"); from: 16; to: 48; suffix: " px"; value: Config.cursorSize
-                                        onMoved: function(v){ Config.cursorSize = Math.round(v/2)*2; Config.save(); cursorSizeTimer.restart() } }
-                            Info { text: Config.t("control.cursorSizeHint") }
-
-                            // ── trail ──
-                            Text { text: Config.t("control.cursorTrailTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 10 }
-                            ToggleRow { label: Config.t("control.motionCursorTrailLabel"); hint: Config.t("control.motionCursorTrailHint"); value: Config.cursorTrail; onChanged: function(v){ Config.cursorTrail=v; Config.save() } }
-                            // trail style: braid (weave, retracts) · comet (ribbons + dust) ·
-                            // stars (constellation chart) · ink (calligraphy stroke) ·
-                            // petals (sakura fall) · bolt (electric arc).
-                            // Label above + a WRAPPING pill flow — six options overflow the
-                            // column in a fixed Row (the crop the user hit)
-                            Text { visible: Config.cursorTrail; text: Config.t("control.motionCursorStyleLabel"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14); topPadding: 4 }
-                            SegmentedWrap {
-                                visible: Config.cursorTrail
-                                options: [ {key:"braid",  label: Config.t("control.motionCursorStyleBraid")},
-                                           {key:"comet",  label: Config.t("control.motionCursorStyleComet")},
-                                           {key:"stars",  label: Config.t("control.motionCursorStyleStars")},
-                                           {key:"ink",    label: Config.t("control.motionCursorStyleInk")},
-                                           {key:"petals", label: Config.t("control.motionCursorStylePetals")},
-                                           {key:"bolt",   label: Config.t("control.motionCursorStyleBolt")} ]
-                                value: Config.cursorTrailStyle
-                                onPicked: function(k){ Config.cursorTrailStyle = k; Config.save() }
-                            }
-                            // braid tint: preset wells (theme tokens) + free hex field
-                            ColorPick { label: Config.t("control.motionCursorColor"); value: Config.cursorTrailColor
-                                        onPicked: function(c){ Config.cursorTrailColor = c; Config.save() } }
-                            // optional gradient: trail slides head→tail into a second colour
-                            ToggleRow { label: Config.t("control.motionCursorGradLabel"); hint: Config.t("control.motionCursorGradHint"); value: Config.cursorTrailColor2 !== ""
-                                        onChanged: function(v){ Config.cursorTrailColor2 = v ? Theme.cyan.toString() : ""; Config.save() } }
-                            ColorPick { visible: Config.cursorTrailColor2 !== ""; label: Config.t("control.motionCursorColor2"); value: Config.cursorTrailColor2
-                                        onPicked: function(c){ Config.cursorTrailColor2 = c; Config.save() } }
-                            SliderRow { label: Config.t("control.motionCursorSmoke"); from: 0; to: 1; suffix: ""; value: Config.cursorSmoke; onMoved: function(v){ Config.cursorSmoke=Math.round(v*20)/20; Config.save() } }
-                            Row { spacing: 8
-                                Text { text: Config.t("control.motionCursorStrands"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14); anchors.verticalCenter: parent.verticalCenter }
-                                Segmented { options: [{key:"3",label:"3"},{key:"4",label:"4"}]; value: "" + Config.cursorStrands
-                                            onPicked: function(k){ Config.cursorStrands = parseInt(k); Config.save() } }
-                            }
-                            // ── pose & shake (dynamic-cursors compositor plugin) ──
-                            // Dimmed + hint when the plugin isn't loaded — the pushes are
-                            // silent no-ops without it (probe re-runs on every settings open)
-                            Text { text: Config.t("control.cursorPoseTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 10 }
-                            Column { spacing: 6; opacity: Effects.dynCursorsActive ? 1 : 0.4
-                                Text { text: Config.t("control.motionCursorDynMode"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14) }
-                                SegmentedWrap { value: Config.cursorDynMode
-                                            options: [{key:"rotate",label:Config.t("control.motionCursorDynRotate")},{key:"tilt",label:Config.t("control.motionCursorDynTilt")},{key:"stretch",label:Config.t("control.motionCursorDynStretch")},{key:"none",label:Config.t("control.motionCursorDynNone")}]
-                                            onPicked: function(k){ Config.cursorDynMode=k; Config.save() } }
-                            }
-                            Info { visible: !Effects.dynCursorsActive; text: Config.t("control.dynCursorsMissing") }
-                            SliderRow { visible: Config.cursorDynMode==="rotate"; opacity: Effects.dynCursorsActive ? 1 : 0.4; label: Config.t("control.motionCursorDynRotateLen"); from: 10; to: 40; suffix: " px"; value: Config.cursorRotateLength; onMoved: function(v){ Config.cursorRotateLength=Math.round(v); Config.save() } }
-                            SliderRow { visible: Config.cursorDynMode==="tilt"; opacity: Effects.dynCursorsActive ? 1 : 0.4; label: Config.t("control.motionCursorDynTiltFull"); from: 15; to: 85; suffix: "°"; value: Config.cursorTiltFull; onMoved: function(v){ Config.cursorTiltFull=Math.round(v); Config.save() } }
-                            SliderRow { visible: Config.cursorDynMode==="tilt"; opacity: Effects.dynCursorsActive ? 1 : 0.4; label: Config.t("control.motionCursorDynTiltLimit"); from: 1000; to: 9000; suffix: " px/s"; value: Config.cursorTiltLimit; onMoved: function(v){ Config.cursorTiltLimit=Math.round(v/100)*100; Config.save() } }
-                            SliderRow { visible: Config.cursorDynMode==="stretch"; opacity: Effects.dynCursorsActive ? 1 : 0.4; label: Config.t("control.motionCursorDynStretchLimit"); from: 1000; to: 9000; suffix: " px/s"; value: Config.cursorStretchLimit; onMoved: function(v){ Config.cursorStretchLimit=Math.round(v/100)*100; Config.save() } }
-                            ToggleRow { opacity: Effects.dynCursorsActive ? 1 : 0.4; label: Config.t("control.motionCursorShakeLabel"); hint: Config.t("control.motionCursorShakeHint"); value: Config.cursorShake; onChanged: function(v){ Config.cursorShake=v; Config.save() } }
-                        }
-                        // 2 Surfaces
-                        Column { visible: root.cat===2; width: parent.width; spacing: 4
-                            Text { text: Config.t("control.cosmicTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8 }
-                            ToggleRow { label: Config.t("control.cosmicNebulaLabel"); hint: Config.t("control.cosmicNebulaHint"); value: Config.cosmicBackdrop; onChanged: function(v){ Config.cosmicBackdrop=v; Config.save() } }
-                            SliderRow { label: Config.t("control.cosmicIntensity"); from: 0; to: 1; suffix: "×"; value: Config.cosmicIntensity; onMoved: function(v){ Config.cosmicIntensity=Math.round(v*100)/100; Config.save() } }
-                            SliderRow { label: Config.t("control.cosmicDrift"); from: 0; to: 2; suffix: "×"; value: Config.cosmicDrift; onMoved: function(v){ Config.cosmicDrift=Math.round(v*20)/20; Config.save() } }
-                            ToggleRow { label: Config.t("control.cosmicStars"); value: Config.cosmicStars; onChanged: function(v){ Config.cosmicStars=v; Config.save() } }
-                            SliderRow { label: Config.t("control.cosmicStarDensity"); from: 0; to: 2; suffix: "×"; value: Config.cosmicStarDensity; onMoved: function(v){ Config.cosmicStarDensity=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.cosmicMeteors"); from: 0; to: 2; suffix: "×"; value: Config.cosmicMeteors; onMoved: function(v){ Config.cosmicMeteors=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.cosmicDetail"); from: 0.5; to: 2; suffix: "×"; value: Config.cosmicDetail; onMoved: function(v){ Config.cosmicDetail=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.cosmicHeart"); from: 0; to: 1; suffix: ""; value: Config.cosmicHeart; onMoved: function(v){ Config.cosmicHeart=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.cosmicAurora"); from: 0; to: 2; suffix: "×"; value: Config.cosmicAurora; onMoved: function(v){ Config.cosmicAurora=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.cosmicAuroraSpeed"); from: 0; to: 2; suffix: "×"; value: Config.cosmicAuroraSpeed; onMoved: function(v){ Config.cosmicAuroraSpeed=Math.round(v*20)/20; Config.save() } }
-                            Text { text: Config.t("control.cosmicAuroraColor"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
-                            SegmentedWrap { options: [ {key:"#7fdcb0", label:Config.t("control.hueAurora")}, {key:"#8fd0ff", label:Config.t("control.hueCyan")}, {key:"#9d5bd2", label:Config.t("control.hueMagenta")}, {key:"#d4899a", label:Config.t("control.hueRose")}, {key:"#e2b96a", label:Config.t("control.hueGold")} ]
-                                        value: Config.cosmicAuroraColor; onPicked: function(k){ Config.cosmicAuroraColor=k; Config.save() } }
-                            SliderRow { label: Config.t("control.cosmicVibrance"); from: 0; to: 2; suffix: "×"; value: Config.cosmicVibrance; onMoved: function(v){ Config.cosmicVibrance=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.cosmicVignette"); from: 0; to: 1; suffix: ""; value: Config.cosmicVignette; onMoved: function(v){ Config.cosmicVignette=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.cosmicOverlayStrength"); from: 0; to: 2; suffix: "×"; value: Config.cosmicOverlayStrength; onMoved: function(v){ Config.cosmicOverlayStrength=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.cosmicMeteorBright"); from: 0; to: 2; suffix: "×"; value: Config.cosmicMeteorBright; onMoved: function(v){ Config.cosmicMeteorBright=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.cosmicMeteorTrail"); from: 0; to: 2; suffix: "×"; value: Config.cosmicMeteorTrail; onMoved: function(v){ Config.cosmicMeteorTrail=Math.round(v*20)/20; Config.save() } }
-
-                            // ── sky backgrounds (user image overrides the generated sky) ──
-                            Text { text: Config.t("control.skyTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 8 }
-                            ToggleRow { label: Config.t("control.skyDrift"); hint: Config.t("control.skyDriftHint"); value: Config.skyDrift; onChanged: function(v){ Config.skyDrift=v; Config.save() } }
+                        Item {
+                            id: leaf
+                            width: parent.width; height: { var l = leaves.count > root.shown ? leaves.itemAt(root.shown) : null; return l ? l.height : 0 }
+                            transform: Translate { id: leafAt }
                             Repeater {
-                                model: [ { kind: "disc",     label: Config.t("control.discSky"),     hint: Config.t("control.discSkyHint"),     tintKey: "discSkyTint",     amountKey: "discSkyTintAmount",     blurKey: "discSkyBlur" },
-                                         { kind: "switcher", label: Config.t("control.switcherSky"), hint: Config.t("control.switcherSkyHint"), tintKey: "switcherSkyTint", amountKey: "switcherSkyTintAmount", blurKey: "switcherSkyBlur" },
-                                         { kind: "lock",     label: Config.t("control.lockSky"),     hint: Config.t("control.lockSkyHint"),     tintKey: "lockSkyTint",     amountKey: "lockSkyTintAmount",     blurKey: "lockSkyBlur" } ]
-                                delegate: Column {
-                                    id: skyRow
-                                    required property var modelData
-                                    width: parent.width; spacing: 3; topPadding: 4
-                                    readonly property string curPath: modelData.kind === "lock" ? Config.lockSky
-                                                                    : modelData.kind === "switcher" ? Config.switcherSky : Config.discSky
-                                    Text { text: modelData.label; color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
-                                    Text { text: modelData.hint; color: Theme.tint(Theme.moonstone, 0.45); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); wrapMode: Text.WordWrap; width: parent.width }
-                                    Row {
-                                        width: parent.width; spacing: 8; topPadding: 2
-                                        // preview of the sky actually in effect (override or generated default)
-                                        Image { width: 96; height: 34; fillMode: Image.PreserveAspectCrop; clip: true
-                                                asynchronous: true; smooth: true; anchors.verticalCenter: parent.verticalCenter
-                                                source: Config.skyImage(modelData.kind) }
-                                        Rectangle {
-                                            width: browseT.implicitWidth + 22; height: 30; radius: 8; anchors.verticalCenter: parent.verticalCenter
-                                            color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                            Text { id: browseT; anchors.centerIn: parent; text: Config.t("control.skyBrowse"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(11) }
-                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.pickSky(modelData.kind) }
-                                        }
-                                        Rectangle {
-                                            width: parent.width - 96 - browseT.implicitWidth - 22 - 30 - 24; height: 30; radius: 8; anchors.verticalCenter: parent.verticalCenter
-                                            color: Theme.indigo; border.color: skyIn.activeFocus ? Theme.accent : Theme.panelBorder; border.width: 1
-                                            TextInput { id: skyIn; anchors { fill: parent; leftMargin: 10; rightMargin: 10 } verticalAlignment: TextInput.AlignVCenter
-                                                clip: true; selectByMouse: true; color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(11)
-                                                text: curPath
-                                                onAccepted: Config.setSky(modelData.kind, text.trim())
-                                                Text { anchors.fill: parent; verticalAlignment: Text.AlignVCenter; visible: !skyIn.text
-                                                       text: Config.t("control.skyDefault"); color: Theme.tint(Theme.moonstone, 0.4); font: skyIn.font } }
-                                        }
-                                        Rectangle { width: 30; height: 30; radius: 8; anchors.verticalCenter: parent.verticalCenter
-                                            color: "transparent"; border.color: Theme.tint(Theme.rose, 0.6); border.width: 1; visible: curPath !== ""
-                                            Text { anchors.centerIn: parent; text: "✕"; color: Theme.rose; font.pixelSize: Theme.cfs(12) }
-                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { Config.setSky(modelData.kind, ""); skyIn.text = "" } }
-                                        }
-                                    }
-                                    // tint layer — darken/recolour a bright background (0 = off)
-                                    SliderRow { label: Config.t("control.skyTintAmount"); from: 0; to: 1; suffix: ""
-                                                value: Config[modelData.amountKey]
-                                                onMoved: function(v){ Config[modelData.amountKey] = Math.round(v*20)/20; Config.save() } }
-                                    ColorPick { label: Config.t("control.skyTintColor")
-                                                visible: Config[modelData.amountKey] > 0.005
-                                                value: Config[modelData.tintKey]
-                                                onPicked: function(c){ Config[modelData.tintKey] = c; Config.save() } }
-                                    SliderRow { label: Config.t("control.skyBlur"); from: 0; to: 1; suffix: ""
-                                                value: Config[modelData.blurKey]
-                                                onMoved: function(v){ Config[modelData.blurKey] = Math.round(v*20)/20; Config.save() } }
-                                    // quick sources: current wallpaper + the wallpaper gallery as thumbs
-                                    Flow {
-                                        width: parent.width; spacing: 6; topPadding: 2
-                                        Rectangle {
-                                            width: wpChipT.implicitWidth + 18; height: 42; radius: 8
-                                            color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                            visible: root.currentWallpaperPath() !== ""
-                                            Text { id: wpChipT; anchors.centerIn: parent; text: Config.t("control.skyUseWallpaper")
-                                                   color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                                        onClicked: root.applySkyPick(modelData.kind, root.currentWallpaperPath()) }
-                                        }
-                                        Repeater { model: root.wallpapers
-                                            delegate: Rectangle { required property var modelData
-                                                readonly property string full: root.wpDir + modelData
-                                                width: 74; height: 42; radius: 6; clip: true
-                                                color: Theme.indigo
-                                                border.width: full === skyRow.curPath ? 2 : 1
-                                                border.color: full === skyRow.curPath ? Theme.accent : Theme.panelBorder
-                                                Image { anchors.fill: parent; anchors.margins: 1; source: "file://" + full
-                                                        fillMode: Image.PreserveAspectCrop; smooth: true; asynchronous: true
-                                                        sourceSize.width: 148 }
-                                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                                            onClicked: root.applySkyPick(skyRow.modelData.kind, full) }
-                                            } }
-                                    }
+                                id: leaves
+                                model: root.ids.length
+                                Loader {
+                                    required property int index
+                                    readonly property bool now: index === root.shown
+                                    readonly property bool wanted: now && root.visible
+                                    property bool used: false
+                                    onWantedChanged: if (wanted) used = true
+                                    active: used; visible: now; width: leaf.width; sourceComponent: root.sheets[index]
                                 }
                             }
-
-                            // ── moon pendant ──────────────────────────────────
-                            Text { text: Config.t("control.moonTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 8 }
-                            SliderRow { label: Config.t("control.moonGlow"); from: 0; to: 1; suffix: ""; value: Config.moonGlow; onMoved: function(v){ Config.moonGlow=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.moonHaloSpeed"); from: 0.5; to: 2; suffix: "×"; value: Config.moonHaloSpeed; onMoved: function(v){ Config.moonHaloSpeed=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.moonPulse"); from: 0; to: 2; suffix: "×"; value: Config.moonPulse; onMoved: function(v){ Config.moonPulse=Math.round(v*20)/20; Config.save() } }
-                            Repeater {
-                                model: [ {k:"moonMaria", l:Config.t("control.moonMaria")}, {k:"moonEarthshine", l:Config.t("control.moonEarthshine")}, {k:"moonGlowColor", l:Config.t("control.moonGlowColor")} ]
-                                delegate: Row {
-                                    required property var modelData
-                                    width: parent.width; spacing: 8; topPadding: 2
-                                    Text { text: modelData.l; color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); width: 150; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter }
-                                    Rectangle { width: 22; height: 22; radius: 5; anchors.verticalCenter: parent.verticalCenter; color: Config[modelData.k]; border.color: Theme.panelBorder; border.width: 1 }
-                                    Rectangle { width: 110; height: 28; radius: 8; anchors.verticalCenter: parent.verticalCenter
-                                        color: Theme.indigo; border.color: mhx.activeFocus ? Theme.accent : Theme.panelBorder; border.width: 1
-                                        TextInput { id: mhx; anchors { fill: parent; leftMargin: 10; rightMargin: 10 } verticalAlignment: TextInput.AlignVCenter
-                                            text: Config[modelData.k]; color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(12); maximumLength: 7; selectByMouse: true
-                                            onAccepted: { if (root.hexValid(text)) { Config[modelData.k] = text; Config.save() } } } }
-                                }
-                            }
-
-                            Text { text: Config.t("control.barTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 8 }
-                            ToggleRow { label: Config.t("control.barTray"); value: Config.barTray; onChanged: function(v){ Config.barTray=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.barEthernet"); value: Config.barEthernet; onChanged: function(v){ Config.barEthernet=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.barWeather"); value: Config.barWeather; onChanged: function(v){ Config.barWeather=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.barClockSeconds"); value: Config.barClockSeconds; onChanged: function(v){ Config.barClockSeconds=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.barNet"); hint: Config.t("control.barNetHint"); value: Config.barNet; onChanged: function(v){ Config.barNet=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.barSync"); hint: Config.t("control.barSyncHint"); value: Config.barSync; onChanged: function(v){ Config.barSync=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.barPulse"); hint: Config.t("control.barPulseHint"); value: Config.barPulse; onChanged: function(v){ Config.barPulse=v; Config.save() } }
-                            SliderRow { label: Config.t("control.barSheen"); from: 0; to: 1; suffix: "×"; value: Config.barSheen; onMoved: function(v){ Config.barSheen=Math.round(v*20)/20; Config.save() } }
-                            SliderRow { label: Config.t("control.barSheenSpeed"); from: 0; to: 2; suffix: "×"; value: Config.barSheenSpeed; onMoved: function(v){ Config.barSheenSpeed=Math.round(v*20)/20; Config.save() } }
-                            ToggleRow { label: Config.t("control.barClock24Label"); hint: Config.t("control.barClock24Hint"); value: Config.barClock24; onChanged: function(v){ Config.barClock24=v; Config.save() } }
-                            Text { text: Config.t("control.consoleNotifTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 8 }
-                            ToggleRow { label: Config.t("control.consoleCavaLabel"); hint: Config.t("control.consoleCavaHint"); value: Config.consoleCava; onChanged: function(v){ Config.consoleCava=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.consoleAlbumArt"); value: Config.consoleAlbumArt; onChanged: function(v){ Config.consoleAlbumArt=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.consoleParticles"); value: Config.consoleParticles; onChanged: function(v){ Config.consoleParticles=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.weatherReactive"); hint: Config.t("control.weatherReactiveHint"); value: Config.weatherReactive; onChanged: function(v){ Config.weatherReactive=v; Config.save() } }
-                        }
-                        // 3 Raccourcis
-                        Column { visible: root.cat===3; width: parent.width; spacing: 3
-                            // search bar
-                            Rectangle {
-                                width: parent.width; height: 30; radius: 8
-                                color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                Text { anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
-                                       text: "⌕"; color: Theme.accent; font.pixelSize: 15 }
-                                TextInput { id: scSearch
-                                    anchors { left: parent.left; leftMargin: 32; right: scCount.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                                    color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12)
-                                    clip: true; selectByMouse: true
-                                    onTextChanged: root.scQuery = text
-                                    Text { visible: scSearch.text===""; anchors.fill: parent; verticalAlignment: Text.AlignVCenter
-                                           text: Config.t("control.shortcutSearchPlaceholder"); color: Qt.rgba(0.7,0.75,0.9,0.4)
-                                           font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
-                                }
-                                Text { id: scCount; anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                                       text: { BindingModel.bindings; root.scQuery; return root.scVisibleCount() + Config.t("control.bindingsCountSuffix") }
-                                       color: Theme.cyan; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(10) }
-                            }
-                            Item { width: 1; height: 2 }
-                            // action row: add / reset
-                            Row { spacing: 8
-                                Rectangle {
-                                    width: addBtnT.implicitWidth + 22; height: 26; radius: 8
-                                    color: root.adding ? Qt.rgba(Theme.accent.r,Theme.accent.g,Theme.accent.b,0.2) : Theme.indigo
-                                    border.color: root.adding ? Theme.accent : Theme.panelBorder; border.width: 1
-                                    Text { id: addBtnT; anchors.centerIn: parent; text: Config.t("control.shortcutAddNew"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.adding ? root.cancelAdd() : root.startAdd() }
-                                }
-                                Rectangle {
-                                    width: resBtnT.implicitWidth + 22; height: 26; radius: 8
-                                    color: Theme.indigo; border.color: root.confirmingReset ? Theme.rose : Theme.panelBorder; border.width: 1
-                                    Text { id: resBtnT; anchors.centerIn: parent; text: Config.t("control.shortcutReset"); color: Qt.rgba(0.95,0.6,0.65,0.9); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.confirmingReset = !root.confirmingReset; if (root.adding) root.cancelAdd() } }
-                                }
-                            }
-                            // reset confirmation
-                            Rectangle {
-                                visible: root.confirmingReset; width: parent.width; height: 34; radius: 8
-                                color: Qt.rgba(0.95,0.4,0.45,0.12); border.color: Theme.rose; border.width: 1
-                                Text { anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
-                                       text: Config.t("control.shortcutResetConfirm"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                Row { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } spacing: 6
-                                    Rectangle { width: 64; height: 22; radius: 6; color: Qt.rgba(0.95,0.4,0.45,0.25); border.color: Theme.rose; border.width: 1
-                                        Text { anchors.centerIn: parent; text: Config.t("control.confirm"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.doReset() } }
-                                    Rectangle { width: 56; height: 22; radius: 6; color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                        Text { anchors.centerIn: parent; text: Config.t("control.cancel"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.confirmingReset = false } }
-                                }
-                            }
-                            // add form
-                            Rectangle {
-                                visible: root.adding; width: parent.width; radius: 8
-                                color: Qt.rgba(Theme.accent.r,Theme.accent.g,Theme.accent.b,0.08); border.color: Theme.accent; border.width: 1
-                                implicitHeight: addCol.implicitHeight + 16
-                                Column { id: addCol; anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 } spacing: 6
-                                    Text { text: Config.t("control.shortcutNewTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8 }
-                                    Row { spacing: 8
-                                        Rectangle { width: 140; height: 24; radius: 6; color: Theme.void_
-                                            border.color: root.addCapturing ? Theme.accent : Theme.panelBorder; border.width: 1
-                                            Text { visible: root.capKey===""; anchors.centerIn: parent; text: root.addCapturing ? Config.t("control.shortcutPressKey") : Config.t("control.shortcutCaptureKey"); color: Theme.cyan; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                            Combo { visible: root.capKey!==""; anchors.centerIn: parent; mods: root.capMods; mainKey: root.capKey }
-                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.startAddCapture() } }
-                                        Rectangle { width: addCol.width - 148; height: 24; radius: 6; color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                            TextInput { id: addCmd; anchors { fill: parent; leftMargin: 8; rightMargin: 8 } verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true
-                                                color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(10)
-                                                Text { visible: addCmd.text===""; anchors.fill: parent; verticalAlignment: Text.AlignVCenter; text: Config.t("control.shortcutCmdPlaceholder"); color: Qt.rgba(0.7,0.75,0.9,0.4); font.family: Theme.fontMono; font.pixelSize: Theme.cfs(10) } } }
-                                    }
-                                    Row { spacing: 8
-                                        Rectangle { width: addCol.width - 86; height: 24; radius: 6; color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                            TextInput { id: addLbl; anchors { fill: parent; leftMargin: 8; rightMargin: 8 } verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true
-                                                color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10)
-                                                Text { visible: addLbl.text===""; anchors.fill: parent; verticalAlignment: Text.AlignVCenter; text: Config.t("control.shortcutDescPlaceholder"); color: Qt.rgba(0.7,0.75,0.9,0.4); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) } } }
-                                        Rectangle { width: 70; height: 24; radius: 6
-                                            readonly property bool ready: root.capKey!=="" && addCmd.text.trim()!==""
-                                            color: ready ? Qt.rgba(Theme.accent.r,Theme.accent.g,Theme.accent.b,0.25) : Theme.indigo
-                                            border.color: ready ? Theme.accent : Theme.panelBorder; border.width: 1
-                                            Text { anchors.centerIn: parent; text: Config.t("control.shortcutAdd"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.confirmAdd() } }
-                                    }
-                                    Text { visible: root.capConflict!==""; text: Config.t("control.shortcutConflictPrefix") + root.capConflict; color: Theme.rose; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                }
-                            }
-                            Repeater {
-                                model: BindingModel.categoryOrder
-                                delegate: Column {
-                                    required property var modelData
-                                    readonly property var rows: { BindingModel.bindings; root.scQuery; return root.rowsFor(modelData) }
-                                    visible: rows.length > 0
-                                    width: parent ? parent.width : 300; spacing: 2
-                                    Item { width: 1; height: 4 }
-                                    Text { text: Config.t("shortcuts.cat-" + modelData); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8 }
-                                    Rectangle { width: parent.width; height: 1; color: Theme.tint(Theme.gold, 0.3) }
-                                    Repeater { model: parent.rows
-                                        delegate: Item {
-                                            id: brow
-                                            required property var modelData
-                                            width: parent ? parent.width : 300
-                                            readonly property bool editingThis: root.editingLine === brow.modelData.line && brow.modelData.line >= 0
-                                            readonly property bool deletingThis: root.deletingLine === brow.modelData.line && brow.modelData.line >= 0
-                                            readonly property bool idle: !brow.editingThis && !brow.deletingThis
-                                            height: editingThis ? 46 : deletingThis ? 28 : 24
-                                            Behavior on height { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
-                                            // edit-mode highlight
-                                            Rectangle { visible: brow.editingThis; anchors.fill: parent; anchors.margins: -2; radius: 6
-                                                color: Qt.rgba(Theme.accent.r,Theme.accent.g,Theme.accent.b,0.10); border.color: Theme.accent; border.width: 1 }
-                                            // ── normal display ──
-                                            Row { visible: brow.idle; spacing: 10
-                                                anchors { left: parent.left; verticalCenter: parent.verticalCenter }
-                                                Combo { mods: brow.modelData.mods; mainKey: brow.modelData.key; anchors.verticalCenter: parent.verticalCenter }
-                                                Text { text: BindingModel.label(brow.modelData); color: Theme.tint(Theme.cyan, 0.86); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); anchors.verticalCenter: parent.verticalCenter }
-                                            }
-                                            Text { visible: brow.idle && brow.modelData.editable !== false
-                                                   anchors { right: parent.right; rightMargin: 22; verticalCenter: parent.verticalCenter }
-                                                   text: "✎"; font.pixelSize: Theme.textMD
-                                                   color: editArea.containsMouse ? Theme.accent : Theme.tint(Theme.gold, 0.45)
-                                                   MouseArea { id: editArea; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true
-                                                       cursorShape: Qt.PointingHandCursor; onClicked: root.startEdit(brow.modelData.line) } }
-                                            Text { visible: brow.idle && brow.modelData.editable !== false
-                                                   anchors { right: parent.right; rightMargin: 2; verticalCenter: parent.verticalCenter }
-                                                   text: "✕"; font.pixelSize: 12
-                                                   color: delArea.containsMouse ? Theme.rose : Theme.tint(Theme.gold, 0.4)
-                                                   MouseArea { id: delArea; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true
-                                                       cursorShape: Qt.PointingHandCursor; onClicked: root.startDelete(brow.modelData.line) } }
-                                            // ── delete confirm ──
-                                            Row { visible: brow.deletingThis; spacing: 8
-                                                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
-                                                Text { text: Config.t("control.shortcutDeletePrefix") + BindingModel.label(brow.modelData) + Config.t("control.shortcutDeleteSuffix"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; width: Math.max(60, parent.width - 130) }
-                                                Rectangle { width: 50; height: 20; radius: 5; color: Qt.rgba(0.95,0.4,0.45,0.25); border.color: Theme.rose; border.width: 1; anchors.verticalCenter: parent.verticalCenter
-                                                    Text { anchors.centerIn: parent; text: Config.t("control.yes"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.confirmDelete() } }
-                                                Rectangle { width: 50; height: 20; radius: 5; color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1; anchors.verticalCenter: parent.verticalCenter
-                                                    Text { anchors.centerIn: parent; text: Config.t("control.no"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.cancelDelete() } }
-                                            }
-                                            // ── capture mode ──
-                                            Column { visible: brow.editingThis; spacing: 3
-                                                anchors { left: parent.left; leftMargin: 4; right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
-                                                Row { spacing: 8
-                                                    Text { text: BindingModel.label(brow.modelData); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); anchors.verticalCenter: parent.verticalCenter }
-                                                    Text { text: "→"; color: Theme.panelBorder; font.pixelSize: Theme.textSM; anchors.verticalCenter: parent.verticalCenter }
-                                                    Text { visible: root.capKey===""; text: Config.t("control.shortcutTypeCombo"); color: Theme.cyan; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.italic: true; anchors.verticalCenter: parent.verticalCenter }
-                                                    Combo { visible: root.capKey!==""; mods: root.capMods; mainKey: root.capKey; anchors.verticalCenter: parent.verticalCenter }
-                                                }
-                                                Text { visible: root.capConflict!==""; text: Config.t("control.shortcutConflictPrefix") + root.capConflict + Config.t("control.shortcutConflictReplace"); color: Theme.rose; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                                Text { visible: root.capConflict==="" && root.capKey!==""; text: Config.t("control.shortcutConfirmHint"); color: Qt.rgba(0.7,0.75,0.9,0.6); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                                Text { visible: root.capKey===""; text: Config.t("control.shortcutEscHint"); color: Qt.rgba(0.7,0.75,0.9,0.6); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Item { width: 1; height: 8 }
-                            Info { text: Config.t("control.shortcutInfo") }
-                        }
-                        // 4 Météore
-                        Column { id: meteoCol; visible: root.cat===4; width: parent.width; spacing: 10
-                            ToggleRow { label: Config.t("control.meteoreAuroraLabel"); hint: Config.t("control.meteoreAuroraHint"); value: Config.meteoreAurora; onChanged: function(v){ Config.meteoreAurora=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.skychartFaintStarsLabel"); hint: Config.t("control.skychartFaintStarsHint"); value: Config.skychartFaintStars; onChanged: function(v){ Config.skychartFaintStars=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.skychartPrecessionLabel"); hint: Config.t("control.skychartPrecessionHint"); value: Config.skychartPrecession; onChanged: function(v){ Config.skychartPrecession=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.skychartStereographicLabel"); hint: Config.t("control.skychartStereographicHint"); value: Config.skychartStereographic; onChanged: function(v){ Config.skychartStereographic=v; Config.save() } }
-                            SliderRow { label: Config.t("control.skychartBortleLabel"); from: 1; to: 9; suffix: ""; value: Config.skychartBortle; onMoved: function(v){ Config.skychartBortle=Math.round(v); Config.save() } }
-                            Text { text: Config.t("control.weatherCurrentPlace"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14) }
-                            Row { spacing: 8
-                                Text { text: Config.weatherPlace; color: Theme.gold; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(13); anchors.verticalCenter: parent.verticalCenter }
-                                Text { text: Config.weatherLat.toFixed(2) + ", " + Config.weatherLon.toFixed(2); color: Theme.tint(Theme.cyan, 0.7); font.family: Theme.fontMono; font.pixelSize: Theme.cfs(10); anchors.verticalCenter: parent.verticalCenter }
-                            }
-                            Text { text: Config.t("control.weatherUnits"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14); topPadding: 4 }
-                            Segmented { options: [{key:"celsius",label:"°C"},{key:"fahrenheit",label:"°F"}]; value: Config.weatherUnit
-                                onPicked: function(k){ Config.weatherUnit=k; Config.save() } }
-                            Text { text: Config.t("control.weatherChangePlace"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14); topPadding: 4 }
-                            Row { spacing: 8
-                                Rectangle { width: meteoCol.width - 106; height: 28; radius: 8; color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                    Text { anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter } text: "⌕"; color: Theme.accent; font.pixelSize: Theme.textMD }
-                                    TextInput { id: placeSearch; anchors { left: parent.left; leftMargin: 30; right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                                        color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); clip: true; selectByMouse: true
-                                        onAccepted: root.searchPlace(text)
-                                        Text { visible: placeSearch.text===""; anchors.fill: parent; verticalAlignment: Text.AlignVCenter; text: Config.t("control.weatherPlacePlaceholder"); color: Qt.rgba(0.7,0.75,0.9,0.4); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) } }
-                                }
-                                Rectangle { width: 90; height: 28; radius: 8; color: Qt.rgba(Theme.accent.r,Theme.accent.g,Theme.accent.b,0.2); border.color: Theme.accent; border.width: 1
-                                    Text { anchors.centerIn: parent; text: Config.t("control.weatherSearch"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(11) }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.searchPlace(placeSearch.text) }
-                                }
-                            }
-                            Column { width: parent.width; spacing: 3
-                                Repeater { model: root.geoResults
-                                    delegate: Rectangle { required property var modelData
-                                        width: meteoCol.width; height: 30; radius: 6; color: gHov.containsMouse ? Qt.rgba(Theme.accent.r,Theme.accent.g,Theme.accent.b,0.14) : Theme.indigo
-                                        border.color: gHov.containsMouse ? Theme.accent : Theme.panelBorder; border.width: 1
-                                        Text { anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
-                                               text: modelData.name + (modelData.admin1 ? ", " + modelData.admin1 : "") + (modelData.country ? " · " + modelData.country : "")
-                                               color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(11) }
-                                        Text { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                                               text: modelData.lat.toFixed(2) + ", " + modelData.lon.toFixed(2); color: Theme.tint(Theme.cyan, 0.75); font.family: Theme.fontMono; font.pixelSize: Theme.cfs(10) }
-                                        MouseArea { id: gHov; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.pickPlace(modelData); placeSearch.text = "" } }
-                                    }
-                                }
-                            }
-                            Info { text: Config.t("control.weatherInfo") }
-                        }
-                        // 5 Intégrations
-                        Column { visible: root.cat===5; width: parent.width; spacing: 6
-                            Text { text: Config.t("control.cmdPaletteTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8 }
-                            Text { text: Config.t("control.cmdWebDefault"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
-                            Segmented { options: root.webEngineOpts; value: Config.paletteWebDefault; onPicked: function(k){ Config.paletteWebDefault = k; Config.save() } }
-                            Text { text: Config.t("control.cmdFileRoot"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); topPadding: 6 }
-                            Segmented { options: root.fileRoots; value: Config.paletteFileRoot; onPicked: function(k){ Config.paletteFileRoot = k; Config.save() } }
-                            Info { text: Config.t("control.cmdInfo") }
-
-                            // system tool detection — gold pip: found, rose ring: missing
-                            Text { text: Config.t("control.toolsTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 10 }
-                            Flow { width: parent.width; spacing: 6
-                                Repeater { model: Config.toolList
-                                    delegate: Row { required property string modelData; spacing: 4
-                                        readonly property bool found: (Config.toolScan, Config.has(modelData))
-                                        Text { text: found ? "●" : "○"; color: found ? Theme.gold : Theme.rose
-                                               font.pixelSize: Theme.cfs(10); anchors.verticalCenter: parent.verticalCenter }
-                                        Text { text: modelData; color: found ? Theme.moonstone : Theme.tint(Theme.rose, 0.85)
-                                               font.family: Theme.fontMono; font.pixelSize: Theme.cfs(11); anchors.verticalCenter: parent.verticalCenter
-                                               rightPadding: 8 }
-                                    } } }
-                            Info { text: Config.t("control.toolsHint") }
-                        }
-                        // 6 À propos
-                        Column { visible: root.cat===6; width: parent.width; spacing: 6
-                            Info { text: Config.t("control.aboutVersion") }
-                            Info { text: Config.t("control.aboutFeatures") }
-                            Text { text: Config.t("control.aboutSecSystem"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 10 }
-                            Info { text: Config.t("control.aboutHyprland") + " " + (root.sysHyprland || "…") }
-                            Info { text: Config.t("control.aboutQuickshell") + " " + (root.sysQuickshell || "…") }
-                            Info { text: Config.t("control.aboutTheme") }
-                            Text { text: Config.t("control.aboutSecPaths"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 10 }
-                            Info { text: Config.t("control.aboutConfig") }
-                            Text { text: Config.t("control.aboutSecLicense"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 10 }
-                            Info { text: Config.t("control.aboutLicense") }
-                        }
-                        // 7 Astrolabe
-                        Column { visible: root.cat===7; width: parent.width; spacing: 4
-                            Info { text: Config.t("control.astroInfo") }
-
-                            Text { text: Config.t("control.astroModules"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 6 }
-                            Repeater { model: root.astroModules
-                                delegate: ToggleRow { required property var modelData
-                                    label: modelData.label
-                                    value: (Config.astrolabeModules, root.astroModuleOn(modelData.key))
-                                    onChanged: function(v){ root.setAstroModule(modelData.key, v) } } }
-
-                            Text { text: Config.t("control.astroDisplay"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 8 }
-                            Text { text: Config.t("control.astroTempUnit"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
-                            Segmented { options: root.astroTempOpts; value: Config.astrolabeTempUnit; onPicked: function(k){ Config.astrolabeTempUnit=k; Config.save() } }
-                            ToggleRow { label: Config.t("control.astroColorLoadLabel"); hint: Config.t("control.astroColorLoadHint"); value: Config.astrolabeColorLoad; onChanged: function(v){ Config.astrolabeColorLoad=v; Config.save() } }
-
-                            Text { text: Config.t("control.astroData"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 8 }
-                            Text { text: Config.t("control.astroRefreshLabel"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
-                            SegmentedWrap { options: root.astroRefreshOpts; value: String(Config.astrolabeRefresh); onPicked: function(k){ Config.astrolabeRefresh=parseFloat(k); Config.save() } }
-                            Text { text: Config.t("control.astroProcShown"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); topPadding: 4 }
-                            Segmented { options: root.astroCountOpts; value: String(Config.astrolabeTopCount); onPicked: function(k){ Config.astrolabeTopCount=parseInt(k); Config.save() } }
-                            Text { text: Config.t("control.astroProcSort"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); topPadding: 4 }
-                            Segmented { options: root.astroSortOpts; value: Config.astrolabeTopSort; onPicked: function(k){ Config.astrolabeTopSort=k; Config.save() } }
-
-                            Text { text: Config.t("control.astroDecor"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 8 }
-                            ToggleRow { label: Config.t("control.astroTickRingLabel"); hint: Config.t("control.astroTickRingHint"); value: Config.astrolabeTickRing; onChanged: function(v){ Config.astrolabeTickRing=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.astroActivityLabel"); hint: Config.t("control.astroActivityHint"); value: Config.astrolabeActivity; onChanged: function(v){ Config.astrolabeActivity=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.astroLinks"); value: Config.astrolabeLinks; onChanged: function(v){ Config.astrolabeLinks=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.astroHideBattery"); value: Config.astrolabeHideBattery; onChanged: function(v){ Config.astrolabeHideBattery=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.astroHistoryLabel"); hint: Config.t("control.astroHistoryHint"); value: Config.astrolabeHistory; onChanged: function(v){ Config.astrolabeHistory=v; Config.save() } }
-                        }
-                        // 8 Échelles — per-menu UI scale
-                        Column { visible: root.cat===8; width: parent.width; spacing: 4
-                            Info { text: Config.t("control.scalesInfo") }
-
-                            Text { text: Config.t("control.scalesMenuSize"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 6 }
-                            Repeater { model: root.menuList
-                                delegate: SliderRow { required property var modelData
-                                    label: modelData.label
-                                    from: 0.5; to: 2.0; suffix: "×"
-                                    value: (Config.menuScales, root.menuScaleOf(modelData.key))
-                                    onMoved: function(v){ root.setMenuScale(modelData.key, v) } } }
-                        }
-                        // 9 Notifications
-                        Column { visible: root.cat===9; width: parent.width; spacing: 4
-                            ToggleRow { label: Config.t("control.dnd"); value: Config.dnd; onChanged: function(v){ Config.dnd=v; Config.save() } }
-                            ToggleRow { label: Config.t("control.notifGroup"); hint: Config.t("control.notifGroupHint"); value: Config.notifGroup; onChanged: function(v){ Config.notifGroup=v; Config.save() } }
-                            SliderRow { label: Config.t("control.notifScale"); from: 0.5; to: 2.0; suffix: "×"; value: Config.notifScale; onMoved: function(v){ Config.notifScale=Math.round(v*20)/20; Config.save() } }
-
-                            Text { text: Config.t("control.dndScheduleTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 8 }
-                            Text { text: Config.t("control.dndUntil"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
-                            SegmentedWrap {
-                                options: [ { key:"30", label: Config.t("control.dndUntil30") },
-                                           { key:"60", label: Config.t("control.dndUntil1h") },
-                                           { key:"morning", label: Config.t("control.dndUntilMorning") },
-                                           { key:"clear", label: Config.t("control.dndUntilClear") } ]
-                                value: ""
-                                onPicked: function(k){
-                                    if (k === "clear") { LunarConsoleState.dndClear(); return }
-                                    if (k === "morning") {
-                                        var now = new Date(); var m = new Date(now); m.setHours(7,0,0,0)
-                                        if (m <= now) m.setDate(m.getDate()+1)
-                                        LunarConsoleState.dndFor(Math.round((m - now)/60000)); return
-                                    }
-                                    LunarConsoleState.dndFor(parseInt(k))
-                                }
-                            }
-                            Info { visible: LunarConsoleState.dndUntilActive
-                                   text: Config.t("control.dndUntilActive").replace("%1", Qt.formatDateTime(new Date(Config.dndUntil), "HH:mm")) }
-                            ToggleRow { label: Config.t("control.dndScheduleLabel"); hint: Config.t("control.dndScheduleHint"); value: Config.dndSchedule; onChanged: function(v){ Config.dndSchedule=v; Config.save() } }
-                            Row { visible: Config.dndSchedule; spacing: 12
-                                Column { spacing: 2
-                                    Text { text: Config.t("control.windowStart"); color: Qt.rgba(0.75,0.79,0.9,0.7); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                    TimeField { value: Config.dndStart; onCommitted: function(v){ Config.dndStart=v; Config.save() } }
-                                }
-                                Column { spacing: 2
-                                    Text { text: Config.t("control.windowEnd"); color: Qt.rgba(0.75,0.79,0.9,0.7); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                    TimeField { value: Config.dndEnd; onCommitted: function(v){ Config.dndEnd=v; Config.save() } }
-                                }
-                            }
-                            Info { text: Config.t("control.notifInfo") }
-                        }
-                        // 10 Verrouillage & Veille
-                        Column { visible: root.cat===10; width: parent.width; spacing: 4
-                            Text { text: Config.t("control.idleTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8 }
-                            ToggleRow { label: Config.t("control.screensaver"); value: Config.screensaver; onChanged: function(v){ Config.screensaver=v; Config.save() } }
-                            SliderRow { label: Config.t("control.idleScreensaverDelay"); from: 1; to: 30; suffix: " min"; value: Config.idleScreensaverMin; onMoved: function(v){ Config.idleScreensaverMin=Math.round(v); root.scheduleIdleApply() } }
-                            SliderRow { label: Config.t("control.idleLockDelay"); from: 1; to: 60; suffix: " min"; value: Config.idleLockMin; onMoved: function(v){ Config.idleLockMin=Math.round(v); root.scheduleIdleApply() } }
-                            SliderRow { label: Config.t("control.idleDpmsDelay"); from: 1; to: 60; suffix: " min"; value: Config.idleDpmsMin; onMoved: function(v){ Config.idleDpmsMin=Math.round(v); root.scheduleIdleApply() } }
-                            // test the screensaver without waiting for the idle timeout — close
-                            // Settings first, then enter after a beat (any input exits the saver,
-                            // so the click's own events must be long gone)
-                            Rectangle {
-                                width: idleTestT.implicitWidth + 22; height: 30; radius: 8
-                                color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                opacity: Config.screensaver ? 1 : 0.4
-                                Text { id: idleTestT; anchors.centerIn: parent; text: Config.t("control.idleTest"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(11) }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                            onClicked: { if (!Config.screensaver) return; root.close(); idleTestTimer.restart() } }
-                            }
-
-                            // ── night light ──
-                            Text { text: Config.t("control.nightTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 8 }
-                            SegmentedWrap {
-                                opacity: LunarConsoleState.nightAvailable ? 1 : 0.4
-                                options: [ { key:"off", label: Config.t("control.nightModeOff") },
-                                           { key:"manual", label: Config.t("control.nightModeManual") },
-                                           { key:"auto", label: Config.t("control.nightModeAuto") },
-                                           { key:"custom", label: Config.t("control.nightModeCustom") } ]
-                                value: Config.nightMode
-                                onPicked: function(k){ if (LunarConsoleState.nightAvailable) LunarConsoleState.setNightMode(k) }
-                            }
-                            Info { visible: !LunarConsoleState.nightAvailable; text: Config.t("control.nightUnavailable") }
-                            SliderRow { label: Config.t("control.nightTemp"); from: 2500; to: 6000; suffix: " K"; value: Config.nightTemp; onMoved: function(v){ Config.nightTemp=Math.round(v/100)*100; Config.save() } }
-                            Row { visible: Config.nightMode==="custom"; spacing: 12
-                                Column { spacing: 2
-                                    Text { text: Config.t("control.windowStart"); color: Qt.rgba(0.75,0.79,0.9,0.7); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                    TimeField { value: Config.nightStart; onCommitted: function(v){ Config.nightStart=v; Config.save() } }
-                                }
-                                Column { spacing: 2
-                                    Text { text: Config.t("control.windowEnd"); color: Qt.rgba(0.75,0.79,0.9,0.7); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
-                                    TimeField { value: Config.nightEnd; onCommitted: function(v){ Config.nightEnd=v; Config.save() } }
-                                }
-                            }
-                            Info { text: Config.t("control.nightInfo") }
-
-                            // ── capture & énergie ──
-                            Text { text: Config.t("control.captureTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 8 }
-                            ToggleRow { label: Config.t("control.keepAwakeLabel"); hint: Config.t("control.keepAwakeHint"); value: LunarConsoleState.keepAwake; onChanged: function(v){ LunarConsoleState.keepAwake = v } }
-                            Text { text: Config.t("control.recordTarget"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); topPadding: 4 }
-                            Segmented {
-                                options: [ { key:"focused", label: Config.t("control.recordTargetFocused") },
-                                           { key:"all", label: Config.t("control.recordTargetAll") },
-                                           { key:"region", label: Config.t("control.recordTargetRegion") } ]
-                                value: Config.recordTarget; onPicked: function(k){ Config.recordTarget=k; Config.save() }
-                            }
-                            Text { text: Config.t("control.recordFps"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); topPadding: 4 }
-                            Segmented {
-                                options: [ { key:"30", label:"30" }, { key:"60", label:"60" }, { key:"120", label:"120" } ]
-                                value: String(Config.recordFps); onPicked: function(k){ Config.recordFps=parseInt(k); Config.save() }
-                            }
-                            ToggleRow { label: Config.t("control.recordAudioLabel"); value: Config.recordAudio; onChanged: function(v){ Config.recordAudio=v; Config.save() } }
-                            Info { text: Config.t("control.recordInfo") }
-
-                            Text { text: Config.t("control.lockTitle"); color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.weight: Font.DemiBold; font.capitalization: Font.AllUppercase; font.letterSpacing: 1.8; topPadding: 8 }
-                            SliderRow { label: Config.t("control.lockBright"); from: 0.4; to: 1.6; suffix: "×"; value: Config.lockBackdropBright; onMoved: function(v){ Config.lockBackdropBright=Math.round(v*20)/20; Config.save() } }
-                            Text { text: Config.t("control.lockChibi"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); topPadding: 4 }
-                            Row { spacing: 8
-                                Rectangle {
-                                    width: 320; height: 30; radius: 8
-                                    color: Theme.indigo; border.color: chibiInput.activeFocus ? Theme.accent : Theme.panelBorder; border.width: 1
-                                    TextInput {
-                                        id: chibiInput
-                                        anchors { fill: parent; leftMargin: 10; rightMargin: 10 }
-                                        verticalAlignment: TextInput.AlignVCenter
-                                        text: Config.lockChibi
-                                        color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(11)
-                                        selectionColor: Qt.rgba(Theme.accent.r,Theme.accent.g,Theme.accent.b,0.35)
-                                        onAccepted: { Config.lockChibi = text.trim(); Config.save() }
-                                    }
-                                }
-                                Rectangle {
-                                    width: clrT.implicitWidth + 16; height: 30; radius: 8
-                                    color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                    visible: Config.lockChibi !== ""
-                                    Text { id: clrT; anchors.centerIn: parent; text: "✕"; color: Theme.rose; font.pixelSize: Theme.textMD }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { Config.lockChibi = ""; chibiInput.text = ""; Config.save() } }
-                                }
-                            }
-                            Info { text: Config.t("control.lockChibiHint") }
-                            // safe lock-screen preview (LockPreview overlay — no PAM, Escape
-                            // closes). Self-IPC: LockPreview's requestOpen auto-closes Settings.
-                            Rectangle {
-                                width: lockTestT.implicitWidth + 22; height: 30; radius: 8
-                                color: Theme.indigo; border.color: Theme.panelBorder; border.width: 1
-                                Text { id: lockTestT; anchors.centerIn: parent; text: Config.t("control.lockTest"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(11) }
-                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                            onClicked: Quickshell.execDetached(["qs","ipc","-c","selene","call","lockpreview","toggle"]) }
-                            }
-                            Info { text: Config.t("control.previewHint") }
+                            SelButton { id: back; y: leaf.height + 22; quiet: true; tint: Theme.rose; label: Config.t("control.pageReset"); onAct: root.resetPage()
+                                        visible: ["Weather", "Shortcuts", "Orbit", "About"].indexOf(root.ids[root.shown]) < 0 || root.ids[root.shown] === "Weather" }
                         }
                     }
+                }
+
+                // ── a question, or a Hyprland setting that is being tried: it goes back by itself unless kept ──
+                Rectangle {
+                    id: foot
+                    anchors { horizontalCenter: rFlick.horizontalCenter; bottom: rFlick.bottom; bottomMargin: 6 }
+                    readonly property bool trying: !root.question && HyprOptions.trying
+                    readonly property bool up: root.question !== null || HyprOptions.trying || HyprOptions.note !== ""
+                    visible: opacity > 0.01; opacity: up ? 1 : 0; z: 5
+                    Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: Theme.durFast } }
+                    width: does.width + 28; height: does.height + 16; radius: Theme.radiusCard; color: Theme.panelFill; border.color: Theme.tint(root.question ? Theme.rose : Theme.gold, 0.6); border.width: 1
+                    MouseArea { anchors.fill: parent }
+                    property string words: ""                    // kept while it fades
+                    readonly property string now: root.question ? root.question.text : HyprOptions.trying ? Config.t("control.trying") : HyprOptions.note
+                    onNowChanged: if (now) words = now
+                    Row { id: does; anchors.centerIn: parent; spacing: 10
+                        Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, rFlick.width - yes.width - no.width - 80); wrapMode: Text.WordWrap; text: foot.words
+                               color: root.question || HyprOptions.trying || HyprOptions.saved ? Theme.moonstone : Theme.rose; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
+                        SelButton { id: yes; visible: root.question !== null || HyprOptions.trying; anchors.verticalCenter: parent.verticalCenter; on: true; size: 28; tint: root.question ? Theme.rose : Theme.gold
+                                    label: root.question ? Config.t("control.yes") : Config.t("screens.keep").replace("%1", HyprOptions.secs); onAct: if (root.question) root.answer(true); else HyprOptions.keep() }
+                        SelButton { id: no; visible: yes.visible; anchors.verticalCenter: parent.verticalCenter; size: 28; label: root.question ? Config.t("control.cancel") : Config.t("screens.back"); onAct: if (root.question) root.answer(false); else HyprOptions.back() }
+                    }
+                    Timer { interval: 3500; running: !HyprOptions.trying && HyprOptions.note !== ""; onTriggered: HyprOptions.note = "" }
                 }
 
                 // ── scroll affordance — long chapters (Surfaces…) continue below the
@@ -2210,11 +1134,11 @@ PanelWindow {
                 // 30 px right margin so it never overlaps the flush-right toggles.
                 Item {
                     id: scrollRail
-                    anchors { top: rFlick.top; bottom: rFlick.bottom; right: rFlick.right; rightMargin: -12 }
+                    anchors { top: rFlick.top; bottom: rFlick.bottom; right: rFlick.right; rightMargin: -4 }
                     width: 3
                     visible: rFlick.contentHeight > rFlick.height
-                    opacity: rFlick.moving || railDrag.pressed ? 0.95 : 0.4
-                    Behavior on opacity { NumberAnimation { duration: 240 } }
+                    opacity: rFlick.moving || rollAnim.running || railDrag.pressed ? 0.95 : 0.4
+                    Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: Theme.durMed } }
                     Rectangle { anchors.fill: parent; radius: 1.5; color: Theme.tint(Theme.gold, 0.25) }
                     Rectangle {
                         id: railThumb
@@ -2230,10 +1154,22 @@ PanelWindow {
                         cursorShape: Qt.PointingHandCursor
                         function steer(my) {
                             var f = Math.max(0, Math.min(1, (my - 6 - railThumb.height / 2) / Math.max(1, scrollRail.height - railThumb.height)))
-                            rFlick.contentY = f * (rFlick.contentHeight - rFlick.height)
+                            rollAnim.stop(); rFlick.contentY = f * (rFlick.contentHeight - rFlick.height)
                         }
                         onPressed: function(e) { steer(e.y) }
                         onPositionChanged: function(e) { if (pressed) steer(e.y) }
+                    }
+                }
+                Rectangle {
+                    anchors { left: rFlick.left; right: rFlick.right; top: rFlick.top }
+                    height: 22
+                    enabled: false
+                    opacity: rFlick.contentY > 2 ? 1 : 0
+                    visible: opacity > 0.01
+                    Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: Theme.durMed } }
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: Theme.tint(Theme.ink, 0.95) }
+                        GradientStop { position: 1; color: "transparent" }
                     }
                 }
                 Rectangle {
@@ -2242,31 +1178,35 @@ PanelWindow {
                     enabled: false
                     visible: rFlick.contentHeight > rFlick.height
                     opacity: rFlick.atYEnd ? 0 : 1
-                    Behavior on opacity { NumberAnimation { duration: 240 } }
+                    Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: Theme.durMed } }
                     gradient: Gradient {
                         GradientStop { position: 0; color: "transparent" }
-                        GradientStop { position: 1; color: Qt.rgba(0.031,0.047,0.13,0.95) }
+                        GradientStop { position: 1; color: Theme.tint(Theme.ink, 0.95) }
                     }
                 }
             }
         }
 
-        // toast (e.g. "Raccourci mis à jour")
+        // toast (e.g. "Shortcut updated")
         Rectangle {
-            visible: root.toast !== ""
-            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 44 }
-            width: toastText.implicitWidth + 34; height: 34; radius: 17
-            color: Qt.rgba(0.031,0.047,0.13,0.97); border.color: Theme.accent; border.width: 1
-            Text { id: toastText; anchors.centerIn: parent; text: root.toast; color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(11) }
+            property string words: ""
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: focusItem.cardEnd - height - 16
+            opacity: root.toast ? 1 : 0; visible: opacity > 0.01
+            Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: Theme.durFast } }
+            width: toastText.implicitWidth + 34; height: Math.max(34, toastText.height + 14); radius: height / 2
+            color: Theme.tint(Theme.ink, 0.97); border.color: Theme.accent; border.width: 1
+            Text { textFormat: Text.PlainText; id: toastText; anchors.centerIn: parent; property string kept: ""; text: root.toast || kept; onTextChanged: if (root.toast) kept = root.toast; color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
         }
 
-        // footer keybind hints
-        Row {
-            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 14 }
-            spacing: 18
-            Text { text: root.cat===3 ? Config.t("control.footerShortcuts")
-                                      : Config.t("control.footerDefault")
-                   color: Qt.rgba(0.7,0.75,0.9,0.7); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10) }
+        // the keys that count now
+        HintLine {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: Math.min(parent.height - height - 8, focusItem.cardEnd + 16)
+            opacity: Math.max(0, root.prog * 2.5 - 1.5)            // it stands on the lake: last to come, first to go
+            text: Config.t(root.editingLine >= 0 || root.addCapturing ? "control.footerCapture" : root.question ? "control.footerQuestion" : root.onTrial && !root.typing ? "control.footerTrying"
+                         : tocSearch.activeFocus && root.searching ? "control.footerSearch" : root.typing && !tocSearch.activeFocus ? "control.footerTyping"
+                         : root.inPage ? (root.shown === root.keysPage ? "control.footerShortcuts" : "control.footerPage") : "control.footerDefault")
         }
     }
 }

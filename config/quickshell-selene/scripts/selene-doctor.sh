@@ -79,17 +79,35 @@ else warn "need jq + both lexicons to check parity - skipped"; fi
 # ── 4. shaders: every .frag has a baked .qsb, and none is stale ─────────────
 section "Shaders (.frag → .qsb)"
 shopt -s nullglob
+baked="$(mktemp)"
 for frag in "$SHELL_DIR"/shaders/*.frag; do
     qsb="$frag.qsb"
     if [ ! -f "$qsb" ]; then fail "missing bake: $(basename "$qsb") - run qsb (see docs/MODULES/shaders.md)"
+    elif [ -x /usr/lib/qt6/bin/qsb ]; then      # bake it again and compare: dates mean nothing after a git checkout
+        /usr/lib/qt6/bin/qsb --glsl "100es,120,150" --hlsl 50 --msl 12 -O "$frag" -o "$baked" >/dev/null 2>&1
+        if cmp -s "$baked" "$qsb"; then pass "$(basename "$frag") ✓ baked"; else warn "$(basename "$qsb") is not what $(basename "$frag") gives here (edited, or another Qt version) - rebake it"; fi
     elif [ "$frag" -nt "$qsb" ]; then warn "$(basename "$frag") newer than its .qsb - rebake before it ships"
     else pass "$(basename "$frag") ✓ baked"; fi
 done
 shopt -u nullglob
 
+# ── scripts that Hyprland or the shell start by path must be executable ─────
+section "Scripts can run"
+bad=""
+for f in "$SHELL_DIR"/scripts/*.sh "$SHELL_DIR"/scripts/*.py "$SHELL_DIR"/../hypr/scripts/*.sh "$HOME"/.config/hypr/scripts/*.sh; do
+    [ -f "$f" ] && [ ! -x "$f" ] && [ "$(head -c2 "$f")" = '#!' ] && bad="$bad $(basename "$f")"
+done
+if [ -n "$bad" ]; then fail "not executable:$bad - chmod +x them"; else pass "all executable"; fi
+
+# ── the pointer hyprland.lua asks for is built on each machine ──────────────
+section "Pointer"
+if [ -d "$HOME/.local/share/icons/Selene-cursors" ]; then pass "Selene-cursors is built"
+elif command -v xcursorgen >/dev/null && command -v rsvg-convert >/dev/null; then warn "Selene's pointer is not built - run scripts/build-cursor-theme.sh"
+else warn "Selene's pointer is not built - install xorg-xcursorgen and librsvg, then run scripts/build-cursor-theme.sh"; fi
+
 # ── 5. committed assets present & non-empty ─────────────────────────────────
 section "Assets"
-crit=( "assets/moon-surface.png" "overlays/StarCatalog.js" )
+crit=( "assets/painted/moon-relief.png" "overlays/StarCatalog.js" )
 for d in assets/ui assets/decor/selene assets/switcher assets/sounds; do
     n=$(find "$SHELL_DIR/$d" -type f 2>/dev/null | wc -l)
     if [ "$n" -gt 0 ]; then pass "$d ($n files)"; else fail "$d empty or missing"; fi
@@ -134,13 +152,19 @@ else warn "no IpcHandler targets found (grep pattern drift?)"; fi
 
 # ── 9. external tools (mirrors the shell's startup scan) ────────────────────
 section "External tools (Settings ▸ Integrations)"
-TOOLS=$(grep -A4 'property var toolList' "$SHELL_DIR/Config.qml" 2>/dev/null | grep -oE '"[a-z0-9-]+"' | tr -d '"')
-[ -z "$TOOLS" ] && TOOLS="nmcli curl jq playerctl cliphist wl-copy wl-paste gpu-screen-recorder pw-play grim slurp magick brightnessctl ddcutil gammastep awww linux-wallpaperengine hypridle hyprlock python3"
 found=""; missing=""
-for t in $TOOLS; do have "$t" && found="$found $t" || missing="$missing $t"; done
-[ -n "$found" ]   && printf '  %s●%s found:  %s\n'   "$GRN" "$RST" "${found# }"
-[ -n "$missing" ] && printf '  %s○%s absent: %s\n'   "$YEL" "$RST" "${missing# }"
-info "absent tools self-disable their feature - not a failure."
+while IFS='|' read -r _ cmd pkg _ label; do
+    [ -n "$cmd" ] || continue
+    case "$cmd" in
+        font:*) if fc-list "${cmd#font:}" 2>/dev/null | grep -q .; then found="$found, ${cmd#font:}"
+                else fail "font missing: ${cmd#font:} ($label) - install $pkg"; fi ;;
+        *) if have "$cmd"; then found="$found, $cmd"; else missing="$missing, $cmd ($pkg)"; fi ;;
+    esac
+done < <(grep -v '^#' "$SHELL_DIR/deps.list")
+printf '  %s●%s found:  %s\n' "$GRN" "$RST" "${found#, }"
+[ -n "$missing" ] && printf '  %s○%s absent: %s\n' "$YEL" "$RST" "${missing#, }"
+info "absent tools switch off their feature - not a failure."
+for f in DMSerifDisplay-Regular DMSans SpaceGrotesk; do [ -s "$SHELL_DIR/assets/fonts/$f.ttf" ] || fail "bundled font missing: assets/fonts/$f.ttf"; done
 have python3 && { python3 -c 'import PIL' 2>/dev/null && info "python-pillow present (themed-asset regen OK)" || warn "python-pillow missing - palette regen of themed assets will fail (bundled assets still work)"; }
 have python3 && { python3 -c 'import numpy' 2>/dev/null && info "python-numpy present (sky moon finder OK)" || warn "python-numpy missing - the aurora crown can't find the moon in a sky picture"; }
 

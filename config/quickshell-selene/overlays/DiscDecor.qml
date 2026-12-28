@@ -1,5 +1,6 @@
 import "."
 import QtQuick
+import QtQuick.Window
 
 // Disc decor — file-based ornaments for the 520px disc family, loaded from the
 // active decor pack (Config.decorPack → Config.decorUrl). Each slot is optional:
@@ -12,6 +13,9 @@ Item {
     property real discSize: 516
     property bool showRing: true    // a host with its own ring art (the launcher dial) turns these off
     property bool showFrame: true
+    // an item stays `visible` inside a closed panel's window, so ask the window itself:
+    // seven closed discs were spinning their rings all day
+    readonly property bool onScreen: visible && (root.Window.window ? root.Window.window.visible : false)
     readonly property string ringUrl:  showRing ? Config.decorUrl("rune-ring") : ""
     readonly property string frameUrl: showFrame ? Config.decorUrl("disc-frame") : ""
 
@@ -28,7 +32,7 @@ Item {
         sourceSize: Qt.size(width, height)
         opacity: 0.9
         RotationAnimation on rotation {
-            running: Motion.on && root.visible && root.ringUrl !== ""
+            running: Motion.on && root.onScreen && root.ringUrl !== ""
             loops: Animation.Infinite; from: 0; to: 360; duration: 180000
         }
     }

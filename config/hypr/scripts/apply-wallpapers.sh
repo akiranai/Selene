@@ -43,12 +43,13 @@ awww query 2>/dev/null | grep -oE '^: [^:]+' | sed 's/^: //' | while read -r out
                 "$SCRIPTS/apply-live-wallpaper.sh" "$out" "${path#we:}"; continue
             fi
             path="" ;;
+        selene:*) path="" ;;      # Selene paints it itself; the still picture lies underneath
     esac
 
     # static image (awww) - drop any stale live renderer left on this output first
     # (SIGCONT first so a power-saver-stopped renderer can actually be reaped)
-    pkill -CONT -f -- "linux-wallpaperengine.*screen-root $out" 2>/dev/null
-    pkill -f -- "linux-wallpaperengine.*screen-root $out" 2>/dev/null
+    pkill -CONT -f -- "linux-wallpaperengine.*screen-root $out( |\$)" 2>/dev/null
+    pkill -f -- "linux-wallpaperengine.*screen-root $out( |\$)" 2>/dev/null
     [ -z "$path" ] && [ -n "$default" ] && path="$DIR/$default"
     [ -z "$path" ] && continue
     [ -f "$path" ] || continue

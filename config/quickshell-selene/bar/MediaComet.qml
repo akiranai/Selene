@@ -1,12 +1,12 @@
 import QtQuick
 import QtQuick.Effects
+import QtQuick.Shapes
 import "."
+import ".."   // shell-root module: SlowPhase
 
-// MediaComet — bar-form MPRIS indicator, seated in a gold-trimmed capsule like
-// the bar's other chips. A mini rotating album-art vinyl, title — artist on one
-// line, and the comet progress track underneath. Hovering reveals ‹ ▶ › inline
-// transport; clicking elsewhere opens the Lunar Console (full visualizer).
-// Collapses to zero width when no media is active.
+// MediaComet — what plays, in the bar: a small record with the cover, a thin ring round it that fills as the song goes on, title and
+// artist beside it. Pointing at it brings ‹ ▶ › and the line to seek on; a click elsewhere opens the Console.
+// Collapses to zero width when there is nothing, or no room for it.
 Item {
     id: root
 
@@ -16,7 +16,8 @@ Item {
     property real progress: 0.0       // 0.0 - 1.0
     property bool playing: false
     property bool active: false       // false → collapse to 0 width
-    property color albumColor: Theme.starlight   // sampled from album art (palette fallback)
+    property color ink: Theme.moonstone
+    property real room: 9999          // what is free up to the next group
 
     signal cometClicked()
 
@@ -24,109 +25,89 @@ Item {
     readonly property var _p: LunarConsoleState.player
     readonly property string artUrl: _p ? (_p.trackArtUrl || "") : ""
 
-    height: 26
-    width: active ? capsule.width : 0
+    height: 30
+    width: active && room > 90 ? capsule.width : 0
     visible: width > 0
     clip: true
-    Behavior on width { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+    Behavior on width { enabled: Motion.on; NumberAnimation { duration: Motion.pace(260); easing.type: Easing.OutCubic } }
 
-    // frameless — content floats on the frosted strip; a whisper of backing only
-    // fades in on hover so the transport glyphs stay readable
-    Rectangle {
+    Item {
         id: capsule
-        height: 26; radius: 13
+        height: 30
         anchors.verticalCenter: parent.verticalCenter
-        width: 10 + 18 + 8 + textCol.width + (hov.hovered ? ctr.width + 10 : 0) + 12
-        color: Theme.tint(Theme.midnight, hov.hovered ? 0.5 : 0)
-        border.color: Qt.rgba(root.albumColor.r, root.albumColor.g, root.albumColor.b, hov.hovered ? 0.35 : 0)
-        border.width: 1
-        Behavior on color { ColorAnimation { duration: 160 } }
-        Behavior on border.color { ColorAnimation { duration: 160 } }
-        Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+        width: 26 + 9 + textCol.width + (hov.hovered ? ctr.width + 12 : 0) + 4
+        Behavior on width { enabled: Motion.on; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
 
         HoverHandler { id: hov }
         // base click — opens the Console; the transport glyphs sit on top
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.cometClicked() }
 
         Row {
-            x: 10
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 8
+            spacing: 9
 
-            // ── mini vinyl — album art in a spinning disc, album-tinted rim ──
+            // ── the record, turning while it plays, and round it how far the song is ──
             Item {
-                width: 18; height: 18
+                width: 26; height: 26
                 anchors.verticalCenter: parent.verticalCenter
-                // album-tinted glow breathing behind the vinyl while playing
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 34; height: 34; radius: 17
-                    color: Qt.rgba(root.albumColor.r, root.albumColor.g, root.albumColor.b, 0.16)
-                    visible: root.playing
-                    z: -1
-                    // same gate as the vinyl spin below, and snap back to rest when it
-                    // stops — otherwise the glow freezes mid-breath and pops on resume
-                    onVisibleChanged: if (!visible) scale = 1.0
-                    SequentialAnimation on scale {
-                        running: root.playing && root.active && Motion.on; loops: Animation.Infinite
-                        NumberAnimation { to: 1.18; duration: 1600; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 0.92; duration: 1600; easing.type: Easing.InOutSine }
+                Item {
+                    anchors.centerIn: parent; width: 20; height: 20
+                    SlowPhase { id: vinylSpin; period: 9000; running: root.playing && root.active && !Motion.covered }
+                    rotation: 360 * vinylSpin.p; opacity: root.playing ? 1 : 0.6
+                    Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: Motion.pace(300) } }
+                    Rectangle { anchors.fill: parent; radius: 10; color: Painted.sky[0]; antialiasing: true }
+                    Repeater { model: root.artUrl === "" ? 3 : 0
+                        Rectangle { required property int index; anchors.centerIn: parent; width: 19 - index * 4.5; height: width; radius: width / 2; color: "transparent"; border.color: Qt.alpha(root.ink, 0.30 - index * 0.06); border.width: 1; antialiasing: true } }
+                    Image {
+                        id: art
+                        anchors.fill: parent
+                        source: root.artUrl
+                        fillMode: Image.PreserveAspectCrop
+                        sourceSize: Qt.size(80, 80)
+                        asynchronous: true; smooth: true; mipmap: true
+                        visible: false
                     }
+                    Rectangle { id: artMask; anchors.fill: art; radius: width / 2; visible: false; layer.enabled: true }
+                    MultiEffect {
+                        anchors.fill: art; source: art
+                        maskEnabled: true; maskSource: artMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1       // without these two the round edge is cut hard
+                        visible: root.artUrl !== "" && art.status === Image.Ready
+                    }
+                    Rectangle { width: 4; height: 4; radius: 2; color: Painted.sky[0]; border.color: Qt.alpha(root.ink, 0.5); border.width: 0.6; anchors.centerIn: parent; antialiasing: true }   // spindle
                 }
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 24; height: 24; radius: 12
-                    color: Qt.rgba(root.albumColor.r, root.albumColor.g, root.albumColor.b, 0.20)
-                    visible: root.playing
-                    z: -1
+                Shape {
+                    anchors.fill: parent; preferredRendererType: Shape.CurveRenderer
+                    ShapePath { strokeColor: Qt.alpha(root.ink, 0.22); strokeWidth: 1.2; fillColor: "transparent"
+                        PathAngleArc { centerX: 13; centerY: 13; radiusX: 12; radiusY: 12; startAngle: 0; sweepAngle: 360 } }
+                    ShapePath { strokeColor: root.ink; strokeWidth: 1.7; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                        PathAngleArc { centerX: 13; centerY: 13; radiusX: 12; radiusY: 12; startAngle: -90; sweepAngle: Math.max(0.5, 360 * track.shownProg) } }
                 }
-                RotationAnimator on rotation {
-                    from: 0; to: 360; duration: 9000
-                    loops: Animation.Infinite
-                    running: root.playing && root.active && Motion.on
-                }
-                Rectangle {
-                    anchors.fill: parent; radius: 9
-                    color: Qt.rgba(root.albumColor.r, root.albumColor.g, root.albumColor.b, 0.22)
-                    border.color: Qt.rgba(root.albumColor.r, root.albumColor.g, root.albumColor.b, 0.75)
-                    border.width: 1
-                }
-                Image {
-                    id: art
-                    anchors.fill: parent; anchors.margins: 1.5
-                    source: root.artUrl
-                    fillMode: Image.PreserveAspectCrop
-                    sourceSize: Qt.size(36, 36)
-                    asynchronous: true; smooth: true
-                    visible: false
-                }
-                Rectangle { id: artMask; anchors.fill: art; radius: width / 2; visible: false; layer.enabled: true }
-                MultiEffect {
-                    anchors.fill: art; source: art
-                    maskEnabled: true; maskSource: artMask
-                    visible: root.artUrl !== "" && art.status === Image.Ready
-                }
-                Rectangle { width: 3.5; height: 3.5; radius: 1.75; color: Theme.void_; anchors.centerIn: parent }   // spindle
             }
 
             // ── title — artist + comet progress track ──
-            Column {
+            Item {
                 id: textCol
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 3
-                width: Math.max(110, Math.min(180, titleText.implicitWidth))
+                height: 30
+                readonly property int most: Math.max(40, Math.min(Theme.cfs(290), root.room - 40 - (hov.hovered ? ctr.width + 12 : 0)))
+                width: Math.min(most, Math.ceil(titleText.implicitWidth))
+                TextMetrics { id: both; font: titleText.font; text: root.artist === "" ? "" : (root.title || Config.t("bar.mediaUntitled")) + "  —  " + root.artist }
 
-                Text {
+                Text { textFormat: Text.PlainText
                     id: titleText
-                    width: parent.width
-                    text: [root.title || (root.active ? Config.t("bar.mediaUntitled") : ""), root.artist].filter(Boolean).join("  —  ")
-                    color: Theme.moonstone
-                    font { family: Theme.fontSans; pixelSize: Theme.textXS; weight: Font.Medium }
+                    width: parent.width; anchors.verticalCenter: parent.verticalCenter
+                    // the artist too when he fits: three letters of him say nothing
+                    text: both.text !== "" && both.advanceWidth <= textCol.most - 2 ? both.text : root.title || (root.active ? Config.t("bar.mediaUntitled") : "")
+                    color: root.ink; opacity: root.playing ? 1 : 0.7
+                    Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: Motion.pace(300) } }
+                    font { family: Theme.fontSans; pixelSize: Theme.textSM; weight: Font.Medium }
                     elide: Text.ElideRight
                 }
                 Item {
                     id: track
-                    width: parent.width; height: 3
+                    width: parent.width; height: 3; y: 25
+                    opacity: seekable && (hov.hovered || seekMa.scrub) ? 1 : 0; visible: opacity > 0.01
+                    Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 140 } }
                     // seek/scrub — the comet head follows the pointer while held;
                     // the actual MPRIS seek fires once on release (no seek spam)
                     readonly property bool seekable: !!root._p && root._p.canSeek && root._p.length > 0
@@ -136,7 +117,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: parent.width; height: track.lineH
                         Behavior on height { enabled: Motion.on; NumberAnimation { duration: 120 } }
-                        color: Qt.rgba(0.36, 0.55, 0.90, 0.30)
+                        color: Qt.alpha(root.ink, 0.22)
                     }
                     Rectangle {   // traveled — comet tail brightening toward the head
                         anchors.verticalCenter: parent.verticalCenter
@@ -144,28 +125,28 @@ Item {
                         Behavior on height { enabled: Motion.on; NumberAnimation { duration: 120 } }
                         gradient: Gradient {
                             orientation: Gradient.Horizontal
-                            GradientStop { position: 0.0;  color: Qt.rgba(root.albumColor.r, root.albumColor.g, root.albumColor.b, 0.10) }
-                            GradientStop { position: 0.55; color: Qt.rgba(root.albumColor.r, root.albumColor.g, root.albumColor.b, 0.45) }
-                            GradientStop { position: 1.0;  color: Qt.rgba(root.albumColor.r, root.albumColor.g, root.albumColor.b, 0.95) }
+                            GradientStop { position: 0.0;  color: Qt.alpha(root.ink, 0.10) }
+                            GradientStop { position: 0.55; color: Qt.alpha(root.ink, 0.45) }
+                            GradientStop { position: 1.0;  color: Qt.alpha(root.ink, 0.95) }
                         }
                     }
                     Rectangle {   // head glow
                         width: 9; height: 9; radius: 4.5
-                        color: Qt.rgba(root.albumColor.r, root.albumColor.g, root.albumColor.b, 0.35)
+                        color: Qt.alpha(root.ink, 0.35)
                         anchors.verticalCenter: parent.verticalCenter
                         x: parent.width * track.shownProg - width / 2
-                        Behavior on x { enabled: !seekMa.scrub; NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+                        Behavior on x { enabled: Motion.on && !seekMa.scrub; NumberAnimation { duration: Motion.pace(250); easing.type: Easing.OutCubic } }
                     }
                     Rectangle {   // comet head
                         id: cometHead
                         width: 5; height: 5; radius: 2.5
-                        color: Theme.moonstone
+                        color: root.ink
                         anchors.verticalCenter: parent.verticalCenter
                         x: parent.width * track.shownProg - width / 2
-                        Behavior on x { enabled: !seekMa.scrub; NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+                        Behavior on x { enabled: Motion.on && !seekMa.scrub; NumberAnimation { duration: Motion.pace(250); easing.type: Easing.OutCubic } }
                         SequentialAnimation { id: seekGlint
                             NumberAnimation { target: cometHead; property: "scale"; to: 2.0; duration: 90; easing.type: Easing.OutCubic }
-                            NumberAnimation { target: cometHead; property: "scale"; to: 1.0; duration: 220; easing.type: Easing.OutBack }
+                            NumberAnimation { target: cometHead; property: "scale"; to: 1.0; duration: Motion.pace(220); easing.type: Easing.OutCubic }
                         }
                     }
                     MouseArea {
@@ -174,16 +155,21 @@ Item {
                         visible: track.seekable
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        property bool scrub: false
+                        property bool scrub: false      // held, and after that until the player is there too: else the light went back for a moment
                         property real frac: 0
+                        readonly property real told: root.progress
+                        function there() { if (scrub && !pressed && Math.abs(told - frac) < 0.02) { settle.stop(); scrub = false } }
+                        onToldChanged: there()
+                        Timer { id: settle; interval: 1500; onTriggered: seekMa.scrub = false }
                         function fracAt(mx) { return Math.max(0, Math.min(1, mx / track.width)) }
-                        onPressed: function(e){ frac = fracAt(e.x); scrub = true }
-                        onPositionChanged: function(e){ if (scrub) frac = fracAt(e.x) }
+                        onPressed: function(e){ settle.stop(); frac = fracAt(e.x); scrub = true }
+                        onPositionChanged: function(e){ if (pressed) frac = fracAt(e.x) }
                         onReleased: {
-                            scrub = false
-                            if (track.seekable) { root._p.position = seekMa.frac * root._p.length; if (Motion.on) seekGlint.restart() }
+                            if (!track.seekable) { scrub = false; return }
+                            root._p.position = frac * root._p.length; if (Motion.on) seekGlint.restart()
+                            settle.restart(); there()
                         }
-                        onCanceled: scrub = false
+                        onCanceled: { settle.stop(); scrub = false }
                     }
                 }
             }
@@ -196,7 +182,7 @@ Item {
                 Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 140 } }
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 7
-                component TGlyph: Text {
+                component TGlyph: Text { textFormat: Text.PlainText
                     id: tg
                     property int cp: 0
                     property bool en: true
@@ -204,15 +190,15 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: String.fromCharCode(cp)
                     font.family: "Material Symbols Outlined"; font.pixelSize: 14
-                    font.variableAxes: ({ "FILL": 1, "wght": 500, "GRAD": 0, "opsz": 20 })
-                    color: !en ? Qt.rgba(0.75, 0.82, 1, 0.3) : (gh.hovered ? Theme.moonstone : root.albumColor)
+                    font.variableAxes: ({ "FILL": 1, "wght": 500, "GRAD": 0, "opsz": 20 }); renderType: Text.CurveRendering
+                    color: !en ? Theme.tint(Theme.mist, 0.3) : (gh.hovered ? Theme.moonstone : root.ink)
                     HoverHandler { id: gh; enabled: parent.en }
                     MouseArea { anchors.fill: parent; anchors.margins: -3; enabled: parent.en
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: { if (Motion.on) tgPulse.restart(); parent.hit() } }
                     SequentialAnimation { id: tgPulse
                         NumberAnimation { target: tg; property: "scale"; to: 1.35; duration: 70; easing.type: Easing.OutCubic }
-                        NumberAnimation { target: tg; property: "scale"; to: 1.0; duration: 160; easing.type: Easing.OutBack }
+                        NumberAnimation { target: tg; property: "scale"; to: 1.0; duration: 160; easing.type: Easing.OutCubic }
                     }
                 }
                 TGlyph { cp: 0xe045; en: !!root._p && root._p.canGoPrevious; onHit: if (root._p) root._p.previous() }

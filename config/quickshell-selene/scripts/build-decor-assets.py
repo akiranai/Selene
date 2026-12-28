@@ -9,7 +9,6 @@ Slots & display contexts (PNGs are 2x assets; canvas = display*2, SS=4 inside):
   disc-frame.png       867   DiscDecor frame, shown at discSize*1.12 (578) so the
                              rim lands on the 520-family radius 258 with margin
                              for outward glow/knobs/finial
-  corner-filigree.png  224   PanelDecor corners, shown at 56, top-left oriented
   divider.png          640x56  DecorDivider, PreserveAspectFit in a w x 14 box
   moon-cradle.png      248   bar moon pendant ring, shown at 62, rotating
 
@@ -168,42 +167,6 @@ def build_disc_frame():
     return img
 
 
-# ── corner-filigree: mirrored gold curls + gem stud (top-left oriented) ──
-def build_corner_filigree():
-    png = 224                        # shown at 56
-    W = png * SS
-    scale = W / 56
-    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-
-    # diagonal flourish: filament from the corner gem sweeping to a spiral curl,
-    # plus a smaller counter-curl on the other side of the diagonal
-    spiral = ak.curl_points(33 * scale, 33 * scale, 10.5 * scale, 2.2 * scale,
-                            turns=1.45, n=56, rot=math.radians(225))
-    main = [(11 * scale, 11 * scale), (18 * scale, 17 * scale),
-            (24 * scale, 24 * scale)] + spiral
-    sub = ak.curl_points(20 * scale, 33 * scale, 6 * scale, 1.6 * scale,
-                         turns=1.2, n=40, mirror=True, rot=math.radians(250))
-    sub = [(14 * scale, 19 * scale)] + sub
-    for pts, w in [(main, 1.6), (sub, 1.0)]:
-        img.alpha_composite(ak.glow_line((W, W), pts, GOLD, int(w * 2 * scale),
-                                         [(1.5 * scale, 70), (5 * scale, 38)], closed=False))
-        ImageDraw.Draw(img).line(pts, fill=GOLD + (225,), width=max(1, int(w * scale)),
-                                 joint="curve")
-
-    # edge filaments fading away from the corner (top + left)
-    taper_line(img, (10 * scale, 3 * scale), (54 * scale, 3 * scale), GOLD,
-               int(1.2 * scale), 1, 200, 0)
-    taper_line(img, (3 * scale, 10 * scale), (3 * scale, 54 * scale), GOLD,
-               int(1.2 * scale), 1, 200, 0)
-
-    # gem stud at the corner apex
-    d = ImageDraw.Draw(img)
-    diamond(d, 7 * scale, 7 * scale, 4 * scale, IVORY + (245,), GOLD_BRIGHT + (255,),
-            max(1, int(scale)))
-    img.alpha_composite(ak.point_flare((W, W), (7 * scale, 7 * scale), 6 * scale, CYAN, 120))
-    return img
-
-
 # ── divider: tapering filaments meeting at a tiny faceted gem ────────────
 def build_divider():
     png_w, png_h = 640, 56
@@ -292,7 +255,6 @@ def build_sky():
 
 
 ak.save(build_disc_frame(), OUT / "disc-frame.png", SS)
-ak.save(build_corner_filigree(), OUT / "corner-filigree.png", SS)
 ak.save(build_divider(), OUT / "divider.png", SS)
 ak.save(build_moon_cradle(), OUT / "moon-cradle.png", SS)
 _sky, _sky_ss, _sky_layers = build_sky()

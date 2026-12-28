@@ -1,4 +1,5 @@
 import "."
+import ".."
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
@@ -38,16 +39,24 @@ PanelWindow {
     Loader {
         id: faceLoader
         anchors.fill: parent
+        active: root.shown   // a whole lock screen, animating: only exists while it is being previewed
         source: Qt.resolvedUrl("LockContent.qml")
         onLoaded: {
             item.active = Qt.binding(function() { return root.shown })
             item.status = Qt.binding(function() { return root._status })
             item.submitted.connect(function() { root._status = Config.t("lock.checking"); previewClose.restart() })
+            item.unlocking = Qt.binding(function() { return root._leaving })
         }
     }
     property string _status: ""
+    property bool _leaving: false
+    property double _since: 0
+    Timer { id: previewGone; interval: 340; onTriggered: { root._since = Date.now(); letGo.start() } }      // as LockScreen does
+    Timer { id: letGo; interval: 8; repeat: true; triggeredOnStart: true; onTriggered: {
+        if (!Painted.covered && Date.now() - root._since < 860) return
+        stop(); root._leaving = false; root.close(); Painted.released() } }
     // in preview, "unlock" just closes after a beat (no auth)
-    Timer { id: previewClose; interval: 500; onTriggered: { root._status = ""; root.close() } }
+    Timer { id: previewClose; interval: 300; onTriggered: { root._status = ""; root._leaving = true; previewGone.restart(); Sounds.play("unlock") } }
 
     Item {
         anchors.fill: parent

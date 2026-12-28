@@ -2,7 +2,7 @@
 """build-switcher-assets.py - pre-rendered art for the Alt-Tab arcanum switcher
 (assets/switcher/). Supersampled rendering via artkit: crisp antialiased
 crystal rims with real gaussian glow, nebula interiors, star specks - the
-Genshin arcanum-collection card look that procedural QML Shapes can't reach.
+collection-card look that procedural QML Shapes can't reach.
 
 Palette-aware: every colour is the shipped literal re-expressed relative to its
 anchor token via rel() - the default palette reproduces the shipped pixels
@@ -396,8 +396,9 @@ def build_mote(r=8, ss=2):
     through both arcanum scenes."""
     W = r * 2 * ss
     c = W / 2
-    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    img.alpha_composite(ak.point_flare((W, W), (c, c), c * 0.9, rel("gold", (226, 185, 106)), 150))
+    # the glow ends inside the picture and is gold to its end (it was cut at the edge: a small dark square)
+    img = Image.new("RGBA", (W, W), rel("gold", (226, 185, 106)) + (0,))
+    img.putalpha(ak.point_flare((W, W), (c, c), c * 0.42, (0, 0, 0), 150).getchannel("A"))
     d = ImageDraw.Draw(img)
     cr = 0.9 * ss
     d.ellipse([c - cr, c - cr, c + cr, c + cr], fill=rel("gold", (250, 226, 170)) + (240,))

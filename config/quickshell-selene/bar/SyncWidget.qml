@@ -4,25 +4,27 @@ import Quickshell
 import QtQuick
 
 // SeleneSync pill — live RGB-lighting state from the selenesync.sock bridge
-// (SeleneSyncState). Shows a hue-breathing gem + the running effect name;
-// click toggles play/pause, wheel nudges brightness. Collapses to zero width
-// while the app is away, like the media comet, so the bar never shows a husk.
+// (SeleneSyncState). Shows a hue-breathing gem + the running effect name; the bar
+// lays the hand on it (click: play/pause, wheel: brightness) and shows its tip.
+// Collapses to zero width while the app is away, like the media comet, so the bar
+// never shows a husk.
 Rectangle {
     id: pill
+    property color ink: Theme.moonstone
+    property bool nameless: false      // no room for the name: only the gem
+    readonly property real nameRoom: active ? label.implicitWidth + 5 : 0
+    readonly property real goal: active ? (nameless ? 7 : 12 + label.implicitWidth) + 12 : 0
     readonly property bool active: Config.barSync && SeleneSyncState.available
+    readonly property string tip: (SeleneSyncState.playing ? "" : Config.t("bar.syncPaused") + " · ") + SeleneSyncState.brightness + "% · " + Config.t("bar.syncHint")
 
     visible: width > 1
-    width: active ? syncRow.implicitWidth + 12 : 0
+    width: goal
     height: 16; radius: 3
     clip: true
     color: Ornaments.engraved ? "transparent" : Theme.tint(Theme.gold, 0.10)   // engraved set: no chip boxes
     border.color: Theme.tint(Theme.gold, SeleneSyncState.playing ? 0.45 : 0.25)
     border.width: Ornaments.engraved ? 0 : 1
-    anchors.verticalCenter: parent.verticalCenter
-    Behavior on width { enabled: Motion.on; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-
-    HoverHandler { id: syncHov }
-    HoverHalo { hovered: syncHov.hovered; tint: Theme.gold; pad: 4 }
+    Behavior on width { enabled: Motion.on; NumberAnimation { duration: Motion.pace(260); easing.type: Easing.OutCubic } }
 
     Row {
         id: syncRow
@@ -32,47 +34,18 @@ Rectangle {
         // gem — slow hue waltz while playing, dim ember when paused
         Rectangle {
             id: gem
-            property real hue: 0
+            SlowPhase { id: hue; period: 12000; running: pill.active && SeleneSyncState.playing && !Motion.covered }
             width: 7; height: 7; radius: 3.5
             anchors.verticalCenter: parent.verticalCenter
-            color: SeleneSyncState.playing ? Qt.hsla(gem.hue, 0.75, 0.62, 1) : Theme.tint(Theme.gold, 0.5)
+            color: SeleneSyncState.playing ? Qt.hsla(hue.p, 0.75, 0.62, 1) : Theme.tint(Theme.gold, 0.5)
             border.color: Theme.tint(Theme.gold, 0.6); border.width: 0.5
-            NumberAnimation on hue {
-                from: 0; to: 1; duration: 12000
-                loops: Animation.Infinite
-                running: pill.active && SeleneSyncState.playing && Motion.on
-            }
         }
 
-        Text {
+        Text { textFormat: Text.PlainText; id: label; visible: !pill.nameless
             anchors.verticalCenter: parent.verticalCenter
             text: SeleneSyncState.effectName || Config.t("bar.syncIdle")
-            color: SeleneSyncState.playing ? Theme.crystalGlow : Theme.tint(Theme.crystalGlow, 0.55)
-            font.family: Theme.fontMono; font.pixelSize: Theme.textXS
-        }
-    }
-
-    MouseArea {
-        anchors.fill: parent
-        cursorShape: Qt.PointingHandCursor
-        onClicked: SeleneSyncState.togglePlay()
-        onWheel: function(w) {
-            SeleneSyncState.setBrightness(SeleneSyncState.brightness + (w.angleDelta.y > 0 ? 5 : -5))
-        }
-    }
-
-    // tooltip (below the strip, tray-tooltip style)
-    Rectangle {
-        visible: syncHov.hovered && pill.active
-        anchors.top: parent.bottom; anchors.topMargin: 8; anchors.horizontalCenter: parent.horizontalCenter
-        width: syncTip.implicitWidth + 16; height: 22; radius: 6
-        color: Theme.tint(Theme.midnight, 0.96); border.color: Theme.panelBorder; border.width: 1
-        z: 100
-        Text {
-            id: syncTip; anchors.centerIn: parent
-            text: (SeleneSyncState.playing ? "" : Config.t("bar.syncPaused") + " · ")
-                  + "☀ " + SeleneSyncState.brightness + "% · " + Config.t("bar.syncHint")
-            color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.textSM
+            color: pill.ink; opacity: SeleneSyncState.playing ? 1 : 0.55
+            font.family: Theme.fontSans; font.pixelSize: Theme.textXS
         }
     }
 }

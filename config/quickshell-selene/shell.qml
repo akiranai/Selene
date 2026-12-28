@@ -14,6 +14,8 @@ ShellRoot {
         function preview(): void { IdleState.enterPreview() }
     }
 
+    QtObject { readonly property string filter: ScreenFilter.now }      // wakes it: the filter in use comes back at login
+
     // (Screen-recording + keep-awake IPC live inside the LunarConsoleState singleton — that's
     //  where their state/functions are, and it isn't in shell.qml's root scope.)
 
@@ -40,8 +42,14 @@ ShellRoot {
     // so renderers start normally at login.
     QtObject {
         readonly property bool suspend: IdleState.active || lockScreen.engaged
-        onSuspendChanged: Quickshell.execDetached(
-            ["pkill", suspend ? "-STOP" : "-CONT", "-f", "linux-wallpaperengine"])
+        onSuspendChanged: {
+            Motion.covered = suspend   // the bar's ambient loops rest too
+        }
+        // on battery the live wallpaper holds its frame and the bar's slow motion takes longer steps
+        readonly property bool light: Laptop.onBattery && Config.batteryLight
+        onLightChanged: { Motion.ambientMs = light ? 50 : 27; Motion.light = light }
+        readonly property bool freezeWallpaper: suspend || light
+        onFreezeWallpaperChanged: Quickshell.execDetached(["pkill", freezeWallpaper ? "-STOP" : "-CONT", "-f", "^[^ ]*linux-wallpaperengine "])
     }
 
     // ── live-wallpaper lifecycle: hotplug re-apply + crash/orphan watchdog ──────────────────
@@ -78,9 +86,6 @@ ShellRoot {
             Item {
                 required property var modelData
                 // BarBackdrop before Bar → same Top layer, stacks behind the Bar content.
-                // (CursorTrailOverlay lives in its own late Variants block below —
-                // declaration order IS the same-layer stacking order, and the trail
-                // must render above the menus for live tuning.)
                 BarBackdrop { screen: modelData }
                 Bar         { screen: modelData }
                 IdleScreensaver { screen: modelData }
@@ -88,10 +93,16 @@ ShellRoot {
         }
     }
 
+    PaintedWallpapers {}     // the ones Selene paints itself
+    Moonrise {}              // wallpaper change, behind the windows
     CosmicBackdropWindow {}  // shared continuous nebula behind all carousel surfaces (Top layer)
     ArcanumSwitcher {}
     ConstellationLauncher {}
     LunarConsole {}
+    ExtensionDisc {}    // a disc brought by an extension
+    Connections { target: lockScreen; function onEngagedChanged() { OrbitState.emit(lockScreen.engaged ? "locked" : "unlocked", "") } }
+    Connections { target: LunarConsoleState; function onRecordingChanged() { OrbitState.emit(LunarConsoleState.recording ? "recording-start" : "recording-end", "") } }
+    Welcome {}          // first evening: language, screens, colours, wallpaper
     PowerMenu {}        // §4.12 radial power menu — reachable via `power toggle` IPC (bar power icon, console Éteindre)
     StatusPopovers {}   // Wi-Fi/Bluetooth/Audio dropdowns — single focusable surface, anchored under the bar pip
     BarFlyout {}        // hover slider flyouts (volume/mic/brightness) below the bar icons
@@ -104,21 +115,24 @@ ShellRoot {
     ShortcutsVisualizer {} // shortcuts cheat sheet — `shortcuts toggle` IPC (SUPER+H)
     Vision {} // quick palette picker — `vision toggle` IPC (SUPER+G)
     Clipboard {} // clipboard history — `clipboard toggle` IPC (SUPER+SHIFT+V)
+    Notebook {} // to-dos and notes — `notebook toggle` IPC (SUPER+B)
     Sigils {} // glyph/emoji picker — `sigils toggle` IPC (SUPER+.)
     Prisme {} // colour eyedropper — `prisme pick` IPC (SUPER+SHIFT+C)
+    Capture {}       // one selector for pictures, films, text, QR codes and colours — `capture open <mode>` IPC (Print)
+    CaptureCard {}   // …its result, bottom right
+    CaptureEditor {} // …arrows, blur, text on a picture (SUPER+SHIFT+A)
     Lunaison {} // moon-phase auto-accent controller — `lunaison toggle` IPC
     // bundled title face (OFL, assets/fonts/OFL.txt) — Theme.fontSerif "DM Serif Display"
     // otherwise falls back silently on systems without it installed
     FontLoader { source: Qt.resolvedUrl("assets/fonts/DMSerifDisplay-Regular.ttf") }
     FontLoader { source: Qt.resolvedUrl("assets/fonts/DMSerifDisplay-Italic.ttf") }
+    FontLoader { source: Qt.resolvedUrl("assets/fonts/DMSans.ttf") }
+    FontLoader { source: Qt.resolvedUrl("assets/fonts/SpaceGrotesk.ttf") }
     Astrolabe {}        // system monitor as celestial orbits — `astrolabe toggle` IPC (SUPER+M)
     SkyChart {}         // live astronomical sky dome — `skychart toggle` IPC
     Meteore {}          // weather as a time-disc — `meteore toggle` IPC
     CarouselNav {}        // clickable ◂ ▸ side arrows when a carousel surface is open
-    // per-screen trail windows (desktop) + ONE nav-style modal companion: a fresh
-    // nil-output surface mapped 70ms after a modal opens lands on the focused monitor
-    // ABOVE the menu — the only way to beat Hyprland's bottom-pinned startup surfaces
-    // (see CursorTrailOverlay.modalMode).
+    // the cursor's trail, one window per screen; hyprland.lua keeps it above the menus (layer rule "selene-trail")
     Variants {
         model: Quickshell.screens
         Item {
@@ -126,7 +140,6 @@ ShellRoot {
             CursorTrailOverlay { screen: modelData }
         }
     }
-    CursorTrailOverlay { modalMode: true }
     CarouselTransition {} // smoke-dissolve curtain for Ctrl+◂/▸ surface navigation (last = on top)
     OSD {}
     PolkitDialog {} // polkit authentication agent (Quickshell 0.3) — privilege prompts as a Selene panel
@@ -134,4 +147,5 @@ ShellRoot {
                   // Engaged via `lock lock` IPC (hypridle lock_cmd → SUPER+L / idle / before-sleep);
                   // releases ONLY on PAM success — no unlock IPC (the old bypass is gone).
     LockPreview {} // safe non-locking preview of the lock visuals — `lockpreview toggle` IPC.
+    LockDawn {}    // after unlocking: the painted night parts above the desktop
 }

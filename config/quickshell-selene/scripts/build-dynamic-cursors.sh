@@ -18,8 +18,27 @@ else
     git clone --depth 1 "$REPO" "$SRC"
 fi
 
+# Always from clean: pacman installs Hyprland's headers with their packaging-time dates,
+# so make sees nothing newer than the old objects and would relink a plugin still
+# Refuse to install a plugin built for another Hyprland. Hyprland compares the commit hash
+# and each hypr* library version compiled into the plugin; those are string literals in
+# the .so, so every one from the installed headers must be present.
+check_stamp() {  # check_stamp <plugin.so>
+    local h=/usr/include/hyprland/src/version.h have want
+    have="$(strings "$1")"
+    for want in $(sed -n 's/^#define \(GIT_COMMIT_HASH\|AQUAMARINE_VERSION\|HYPRUTILS_VERSION\|HYPRGRAPHICS_VERSION\|HYPRCURSOR_VERSION\|HYPRLANG_VERSION\) *"\(.*\)"/\2/p' "$h"); do
+        if ! grep -qxF "$want" <<<"$have"; then
+            echo "built plugin does not match the installed Hyprland (missing $want) - not installing" >&2
+            exit 1
+        fi
+    done
+}
+
+# stamped with the previous version (Hyprland then refuses it: "version mismatch").
+make -C "$SRC" clean
 make -C "$SRC" all
 
+check_stamp "$SRC/out/dynamic-cursors.so"
 mkdir -p "$OUT"
 install -m 644 "$SRC/out/dynamic-cursors.so" "$OUT/dynamic-cursors.so"
 echo "installed: $OUT/dynamic-cursors.so"

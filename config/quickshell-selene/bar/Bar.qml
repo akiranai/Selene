@@ -16,20 +16,17 @@ PanelWindow {
     // shell.qml sets 'Bar { screen: modelData }' which writes to PanelWindow.screen directly.
     color: "transparent"
     anchors { top: true; left: true; right: true }
-    // Moon centre sits ON the gold hairline (y = barHeight = 30).
-    // Moon top = barHeight - 23 = 7 px (inside bar, no clipping).
-    // Moon bottom = barHeight + 23 = 53 px.
-    // Halo bottom ≈ barHeight + 28 = 58 (up to ~68 under a strong music pulse),
-    // sparkle bottom ≈ barHeight + 31 = 61, glint-ring peak radius ≈ 28.5 (≤ the 30 px
-    // above the centre — the top edge is the SCREEN edge and cannot be extended).
-    // +40 gives 70 px total so the animated rings clear the bottom surface edge.
-    // exclusiveZone stays at barHeight so windows are only pushed down by the visual strip.
+    // The moon hangs before the lower edge of the strip, its middle on the twig (y = barHeight), 7 px below the edge of the screen;
+    // moon and blossoms need 40 px of room below the strip. exclusiveZone stays at barHeight: only the strip pushes windows down.
     implicitHeight: Theme.barHeight + 40
     exclusiveZone: Theme.barHeight
     WlrLayershell.namespace: "selene:bar"
-    // Input only on the strip + the moon. Without a mask the transparent 40 px below the strip
-    // swallowed clicks on the top ~20 px of every window under it (menu bars, tabs, CSD buttons)
-    // — windows start at barHeight + gaps_out = 50, the surface ends at 70.
+    // only for the tenth of a second between calling a menu and its window
+    WlrLayershell.keyboardFocus: ear.on ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    EarlyKeys { id: ear; screen: bar.screen }
+    // Input only on the strip and the moon. Without a mask the
+    // transparent 40 px below the strip swallowed clicks on the top ~20 px of every window under it (menu bars,
+    // tabs, CSD buttons) — windows start at barHeight + gaps_out = 50, the surface ends at 70.
     mask: Region { Region { item: barStrip } Region { item: moonWidget } }
 
     // Status popovers are now a separate focusable surface (overlays/StatusPopovers.qml)
@@ -40,13 +37,14 @@ PanelWindow {
     // the moon pendant descends into its seat. Re-runs when LockScreen bumps ModalState.dawn.
     property real wake: 0
     NumberAnimation { id: wakeAnim; target: bar; property: "wake"; from: 0; to: 1; duration: Math.round(900 / Math.max(0.25, Config.animSpeed)); easing.type: Easing.OutCubic }
-    Component.onCompleted: { if (Config.animations) wakeAnim.restart(); else wake = 1 }
+    Component.onCompleted: { PopoverManager.bars = PopoverManager.bars.concat([bar]); if (Config.animations) wakeAnim.restart(); else wake = 1 }
+    Component.onDestruction: PopoverManager.bars = PopoverManager.bars.filter(function(b) { return b !== bar })
     Connections { target: ModalState; function onDawnChanged() { if (Config.animations) wakeAnim.restart() } }
     function wakeP(k) { var t = Math.max(0, Math.min(1, (wake - k * 0.18) / 0.55)); return 1 - Math.pow(1 - t, 3) }
 
     // …and the sleep counterpart — the clusters dim right→left under the
     // screensaver's 900ms fade-in (wake runs backwards through the same curve)
-    NumberAnimation { id: sleepAnim; target: bar; property: "wake"; to: 0; duration: 700; easing.type: Easing.InCubic }
+    NumberAnimation { id: sleepAnim; target: bar; property: "wake"; to: 0; duration: Motion.pace(700); easing.type: Easing.InCubic }
     Connections {
         target: IdleState
         function onActiveChanged() {
@@ -62,18 +60,56 @@ PanelWindow {
         function onActiveChanged() { if (Motion.on && !Effects.gamesActive && !IdleState.active) moonWidget.glint(Theme.starlight) }
     }
 
-    // shared hover tooltip — one idiom for every pip (below the strip, fades in)
-    component PipTip: Rectangle {
+    function call(menu) { Quickshell.execDetached(["timeout", "3", "qs", "ipc", "-c", "selene", "call", menu, "toggle"]) }
+
+    // ── what every mark has in common: the light under the hand, its tip, and the whole height of the strip to press, so
+    // that it is also hit at the very edge of the screen ──
+    component Touch: MouseArea {
+        id: touch
         property string tip: ""
-        property bool on: false
-        visible: opacity > 0.01
-        opacity: on ? 1 : 0
-        Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 140 } }
-        anchors.top: parent.bottom; anchors.topMargin: 8; anchors.horizontalCenter: parent.horizontalCenter
-        width: pipTipText.implicitWidth + 16; height: 22; radius: 6
-        color: Theme.tint(Theme.midnight, 0.96); border.color: Theme.panelBorder; border.width: 1
-        z: 100
-        Text { id: pipTipText; anchors.centerIn: parent; text: parent.tip; color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.textSM }
+        property string slider: ""       // instead of a tip the slider that hangs below it (FlyoutManager)
+        property color tint: Theme.crystal
+        property real strength: 0.38
+        property int wide: 6             // how far it reaches to both sides
+        property bool still: false       // a press does nothing
+        signal act()
+        signal other()                   // right button
+        signal middle()
+        anchors { fill: parent; leftMargin: -wide; rightMargin: -wide; topMargin: -Math.max(0, (Theme.barHeight - parent.height) / 2); bottomMargin: anchors.topMargin }
+        hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        cursorShape: still ? Qt.ArrowCursor : Qt.PointingHandCursor
+        onPressed: bar.tipFor = null
+        onClicked: function(e) { if (e.button === Qt.RightButton) other(); else if (e.button === Qt.MiddleButton) middle(); else act() }
+        onContainsMouseChanged: {
+            if (slider !== "") { if (containsMouse) FlyoutManager.open(slider, bar.pipX(parent), bar.screen); else FlyoutManager.requestClose(slider) }
+            else if (!containsMouse) { if (bar.tipFor === touch) bar.tipFor = null } else if (!bar.hanging) bar.tipFor = touch
+        }
+        onWheel: function(w) { if (slider !== "") FlyoutManager.nudge(slider, w); else w.accepted = false }
+        HoverHalo { parent: touch.parent; hovered: touch.containsMouse; pressed: touch.pressed && !touch.still; tint: touch.tint; pad: 6; strength: touch.strength }
+    }
+
+    // ── tips: one box for all. It comes when the hand has rested on a mark for a moment and then goes with it from mark to mark;
+    // it stays inside the screen, and away while something hangs from the bar, until the hand comes back ──
+    readonly property bool hanging: PopoverManager.active !== "" || TrayMenuState.open
+    onHangingChanged: if (hanging) tipFor = null
+    property Item tipFor: null
+    property bool rested: false
+    onTipForChanged: { tipWait.stop(); if (!tipFor) { rested = false; return } tipBox.say(); if (tipBox.opacity > 0) rested = true; else tipWait.restart() }
+    Timer { id: tipWait; interval: 450; onTriggered: bar.rested = true }
+    Connections { target: bar.tipFor; function onTipChanged() { tipBox.say() } }
+    Rectangle {
+        id: tipBox
+        property real mid: 0
+        function say() { if (bar.tipFor.tip === "") return; tipText.text = bar.tipFor.tip; mid = bar.pipX(bar.tipFor.parent) }      // it keeps its words while it fades
+        visible: opacity > 0
+        opacity: bar.rested && bar.tipFor && bar.tipFor.tip !== "" ? 1 : 0
+        Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: Theme.durFast } }
+        readonly property real off: mid - bar.width / 2      // clock and temperature: beside the moon, not over it
+        z: 200; y: Theme.barHeight + 8
+        x: Math.round(Math.max(off > 30 ? bar.width / 2 + 36 : 8, Math.min((off < -30 ? bar.width / 2 - 36 : bar.width - 8) - width, mid - width / 2)))
+        width: tipText.width + 16; height: Math.max(22, tipText.height + 5); radius: 6
+        color: Theme.panelFill; border.color: Theme.panelBorder; border.width: 1
+        Text { textFormat: Text.PlainText; id: tipText; anchors.centerIn: parent; width: Math.min(implicitWidth, bar.width / 3); elide: Text.ElideRight; color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.textSM }
     }
 
 
@@ -86,25 +122,14 @@ PanelWindow {
     readonly property int  volumePct: Math.round(LunarConsoleState.volume * 100)
     readonly property bool volumeMuted: LunarConsoleState.muted
     property string kbLayout: "BE"
-    property string tempText: "--°"
-    property int    wxCode: -1      // WMO weather code (-1 = unknown)
-    property bool   wxIsDay: true   // Open-Meteo is_day → day/night glyph
-    property real   wxWind: 0       // wind speed (km/h)
-    property real   wxFeels: 0      // apparent temperature
-    // day/night-aware condition glyph — same vocabulary as WeatherData.decode(), moon at night
-    function wxGlyph(c, day) {
-        if (c < 0) return ""
-        if (c <= 1)                return day ? "☀" : "☾"     // clear / mostly clear
-        if (c === 2)               return day ? "⛅" : "☁"     // partly cloudy
-        if (c === 3)               return "☁"
-        if (c === 45 || c === 48)  return "▒"                  // fog
-        if (c >= 51 && c <= 67)    return "☂"                  // drizzle / rain
-        if (c >= 71 && c <= 77)    return "❄"                  // snow
-        if (c >= 80 && c <= 82)    return "☂"                  // showers
-        if (c >= 85 && c <= 86)    return "❄"                  // snow showers
-        if (c >= 95)               return "⚡"                  // thunderstorm
-        return "☁"
-    }
+    // weather: fetched once for every bar (WeatherData), "--" until it answers
+    readonly property string tempText: WeatherData.live ? Math.round(WeatherData.temp) + "°" + (Config.weatherUnit === "fahrenheit" ? "F" : "C") : "--°"
+    readonly property int    wxCode: WeatherData.live ? WeatherData.code : -1      // WMO weather code (-1 = unknown)
+    readonly property bool   wxIsDay: WeatherData.isDay
+    readonly property real   wxWind: WeatherData.windSpeed                          // km/h
+    readonly property real   wxFeels: Math.round(WeatherData.feels)
+    // the weather's sign, at night with a moon
+    function wxSign(c, day) { return c < 0 ? "" : c < 2 ? (day ? "\ue81a" : "\uf159") : c === 2 ? (day ? "\uf172" : "\uf174") : c === 3 ? "\uf15c" : c < 50 ? "\ue818" : c > 94 ? "\uebdb" : (c > 70 && c < 78) || c === 85 || c === 86 ? "\ue2cd" : "\uf176" }
 
     // clock — every second (also chimes the moon pendant on the hour)
     property int _lastHour: -1
@@ -118,7 +143,7 @@ PanelWindow {
             bar.clock = Qt.formatDateTime(now, f)
             var h = now.getHours()
             if (bar._lastHour >= 0 && h !== bar._lastHour && Motion.on && !Effects.gamesActive)
-                moonWidget.glint(Theme.starlight)
+                { moonWidget.glint(Theme.starlight); bar.run(Theme.starlight) }
             bar._lastHour = h
         }
     }
@@ -129,7 +154,7 @@ PanelWindow {
         target: JournalState
         function onUnreadChanged() {
             if (JournalState.unread > bar._lastUnread && Motion.on && !Effects.gamesActive)
-                moonWidget.glint(Theme.gold)
+                { moonWidget.glint(Theme.gold); bar.run(Theme.gold) }
             bar._lastUnread = JournalState.unread
         }
     }
@@ -152,15 +177,6 @@ PanelWindow {
         printErrors: false
         onFileChanged: { reload(); kbRefresh.restart() }
     }
-
-    // weather — every 15 min (gated: no curl → no fetch, readout stays "--")
-    Timer {
-        interval: 900000; running: Config.barWeather && Config.has("curl"); repeat: true; triggeredOnStart: true
-        onTriggered: weatherProc.running = true
-    }
-    // retry sooner if a fetch failed (e.g. Open-Meteo 502 / transient network) so the bar
-    // recovers within a minute instead of waiting out the 15-min cycle on "--"
-    Timer { id: weatherRetry; interval: 60000; repeat: false; onTriggered: weatherProc.running = true }
 
     // keyboard layout: hypr/scripts/keyboard-layout.sh --current gives a code (be, us…, or ja
     // when fcitx5's Mozc is on); without the script, the main keyboard's xkb keymap name.
@@ -185,59 +201,18 @@ PanelWindow {
         }
     }
 
-    // temperature — Open-Meteo, location + unit from Config (Météore chapter of Selene Control)
-    Process {
-        id: weatherProc
-        property bool gotReading: false
-        command: ["sh", "-c",
-            "curl -sf 'https://api.open-meteo.com/v1/forecast?latitude=" + Config.weatherLat
-              + "&longitude=" + Config.weatherLon
-              + "&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m&temperature_unit=" + Config.weatherUnit
-              + "' | jq -r '\"\\(.current.temperature_2m)|\\(.current.weather_code)|\\(.current.is_day)|\\(.current.wind_speed_10m)|\\(.current.apparent_temperature)\"'"]
-        stdout: SplitParser {
-            onRead: function(line) {
-                var p = line.split("|")
-                var t = parseFloat(p[0])
-                if (!isNaN(t)) {
-                    bar.tempText = Math.round(t) + "°" + (Config.weatherUnit === "fahrenheit" ? "F" : "C")
-                    bar.wxCode  = parseInt(p[1]); bar.wxIsDay = (p[2] === "1")
-                    bar.wxWind  = Math.round(parseFloat(p[3])); bar.wxFeels = Math.round(parseFloat(p[4]))
-                    weatherProc.gotReading = true
-                }
-            }
-        }
-        // if nothing parsed (API down / offline), keep the last value and retry in 60s
-        onExited: { if (!weatherProc.gotReading) weatherRetry.restart(); weatherProc.gotReading = false }
-    }
-    // re-fetch when the location or unit changes
-    Connections {
-        target: Config
-        function onWeatherLatChanged()  { weatherProc.running = true }
-        function onWeatherLonChanged()  { weatherProc.running = true }
-        function onWeatherUnitChanged() { weatherProc.running = true }
-    }
-
-    // ── strip — now just a layout anchor + the gold hairline. The frosted tint comes from
-    // the separate BarBackdrop surface (selene:barbg) behind this transparent content
-    // surface; this strip stays transparent so the frosted glass shows through.
+    // ── the strip. Its frosted ground is a surface of its own (BarBackdrop.qml); along its lower edge runs a blossoming twig.
+    // With the classic ornaments it is a fine golden line instead. ──
+    readonly property bool twigs: Ornaments.engraved
+    readonly property color calm: Painted.ink      // signs at rest; gold: on, rose: needs you
+    readonly property color faint: Qt.alpha(calm, 0.42)
     Rectangle {
         id: barStrip
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        height: Theme.barHeight
-        color: "transparent"
-        clip: false
-        // gold hairline — brightest beneath the moon pendant, fading toward the
-        // strip ends (the lit-horizon-under-the-book treatment)
-        Engraved {     // engraved set: a fine rule with a tick scale (every 12 px, long every 48)
-            visible: Ornaments.engraved
-            anchors.bottom: parent.bottom; width: parent.width; height: 8
-            piece: "bar-rule"; mode: "three"; border: 0; tile: "repeat"   // whole 48 px tiles: ticks stay on pixel columns
-            opacity: 0.9
-        }
+        anchors { top: parent.top; left: parent.left; right: parent.right }
+        height: Theme.barHeight; color: "transparent"
+        MouseArea { anchors.fill: parent; enabled: PopoverManager.active !== "" || TrayMenuState.open; onClicked: { PopoverManager.close(); TrayMenuState.close() } }     // beside the icons: what hangs from the bar closes
         Rectangle {
-            visible: !Ornaments.engraved
+            visible: !bar.twigs
             anchors.bottom: parent.bottom; width: parent.width; height: 1
             gradient: Gradient {
                 orientation: Gradient.Horizontal
@@ -248,889 +223,718 @@ PanelWindow {
                 GradientStop { position: 1.0;  color: Theme.tint(Theme.gold, 0.12) }
             }
         }
-
-        // ── angled end borders — diagonal gold caps closing the strip at each end,
-        // with a fainter echo line (same language as the pedestal arcs)
-        component EndCap: Shape {
-            property bool flip: false
-            width: 46; height: Theme.barHeight
-            anchors.verticalCenter: parent.verticalCenter
-            antialiasing: true; preferredRendererType: Shape.CurveRenderer
-            transform: Scale { xScale: flip ? -1 : 1; origin.x: 23 }
-            opacity: bar.wakeP(flip ? 2 : 0)
-            ShapePath {
-                strokeColor: Theme.tint(Theme.gold, 0.6); strokeWidth: 1
-                fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                startX: 44; startY: Theme.barHeight - 1
-                PathLine { x: 16; y: 1 }
-            }
-            ShapePath {
-                strokeColor: Theme.tint(Theme.gold, 0.32); strokeWidth: 1
-                fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                startX: 34; startY: Theme.barHeight - 1
-                PathLine { x: 6; y: 1 }
-            }
+    }
+    // under the twig: the shadow of the strip's edge, and the edge itself, light where the moon hangs
+    Rectangle {
+        visible: bar.twigs; z: -5; y: Theme.barHeight - 1; width: parent.width; height: 9
+        gradient: Gradient {
+            GradientStop { position: 0.0; color: "transparent" }
+            GradientStop { position: 0.14; color: Qt.alpha(Painted.sky[0], 0.36) }
+            GradientStop { position: 0.45; color: Qt.alpha(Painted.sky[0], 0.12) }
+            GradientStop { position: 1.0; color: "transparent" }
         }
-        EndCap { anchors.left: parent.left }
-        EndCap { anchors.right: parent.right; flip: true }
+    }
+    Rectangle {
+        id: rim
+        readonly property color pale: Qt.tint(Painted.sky[2], Qt.alpha(Painted.tones[2], 0.45))
+        readonly property real near: 260 / Math.max(1, width)       // how far the moon's light reaches
+        visible: bar.twigs; z: -5; y: Theme.barHeight; width: parent.width; height: 1
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0.0; color: Qt.alpha(rim.pale, 0.10) }
+            GradientStop { position: Math.max(0.01, 0.5 - 2 * rim.near); color: Qt.alpha(rim.pale, 0.14) }
+            GradientStop { position: Math.max(0.02, 0.5 - 0.7 * rim.near); color: Qt.alpha(rim.pale, 0.24) }
+            GradientStop { position: 0.5; color: Qt.alpha(rim.pale, 0.40) }
+            GradientStop { position: Math.min(0.98, 0.5 + 0.7 * rim.near); color: Qt.alpha(rim.pale, 0.24) }
+            GradientStop { position: Math.min(0.99, 0.5 + 2 * rim.near); color: Qt.alpha(rim.pale, 0.14) }
+            GradientStop { position: 1.0; color: Qt.alpha(rim.pale, 0.10) }
+        }
     }
 
-    // ── LEFT cluster: wifi · volume · kb chip ───────────────────────────
-    // Anchor to barStrip (not parent) so the cluster stays in the 30 px visual strip
-    // even though the PanelWindow surface is now taller to accommodate the moon pendant.
+    // the twig: out of the moon to both sides, and in from both ends of the bar. Blossoms hang before the moon too. News runs along it as a light.
+    SlowPhase { id: tide; wrap: false; rate: 1; running: bar.twigs && !Effects.gamesActive && !Motion.covered }
+    property real gleam: 0
+    property color news: Theme.gold
+    function run(tint) { news = tint; gleaming.restart() }
+    NumberAnimation { id: gleaming; target: bar; property: "gleam"; from: 0; to: 1; duration: Motion.pace(1500); easing.type: Easing.OutSine; onStopped: bar.gleam = 0 }
+    component Twig: ShaderEffect {
+        id: twig
+        property string piece: ""
+        property var source: Image { source: twig.visible ? Quickshell.shellPath("assets/painted/bar-twig-" + twig.piece + ".png") : ""; smooth: true; mipmap: true }
+        property size res: Qt.size(width, height)
+        property real from: x - bar.width / 2
+        property real dir: 1
+        property real root: 0
+        property real time: 200 + tide.p
+        property real flash: bar.gleam
+        property real far: bar.width * 0.56
+        property real grown: bar.wake
+        property color shade: Painted.tones[0]
+        property color mid: Painted.tones[1]
+        property color light: Painted.tones[2]
+        property color glass: Painted.sky[0]
+        property color haze: Painted.sky[2]
+        property color gold: Theme.gold
+        property color ink: bar.calm
+        property color news: bar.news
+        visible: bar.twigs; z: -4
+        fragmentShader: Quickshell.shellPath("shaders/bar-twig.frag.qsb")
+    }
+    Twig { piece: "mid"; width: 700; height: 70; x: Math.round(bar.width / 2 - 350); root: 0.5 }
+    Twig { piece: "end"; width: 380; height: 60; y: Theme.barHeight - 26 }
+    Twig { piece: "end"; width: 380; height: 60; y: Theme.barHeight - 26; x: bar.width - width; dir: -1 }
+    Twig { piece: "front"; width: 76; height: 56; x: Math.round(bar.width / 2 - 47); y: Theme.barHeight - 12; z: 11; root: 0.5; opacity: bar.wakeP(1) }
+    // now and then a petal lets go
+    Rectangle {
+        readonly property real p: Math.min(1, breeze.p * 11)
+        readonly property int turn: Math.floor(tide.p / 43)
+        readonly property var spots: [-104, 118, 40 - bar.width / 2, -152, bar.width / 2 - 190, 202, 190 - bar.width / 2, bar.width / 2 - 60]
+        SlowPhase { id: breeze; period: 43000; running: tide.running && Motion.on }
+        visible: bar.twigs && p < 1 && p > 0; z: -3; width: 5.4; height: 3; radius: 1.5; antialiasing: true; color: Painted.tones[2]
+        x: bar.width / 2 + spots[turn % spots.length] - 16 * p + 5 * Math.sin(p * 8); y: Theme.barHeight + 3 + 32 * p * (0.4 + 0.6 * p); rotation: 20 + 260 * p; opacity: Math.min(1, p * 9) * (1 - p) * 1.4
+        transform: Scale { origin.y: 1.5; yScale: 0.4 + 0.6 * Math.abs(Math.cos(8 * breeze.p * 11)) }
+    }
+
+    // a sign of the icon font, and one whose picture changes
+    component Sign: Text {
+        textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
+        font.family: "Material Symbols Outlined"; font.pixelSize: 17; font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 24 })
+        color: bar.calm
+        Behavior on color { enabled: Motion.on; ColorAnimation { duration: Motion.pace(260) } }
+    }
+    component DipSign: DipText {
+        low: 0.35; down: 60; up: 140
+        anchors.verticalCenter: parent.verticalCenter
+        font.family: "Material Symbols Outlined"; font.pixelSize: 17; font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 24 })
+        Behavior on color { enabled: Motion.on; ColorAnimation { duration: 200 } }
+    }
+    // what belongs together stands close; between the groups there is air
+    component Group: Row { anchors.verticalCenter: parent.verticalCenter; spacing: rightCluster.tight ? 9 : 15 }
+
+    // ── left: where you are, what is put away, which programs run ──
     Row {
         id: leftCluster
-        anchors.left:           parent.left
-        anchors.leftMargin:     54   // clear of the angled end cap
-        anchors.verticalCenter: barStrip.verticalCenter
-        spacing: 12
+        anchors { left: parent.left; leftMargin: 24; verticalCenter: barStrip.verticalCenter }
+        readonly property bool tight: bar.width < 1500
+        spacing: tight ? 16 : 26
         opacity: bar.wakeP(0)
         transform: Translate { y: -5 * (1 - bar.wakeP(0)) }
-
-        // ── workspace indicator (this monitor only — workspaces are pinned per screen),
-        // seated in a deliberate gold-trimmed capsule ──
-        Rectangle {
+        // ── workspaces of this screen: blossoms on the twig, open where you are, half open where windows are, a bud where nothing is ──
+        Item {
+            id: spaces
             anchors.verticalCenter: parent.verticalCenter
-            width: wsRow.implicitWidth + 14; height: 22; radius: 11
-            // engraved set: the moons sit in their own wells — no capsule
-            color: Ornaments.engraved ? "transparent" : Theme.tint(Theme.gold, 0.06)
-            border.color: Theme.tint(Theme.gold, 0.28); border.width: Ornaments.engraved ? 0 : 1
-            // wheel over the capsule cycles workspaces on this monitor
+            readonly property string mon: bar.screen ? bar.screen.name : ""
+            readonly property int now: Workspaces.active[mon] || -1
+            readonly property var all: Workspaces.byMon[mon] || []
+            readonly property int each: leftCluster.tight ? 26 : 32
+            width: Math.max(1, all.length) * each - (each - 20); height: 24
             MouseArea {
                 anchors.fill: parent; acceptedButtons: Qt.NoButton; z: -1
                 onWheel: function(w) {
+                    var n = FlyoutManager.steps("spaces", w, 120); if (n === 0) return
                     var mon = bar.screen ? bar.screen.name : ""
                     var list = Workspaces.listFor(mon)
                     if (!list.length) return
                     var act = Workspaces.active[mon] || -1
                     var i = 0
                     for (var k = 0; k < list.length; k++) if (list[k].id === act) { i = k; break }
-                    i = (i + (w.angleDelta.y > 0 ? -1 : 1) + list.length) % list.length
+                    i = (i + (n > 0 ? -1 : 1) + list.length) % list.length
                     Workspaces.go(list[i].id)
                 }
             }
-        // constellation motif — the dots become "stars": a faint polyline weaves
-        // between them with tiny nodes alternating above/below the centreline.
-        // Engraved set: the moons ARE the stars — the line runs well edge to well
-        // edge and kinks through a four-point star between each pair (star chart).
-        Canvas {
-            id: wsConstel
-            anchors.fill: parent
-            property var dep: [wsRow.implicitWidth, Workspaces.active[bar.screen ? bar.screen.name : ""] || -1,
-                               Ornaments.engraved, Ornaments.hi, Ornaments.pale]
-            onDepChanged: requestPaint()
-            onPaint: {
-                var ctx = getContext("2d"); ctx.reset()
-                var pts = []
-                for (var i = 0; i < wsRow.children.length; i++) {
-                    var c = wsRow.children[i]
-                    if (!c || c.width < 2) continue
-                    pts.push({ x: wsRow.x + c.x + c.width / 2, y: height / 2 + (pts.length % 2 ? -5.5 : 5.5) })
-                }
-                if (pts.length < 2) return
-                if (Ornaments.engraved) {
-                    var wellR = 12.5, cy = height / 2
-                    function star(x, y, r, a) {
-                        ctx.fillStyle = Theme.tint(Ornaments.pale, a)
-                        ctx.beginPath()
-                        ctx.moveTo(x, y - r); ctx.lineTo(x + r * 0.28, y - r * 0.28); ctx.lineTo(x + r, y)
-                        ctx.lineTo(x + r * 0.28, y + r * 0.28); ctx.lineTo(x, y + r); ctx.lineTo(x - r * 0.28, y + r * 0.28)
-                        ctx.lineTo(x - r, y); ctx.lineTo(x - r * 0.28, y - r * 0.28); ctx.closePath(); ctx.fill()
-                    }
-                    ctx.lineWidth = 1
-                    for (var s = 0; s + 1 < pts.length; s++) {
-                        var x0 = pts[s].x + wellR, x1 = pts[s + 1].x - wellR
-                        if (x1 - x0 < 4) continue
-                        var mx = (x0 + x1) / 2, my = cy + (s % 2 ? 3 : -3)
-                        ctx.strokeStyle = Theme.tint(Ornaments.hi, 0.42)
-                        ctx.beginPath(); ctx.moveTo(x0, cy + 0.5); ctx.lineTo(mx, my + 0.5); ctx.lineTo(x1, cy + 0.5); ctx.stroke()
-                        star(mx, my + 0.5, 2.6, 0.85)
-                    }
-                    return
-                }
-                ctx.strokeStyle = Theme.tint(Theme.gold, 0.16); ctx.lineWidth = 1
-                ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y)
-                for (var j = 1; j < pts.length; j++) ctx.lineTo(pts[j].x, pts[j].y)
-                ctx.stroke()
-                ctx.fillStyle = Theme.tint(Theme.gold, 0.30)
-                for (var k = 0; k < pts.length; k++) { ctx.beginPath(); ctx.arc(pts[k].x, pts[k].y, 0.8, 0, 2 * Math.PI); ctx.fill() }
-            }
-            Component.onCompleted: requestPaint()
-        }
-        Row {
-            id: wsRow
-            anchors.centerIn: parent
-            spacing: Ornaments.engraved ? 14 : 4
-            Repeater {
-                model: Workspaces.byMon[bar.screen ? bar.screen.name : ""] || []
-                Rectangle {
-                    property bool act: modelData.id === (Workspaces.active[bar.screen ? bar.screen.name : ""] || -1)
-                    width: Ornaments.engraved ? 24 : (act ? 22 : 16); height: Ornaments.engraved ? 24 : 16; radius: height / 2
-                    color: (act && !Ornaments.engraved) ? Theme.tint(Theme.gold, 0.22) : "transparent"
-                    border.color: act ? Theme.gold : Qt.rgba(0.75,0.82,1,0.22); border.width: Ornaments.engraved ? 0 : 1
-                    // engraved set: the workspace is a moon in an engraved well — full when
-                    // current, a first quarter when it holds windows, new when empty
-                    MoonMark {
-                        visible: Ornaments.engraved
-                        anchors.centerIn: parent
-                        size: 18; well: true
-                        phase: Ornaments.wsPhase(parent.act, modelData.windows)
-                        opacity: parent.act ? 1 : (modelData.windows > 0 ? 0.9 : 0.6)
-                    }
-                    Glint { visible: Ornaments.engraved && parent.act; x: parent.width - width / 2 - 3; y: -height / 2 + 4; size: 5; seed: 21 }
-                    Behavior on width { SpringAnimation { spring: 3.2; damping: 0.28; epsilon: 0.25 } }
-                    // fill/rim glow in alongside the ripple instead of snapping lit
-                    Behavior on color        { enabled: Motion.on; ColorAnimation { duration: 260; easing.type: Easing.OutCubic } }
-                    Behavior on border.color { enabled: Motion.on; ColorAnimation { duration: 260; easing.type: Easing.OutCubic } }
-                    // gold ripple when this dot becomes the active workspace
-                    onActChanged: if (act && Motion.on) dotRipple.restart()
-                    // soft breathing glow under the active workspace — a bit of constant
-                    // life on the bar's most-watched element (behind the dot fill)
-                    GlowBloom { anchors.centerIn: parent; active: parent.act && Motion.on; tint: Theme.gold; pad: 5; z: -1 }
-                    Rectangle {
-                        id: dotGlintRing
-                        anchors.centerIn: parent; width: parent.width; height: parent.height; radius: height / 2
-                        color: "transparent"; border.color: Theme.gold; border.width: 1
-                        opacity: 0
-                    }
-                    ParallelAnimation {
-                        id: dotRipple
-                        NumberAnimation { target: dotGlintRing; property: "scale";   from: 1;    to: 2.2; duration: 420; easing.type: Easing.OutCubic }
-                        NumberAnimation { target: dotGlintRing; property: "opacity"; from: 0.85; to: 0;   duration: 420 }
-                    }
-                    Text {
-                        anchors.centerIn: parent
-                        // engraved: the numeral surfaces on hover only, over the moon
-                        visible: !Ornaments.engraved || dotHov.hovered
-                        style: Ornaments.engraved ? Text.Outline : Text.Normal; styleColor: Theme.void_
-                        text: modelData.name
-                        color: act ? Theme.gold : (modelData.windows > 0 ? Theme.starlight : Theme.textSecondary)
-                        font.family: Theme.fontMono; font.pixelSize: Theme.textXS; font.weight: act ? Font.Bold : Font.Normal
-                    }
-                    HoverHandler { id: dotHov }
-                    HoverHalo { hovered: dotHov.hovered; pressed: dotMa.pressed; tint: act ? Theme.gold : Theme.starlight; pad: 4; strength: 0.26 }
-                    MouseArea { id: dotMa; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Workspaces.go(modelData.id) }
-                }
-            }
-        }
-        }
-        // diamond separator (replaces the plain hairline tick)
-        Text { text: "✦"; color: Theme.tint(Theme.gold, 0.55); font.pixelSize: 9; anchors.verticalCenter: parent.verticalCenter }
-
-        Text {
-            // wifi — Material Symbols Outlined: wifi U+E63E, wifi_off U+E648
-            text: bar.wifiConnected ? "\ue63e" : "\ue648"
-            font.family: "Material Symbols Outlined"
-            font.pixelSize: 16
-            font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 24 })
-            color: bar.wifiConnected ? Theme.crystalGlow : Qt.rgba(1, 1, 1, 0.30)
-            Behavior on color { enabled: Motion.on; ColorAnimation { duration: 300 } }
-            HoverHandler { id: wifiHov }
-            HoverHalo { hovered: wifiHov.hovered; pressed: wifiMa.pressed; tint: Theme.crystal; pad: 6 }
-            MouseArea {
-                id: wifiMa
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                onClicked: function(e) {
-                    if (e.button === Qt.RightButton) Quickshell.execDetached(["sh","-c","timeout 3 qs ipc -c selene call console toggle 2>/dev/null || true"])
-                    else PopoverManager.toggle("wifi", bar.pipX(parent), bar.screen)
-                }
-            }
-        }
-
-        Text {
-            // ethernet — Material Symbols Outlined: lan U+E875 (connected) / etherent off (dim when down)
-            visible: Config.barEthernet
-            text: String.fromCharCode(0xe875)
-            font.family: "Material Symbols Outlined"
-            font.pixelSize: 16
-            font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 24 })
-            color: bar.ethConnected ? Theme.crystalGlow : Qt.rgba(1, 1, 1, 0.22)
-            Behavior on color { enabled: Motion.on; ColorAnimation { duration: 300 } }
-            anchors.verticalCenter: parent.verticalCenter
-        }
-
-        Text {
-            id: volIcon
-            // volume — Material Symbols Outlined codepoints: volume_up E050,
-            // volume_down E04D, volume_mute (waveless) E04E, volume_off (crossed) E04F.
-            // The old map had E04D/E04F swapped: mid volume showed the crossed
-            // "muted" speaker, and muted showed a normal speaker in red.
-            text: bar.volumeMuted ? "\ue04f"
-                : bar.volumePct > 60 ? "\ue050"
-                : bar.volumePct > 20 ? "\ue04d"
-                :                      "\ue04e"
-            font.family: "Material Symbols Outlined"
-            font.pixelSize: 16
-            font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 24 })
-            color: bar.volumeMuted ? Theme.rose : Theme.crystalGlow
-            Behavior on color { enabled: Motion.on; ColorAnimation { duration: 200 } }
-            // brief dip as the glyph crosses a threshold (text swap can't crossfade)
-            onTextChanged: if (Motion.on) volGlyphDip.restart()
-            SequentialAnimation { id: volGlyphDip
-                NumberAnimation { target: volIcon; property: "opacity"; to: 0.35; duration: 60 }
-                NumberAnimation { target: volIcon; property: "opacity"; to: 1; duration: 140; easing.type: Easing.OutCubic }
-            }
-            // hover → quick slider flyout (click still opens the full audio popover)
-            HoverHandler { id: volHov; onHoveredChanged: hovered ? FlyoutManager.open("vol", bar.pipX(parent), bar.screen) : FlyoutManager.requestClose() }
-            HoverHalo { hovered: volHov.hovered; tint: Theme.crystal; pad: 6 }
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                onClicked: function(e) {
-                    if (e.button === Qt.RightButton) Quickshell.execDetached(["sh","-c","timeout 3 qs ipc -c selene call console toggle 2>/dev/null || true"])
-                    else PopoverManager.toggle("audio", bar.pipX(parent), bar.screen)
-                }
-                onWheel: function(w) { LunarConsoleState.setVolume(LunarConsoleState.volume + (w.angleDelta.y > 0 ? 0.04 : -0.04)) }
-            }
-        }
-
-        // microphone — hover → mic slider, click → mute (mic E029 / mic_off E02B)
-        Text {
-            id: micIcon
-            text: LunarConsoleState.micMuted ? "\ue02b" : "\ue029"
-            font.family: "Material Symbols Outlined"; font.pixelSize: 16
-            font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 24 })
-            color: LunarConsoleState.micMuted ? Theme.rose : Theme.crystalGlow
-            Behavior on color { enabled: Motion.on; ColorAnimation { duration: 200 } }
-            onTextChanged: if (Motion.on) micGlyphDip.restart()
-            SequentialAnimation { id: micGlyphDip
-                NumberAnimation { target: micIcon; property: "opacity"; to: 0.35; duration: 60 }
-                NumberAnimation { target: micIcon; property: "opacity"; to: 1; duration: 140; easing.type: Easing.OutCubic }
-            }
-            anchors.verticalCenter: parent.verticalCenter
-            HoverHandler { id: micHov; onHoveredChanged: hovered ? FlyoutManager.open("mic", bar.pipX(parent), bar.screen) : FlyoutManager.requestClose() }
-            HoverHalo { hovered: micHov.hovered; tint: Theme.magenta; pad: 6 }
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                onClicked: LunarConsoleState.toggleMic()
-                onWheel: function(w) { LunarConsoleState.setMic(LunarConsoleState.micLevel + (w.angleDelta.y > 0 ? 0.04 : -0.04)) }
-            }
-        }
-
-        // brightness — hover → brightness slider (ddcutil) (brightness_high E1AC)
-        Text {
-            text: "\ue1ac"
-            font.family: "Material Symbols Outlined"; font.pixelSize: 16
-            font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 24 })
-            color: Theme.crystalGlow
-            anchors.verticalCenter: parent.verticalCenter
-            HoverHandler { id: briHov; onHoveredChanged: hovered ? FlyoutManager.open("bright", bar.pipX(parent), bar.screen) : FlyoutManager.requestClose() }
-            HoverHalo { hovered: briHov.hovered; tint: Theme.gold; pad: 6 }
-            // wheel adjusts directly — no need to wait for the flyout
-            MouseArea {
-                anchors.fill: parent; acceptedButtons: Qt.NoButton
-                onWheel: function(w) { LunarConsoleState.setBrightness(LunarConsoleState.brightness + (w.angleDelta.y > 0 ? 4 : -4)) }
-            }
-        }
-
-        Rectangle {
-            height: 16; width: kbLabel.implicitWidth + 10; radius: 3
-            color:  Ornaments.engraved ? "transparent" : Theme.tint(Theme.gold, 0.12)
-            border.color: Theme.gold; border.width: Ornaments.engraved ? 0 : 1
-            anchors.verticalCenter: parent.verticalCenter
-            HoverHandler { id: kbHov }
-            HoverHalo { hovered: kbHov.hovered; pressed: kbMa.pressed; tint: Theme.gold; pad: 4 }
-            // keyboard isn't a §4.4 popover; clicking the chip cycles the xkb layout.
-            MouseArea {
-                id: kbMa
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                onClicked: Quickshell.execDetached(["sh", "-c",
-                    "s=\"$HOME/.config/hypr/scripts/keyboard-layout.sh\"; [ -x \"$s\" ] && exec \"$s\"; "
-                  + "hyprctl switchxkblayout all next"])
-            }
-            PipTip { tip: Config.t("bar.tipKb"); on: kbHov.hovered }
-            Text {
-                id: kbLabel
-                anchors.centerIn: parent
-                text: bar.kbLayout
-                color: Theme.gold
-                font.family: Theme.fontMono; font.pixelSize: Theme.textXS; font.weight: Font.Medium
-                onTextChanged: if (Motion.on) kbDip.restart()
-                SequentialAnimation { id: kbDip
-                    NumberAnimation { target: kbLabel; property: "opacity"; to: 0.3; duration: 70 }
-                    NumberAnimation { target: kbLabel; property: "opacity"; to: 1; duration: 180; easing.type: Easing.OutCubic }
-                }
-            }
-        }
-
-        // ── system tray (background / minimized-to-tray apps, e.g. Vesktop) ──
-        // left-click = activate (restore the window); right-click = secondary action;
-        // hover = tooltip with the item's title.
-        Row {
-            id: trayRow
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: 8
-            visible: Config.barTray
-            // left-click: if the app already has a window somewhere, jump to it (focus by
-            // address switches to its workspace/monitor). SNI activate() alone lets the app
-            // decide, which often raises nothing visible. No matching window → activate().
-            property var pendingSni: null
-            function jumpOrActivate(sni) { pendingSni = sni; trayClients.buf = ""; trayClients.running = true }
-            Process {
-                id: trayClients
-                command: ["hyprctl", "-j", "clients"]
-                property string buf: ""
-                stdout: SplitParser { splitMarker: ""; onRead: function(t){ trayClients.buf += t } }
-                onExited: function() {
-                    var sni = trayRow.pendingSni
-                    trayRow.pendingSni = null
-                    if (!sni) return
-                    // token matching — raw SNI ids rarely contain the window class verbatim
-                    // (WhatsApp: id "whatsapp-desktop-linux1" vs class
-                    // "io.github.mimbrero.WhatsAppDesktop"), so compare alnum tokens instead
-                    var toks = [], squashedKeys = []
-                    // generic words that appear in many SNI ids/titles and would false-match
-                    var stop = ["desktop","linux","status","icon","tray","item","application","client"]
-                    var fields = [sni.id, sni.title, sni.tooltipTitle]
-                    for (var f = 0; f < fields.length; f++) {
-                        if (!fields[f]) continue
-                        var low = ("" + fields[f]).toLowerCase()
-                        squashedKeys.push(low.replace(/[^a-z0-9]/g, ""))
-                        var parts = low.split(/[^a-z0-9]+/)
-                        for (var p = 0; p < parts.length; p++)
-                            if (parts[p].length >= 4 && stop.indexOf(parts[p]) < 0 && toks.indexOf(parts[p]) < 0)
-                                toks.push(parts[p])
-                    }
-                    var best = null
-                    try {
-                        var cs = JSON.parse(trayClients.buf)
-                        for (var i = 0; i < cs.length && !(best && best.workspace.id > 0); i++) {
-                            var c = cs[i]
-                            if (!c.mapped || !c.workspace) continue
-                            var hay = ((c.class || "") + " " + (c.initialClass || "") + " " + (c.title || "")).toLowerCase()
-                            var squashedHay = hay.replace(/[^a-z0-9]/g, "")
-                            var squashedCls = (c.class || c.initialClass || "").toLowerCase().replace(/[^a-z0-9]/g, "")
-                            var hit = false
-                            for (var k = 0; k < toks.length && !hit; k++)
-                                if (squashedHay.indexOf(toks[k]) >= 0) hit = true
-                            if (!hit && squashedCls.length >= 4)
-                                for (var q = 0; q < squashedKeys.length && !hit; q++)
-                                    if (squashedKeys[q].indexOf(squashedCls) >= 0) hit = true
-                            if (hit && (!best || (best.workspace.id <= 0 && c.workspace.id > 0))) best = c
-                        }
-                    } catch(e) {}
-                    trayClients.buf = ""
-                    if (best) Quickshell.execDetached(["hyprctl", "dispatch",
-                                                       "hl.dsp.focus({window=\"address:" + best.address + "\"})"])
-                    else sni.activate()
-                }
-            }
-            Repeater {
-                model: SystemTray.items
-                delegate: Item {
-                    id: trayItem
-                    width: 18; height: 18
-                    // Quickshell's image://icon provider doesn't fall back to hicolor here, so many
-                    // tray icons (xembedsniproxy apps etc.) render as a magenta placeholder. Resolve
-                    // the icon NAME to a real file via IconResolver (GTK theme lookup) and load that.
-                    // SNI items with a custom IconThemePath ("…?path=<dir>") load directly from it.
-                    Image {
-                        id: trayImg
-                        anchors.fill: parent
-                        source: {
-                            var raw = "" + modelData.icon
-                            var i = raw.indexOf("?path=")
-                            if (i >= 0) {
-                                var nm = raw.substring(0, i); nm = nm.substring(nm.lastIndexOf("/") + 1)
-                                return "file://" + raw.substring(i + 6) + "/" + nm
-                            }
-                            if (raw.indexOf("image://icon/") === 0)
-                                return Config.iconUrl(raw.substring(13).split("?")[0])
-                            return raw   // a pixmap URL from a native SNI app — use as-is
-                        }
-                        fillMode: Image.PreserveAspectFit; smooth: true; asynchronous: true
-                        opacity: th.hovered ? 1 : 0.85
-                        visible: status === Image.Ready
-                    }
-                    // last-resort fallback when the icon truly can't resolve — the app's initial
-                    Text {
-                        anchors.centerIn: parent
-                        visible: trayImg.status !== Image.Ready
-                        text: (modelData.tooltipTitle || modelData.title || modelData.id || "?").charAt(0).toUpperCase()
-                        color: th.hovered ? Theme.moonstone : Theme.crystalGlow
-                        font.family: Theme.fontSans; font.pixelSize: 12; font.weight: Font.Bold
-                        opacity: th.hovered ? 1 : 0.85
-                    }
-                    HoverHandler { id: th }
-                    HoverHalo { hovered: th.hovered; tint: Theme.starlight; pad: 5; strength: 0.28 }
-                    function openMenu() {
-                        if (modelData.hasMenu) TrayMenuState.openAt(modelData.menu, bar.pipX(trayItem), bar.screen)
-                        else modelData.secondaryActivate()
-                    }
-                    MouseArea {
-                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onClicked: function(e) {
-                            // right-click → the app's own context menu (Ouvrir / Fermer / Quitter …)
-                            if (e.button === Qt.RightButton) { trayItem.openMenu(); return }
-                            // left-click → jump to the app's window if it has one, else activate
-                            trayRow.jumpOrActivate(modelData)
-                        }
-                    }
-                    // hover tooltip (below the strip, in the bar's lower zone)
-                    Rectangle {
-                        visible: th.hovered
-                        anchors.top: parent.bottom; anchors.topMargin: 6; anchors.horizontalCenter: parent.horizontalCenter
-                        width: ttText.implicitWidth + 16; height: 22; radius: 6
-                        color: Theme.tint(Theme.midnight, 0.96); border.color: Theme.panelBorder; border.width: 1
-                        z: 100
-                        Text {
-                            id: ttText; anchors.centerIn: parent
-                            text: modelData.tooltipTitle || modelData.title || modelData.id || Config.t("bar.trayFallback")
-                            color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.textSM
-                        }
-                    }
-                }
-            }
-        }
-
-        // ── net pill — live ↓/↑ rate, IP on hover, click opens the Astrolabe ──
-        Rectangle {
-            visible: Config.barNet
-            height: 16; width: netLabel.implicitWidth + 12; radius: 3
-            color: Ornaments.engraved ? "transparent" : Theme.tint(Theme.crystal, 0.10)
-            border.color: Theme.tint(Theme.crystal, 0.45); border.width: Ornaments.engraved ? 0 : 1
-            anchors.verticalCenter: parent.verticalCenter
-            function fmtRate(kbs) { return kbs < 1024 ? Math.round(kbs) + "k" : (kbs / 1024).toFixed(1) + "M" }
-            HoverHandler { id: netHov }
-            HoverHalo { hovered: netHov.hovered; tint: Theme.crystal; pad: 4 }
-            Text {
-                id: netLabel
-                anchors.centerIn: parent
-                text: "↓" + parent.fmtRate(SystemTelemetry.barRx) + " ↑" + parent.fmtRate(SystemTelemetry.barTx)
-                color: Theme.crystalGlow
-                font.family: Theme.fontMono; font.pixelSize: Theme.textXS
-            }
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                onClicked: Quickshell.execDetached(["timeout", "3", "qs", "ipc", "-c", "selene", "call", "astrolabe", "toggle"])
-            }
-            // IP tooltip (below the strip, tray-tooltip style)
+            // classic ornaments: moons, and a ring round the one you are at, which glides to the next
             Rectangle {
-                visible: netHov.hovered
-                anchors.top: parent.bottom; anchors.topMargin: 8; anchors.horizontalCenter: parent.horizontalCenter
-                width: ipText.implicitWidth + 16; height: 22; radius: 6
-                color: Theme.tint(Theme.midnight, 0.96); border.color: Theme.panelBorder; border.width: 1
-                z: 100
-                Text {
-                    id: ipText; anchors.centerIn: parent
-                    text: Config.t("bar.netIp") + (SystemTelemetry.ipv4 || Config.t("bar.netNoIp"))
-                    color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.textSM
+                readonly property int i: spaces.all.findIndex(function(w) { return w.id === spaces.now })
+                visible: !bar.twigs && i >= 0; width: 24; height: 24; radius: 12; color: "transparent"; border.color: Theme.tint(Theme.gold, 0.7); border.width: 1; antialiasing: true
+                x: Math.max(0, i) * spaces.each + 10 - 12; Behavior on x { enabled: Motion.on && bar.wake >= 1; NumberAnimation { duration: Motion.pace(420); easing.type: Easing.InOutCubic } }
+            }
+            Repeater {
+                model: spaces.all
+                Item {
+                    id: place
+                    required property var modelData
+                    required property int index
+                    readonly property bool act: modelData.id === spaces.now
+                    readonly property real full: act ? 1 : modelData.windows > 0 ? 0.5 : 0
+                    x: index * spaces.each; width: 20; height: 24
+                    Behavior on x { enabled: Motion.on; NumberAnimation { duration: Motion.pace(260); easing.type: Easing.OutCubic } }
+                    Loader { anchors.centerIn: parent; sourceComponent: bar.twigs ? bloomMark : moonMark }
+                    Component { id: moonMark; MoonWidget { size: place.act ? 17 : 15; Behavior on size { enabled: Motion.on; NumberAnimation { duration: Motion.pace(420); easing.type: Easing.InOutCubic } } autoPhase: false; glow: false; phase: place.full * 0.5; opacity: place.act ? 1 : place.modelData.windows > 0 ? 0.92 : 0.60 } }
+                    Component { id: bloomMark; BarBloom { open: place.full; index: place.index } }
+                    HoverHalo { hovered: dotMa.containsMouse; pressed: dotMa.pressed; tint: bar.calm; pad: 5; strength: 0.26 }
+                    Text { textFormat: Text.PlainText; anchors.centerIn: parent; visible: dotMa.containsMouse; text: place.modelData.name; style: Text.Outline; styleColor: Theme.void_; color: bar.calm; font.family: Theme.fontSans; font.pixelSize: Theme.textXS; font.weight: Font.Bold }
+                    MouseArea { id: dotMa; anchors { fill: parent; topMargin: -3; bottomMargin: -3; leftMargin: (20 - spaces.each) / 2; rightMargin: anchors.leftMargin }
+                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Workspaces.go(place.modelData.id) }
                 }
             }
         }
-
-        // ── SeleneSync pill — live RGB effect state; collapses while the app is away ──
-        SyncWidget {}
+        Group {
+            Item {
+                id: hiddenPip
+                visible: Config.barHidden && HiddenState.windows.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                width: hiddenRow.width; height: 16
+                Row {
+                    id: hiddenRow
+                    height: parent.height; spacing: 4
+                    Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter; text: "\ue3e0"; color: bar.calm; font.family: "Material Symbols Outlined"; font.pixelSize: 16 }
+                    Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter; text: HiddenState.windows.length; color: bar.calm; font.family: Theme.fontSans; font.pixelSize: Theme.textXS }
+                }
+                Touch { tint: bar.calm; tip: Config.t("hidden.title"); onAct: PopoverManager.toggle("hidden", bar.pipX(hiddenPip), bar.screen) }
+            }
+            Row {
+                id: trayRow
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: leftCluster.tight ? 6 : 10
+                visible: Config.barTray
+                // left-click: if the app already has a window somewhere, jump to it (focus by
+                // address switches to its workspace/monitor). SNI activate() alone lets the app
+                // decide, which often raises nothing visible. No matching window → activate().
+                property var pendingSni: null
+                property Item pendingItem: null
+                function jumpOrActivate(sni, item) { pendingSni = sni; pendingItem = item; trayClients.buf = ""; trayClients.running = true }
+                Process {
+                    id: trayClients
+                    command: ["hyprctl", "-j", "clients"]
+                    property string buf: ""
+                    stdout: SplitParser { splitMarker: ""; onRead: function(t){ trayClients.buf += t } }
+                    onExited: function() {
+                        var sni = trayRow.pendingSni
+                        trayRow.pendingSni = null
+                        if (!sni) return
+                        // token matching — raw SNI ids rarely contain the window class verbatim
+                        // (WhatsApp: id "whatsapp-desktop-linux1" vs class
+                        // "io.github.mimbrero.WhatsAppDesktop"), so compare alnum tokens instead
+                        var toks = [], squashedKeys = []
+                        // generic words that appear in many SNI ids/titles and would false-match
+                        var stop = ["desktop","linux","status","icon","tray","item","application","client"]
+                        var fields = [sni.id, sni.title, sni.tooltipTitle]
+                        for (var f = 0; f < fields.length; f++) {
+                            if (!fields[f]) continue
+                            var low = ("" + fields[f]).toLowerCase()
+                            squashedKeys.push(low.replace(/[^a-z0-9]/g, ""))
+                            var parts = low.split(/[^a-z0-9]+/)
+                            for (var p = 0; p < parts.length; p++)
+                                if (parts[p].length >= 4 && stop.indexOf(parts[p]) < 0 && toks.indexOf(parts[p]) < 0)
+                                    toks.push(parts[p])
+                        }
+                        var best = null
+                        try {
+                            var cs = JSON.parse(trayClients.buf)
+                            for (var i = 0; i < cs.length && !(best && best.workspace.id > 0); i++) {
+                                var c = cs[i]
+                                if (!c.mapped || !c.workspace) continue
+                                var hay = ((c.class || "") + " " + (c.initialClass || "") + " " + (c.title || "")).toLowerCase()
+                                var squashedHay = hay.replace(/[^a-z0-9]/g, "")
+                                var squashedCls = (c.class || c.initialClass || "").toLowerCase().replace(/[^a-z0-9]/g, "")
+                                var hit = false
+                                for (var k = 0; k < toks.length && !hit; k++)
+                                    if (squashedHay.indexOf(toks[k]) >= 0) hit = true
+                                if (!hit && squashedCls.length >= 4)
+                                    for (var q = 0; q < squashedKeys.length && !hit; q++)
+                                        if (squashedKeys[q].indexOf(squashedCls) >= 0) hit = true
+                                if (hit && (!best || (best.workspace.id <= 0 && c.workspace.id > 0))) best = c
+                            }
+                        } catch(e) {}
+                        trayClients.buf = ""
+                        if (best) Quickshell.execDetached(["hyprctl", "dispatch",
+                                                           "hl.dsp.focus({window=\"address:" + best.address + "\"})"])
+                        else if (sni.onlyMenu && sni.hasMenu && trayRow.pendingItem) trayRow.pendingItem.openMenu()      // it has nothing else
+                        else sni.activate()
+                    }
+                }
+                Repeater {
+                    // the input method's own sign would only repeat the keyboard's, which stands beside it
+                    model: ScriptModel { values: SystemTray.items.values.filter(function(i) { return i.id !== "Fcitx" }) }
+                    delegate: Item {
+                        id: trayItem
+                        width: 18; height: 18
+                        // Quickshell's image://icon provider doesn't fall back to hicolor here, so many
+                        // tray icons (xembedsniproxy apps etc.) render as a magenta placeholder. Resolve
+                        // the icon NAME to a real file via IconResolver (GTK theme lookup) and load that.
+                        // SNI items with a custom IconThemePath ("…?path=<dir>") load directly from it.
+                        Image {
+                            id: trayImg
+                            anchors.fill: parent
+                            source: {
+                                var raw = "" + modelData.icon
+                                var i = raw.indexOf("?path=")
+                                if (i >= 0) {
+                                    var nm = raw.substring(0, i); nm = nm.substring(nm.lastIndexOf("/") + 1)
+                                    return "file://" + raw.substring(i + 6) + "/" + nm
+                                }
+                                if (raw.indexOf("image://icon/") === 0)
+                                    return Config.iconUrl(raw.substring(13).split("?")[0])
+                                return raw   // a pixmap URL from a native SNI app — use as-is
+                            }
+                            fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true; asynchronous: true
+                            visible: false
+                        }
+                        // silver like the rest of the bar, until it is pointed at; a red mark on it (something is waiting there) stays red
+                        ShaderEffect {
+                            anchors.fill: parent; visible: trayImg.status === Image.Ready
+                            property var source: trayImg
+                            property real own: trayTouch.containsMouse ? 1 : 0
+                            Behavior on own { enabled: Motion.on; NumberAnimation { duration: Motion.pace(200) } }
+                            property color silver: bar.calm
+                            fragmentShader: Quickshell.shellPath("shaders/bar-silver.frag.qsb")
+                        }
+                        // last-resort fallback when the icon truly can't resolve — the app's initial
+                        Text { textFormat: Text.PlainText
+                            anchors.centerIn: parent
+                            visible: trayImg.status !== Image.Ready
+                            text: (modelData.tooltipTitle || modelData.title || modelData.id || "?").charAt(0).toUpperCase()
+                            color: bar.calm
+                            font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); font.weight: Font.Bold
+                            opacity: trayTouch.containsMouse ? 1 : 0.85
+                        }
+                        function openMenu() {
+                            if (modelData.hasMenu) TrayMenuState.openAt(modelData.menu, bar.pipX(trayItem), bar.screen)
+                            else modelData.secondaryActivate()
+                        }
+                        Touch {
+                            id: trayTouch
+                            wide: 4; tint: Theme.starlight; tip: modelData.tooltipTitle || modelData.title || modelData.id || Config.t("bar.trayFallback")
+                            onAct: { TrayMenuState.close(); trayRow.jumpOrActivate(modelData, trayItem) }
+                            onOther: trayItem.openMenu()
+                            onMiddle: modelData.secondaryActivate()
+                            onWheel: function(w) { var v = w.angleDelta.y; modelData.scroll(v || w.angleDelta.x, v === 0) }
+                        }
+                    }
+                }
+            }
+        }
     }
 
-    // ── CENTER cluster — time · moon pendant · temp, anchored to bar center ─
+    // ── middle: clock, tonight's moon, weather ──
     Item {
         id: centerCluster
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top:              parent.top
-        width:  clockLabel.implicitWidth + 14 + 46 + 14 + tempLabel.implicitWidth
-        height: Theme.barHeight
-        clip:   false  // moon overflows below; must not clip
-        z: 10   // above left/right clusters so the protruding moon glow overlaps cleanly
+        anchors { horizontalCenter: parent.horizontalCenter; top: parent.top }
+        width: 46 + 2 * 18 + 2 * Math.max(clockLabel.implicitWidth, weatherCluster.visible ? weatherCluster.width : 0); height: Theme.barHeight
+        z: 10
         opacity: bar.wakeP(1)
-
-        // breathing glow halo behind the clock & temperature — a blurred coloured copy of the
-        // label that pulses opacity (InOutSine, like the moon halo). Gated by Config.animations
-        // (reduced motion → soft static glow) and Effects.gamesActive (off behind fullscreen games).
-        component BreathGlow: Text {
-            property Item target
-            property color glowColor: Theme.crystalGlow
-            anchors.centerIn: target
-            visible: !!target && target.visible && !Effects.gamesActive
-            text:  target ? target.text : ""
-            font:  target ? target.font : font
-            color: glowColor
-            opacity: 0.28
-            z: -1   // behind the crisp label
-            layer.enabled: true
-            layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 22 }
-            SequentialAnimation on opacity {
-                running: Config.animations && !Effects.gamesActive
-                loops: Animation.Infinite
-                NumberAnimation { to: 0.55; duration: Math.round(2000 / Math.max(0.25, Config.animSpeed)); easing.type: Easing.InOutSine }
-                NumberAnimation { to: 0.16; duration: Math.round(2000 / Math.max(0.25, Config.animSpeed)); easing.type: Easing.InOutSine }
-            }
-        }
-        // frosted pill behind the clock & temperature — a consistent dark backdrop so the cream/cyan
-        // text stays readable on bright wallpapers too. Sits over the already-blurred bar backdrop
-        // (selene:barbg), so it reads as frosted glass; on dark wallpapers it blends into the strip.
-        component TextPill: Rectangle {
-            property Item target
-            anchors.centerIn: target
-            visible: !!target && target.visible
-            implicitWidth:  (target ? target.implicitWidth  : 0) + 22
-            implicitHeight: (target ? target.implicitHeight : 0) + 12
-            radius: height / 2
-            color: Qt.rgba(0.05, 0.06, 0.13, 0.45)
-            z: -2   // behind the breath glow (-1) and the crisp label (0)
-            // feather the edges → a soft dark cushion/halo rather than a defined box
-            layer.enabled: true
-            layer.effect: MultiEffect { blurEnabled: true; blur: 1.0; blurMax: 12 }
-        }
-        TextPill { target: clockLabel }
-        BreathGlow { target: clockLabel }
-        // (the weather cluster carries its own TextPill/BreathGlow for tempLabel, below)
-
-        Text {
+        Item {
             id: clockLabel
-            anchors.verticalCenter: moonWidget.verticalCenter
-            anchors.right:          moonWidget.left
-            anchors.rightMargin:    14
-            text:  bar.clock
-            color: Theme.ivory
-            font.family:   Theme.fontMono
-            font.pixelSize: Theme.textMD
-            font.weight:   Font.DemiBold
-            font.features: { "tnum": 1 }
-            // subtle lift on hover → signals the clock is now clickable (see clockClick below)
-            transformOrigin: Item.Center
-            scale: clockClick.containsMouse ? 1.06 : 1.0
-            Behavior on scale { enabled: Motion.on; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-            // gentle dip as the minute flips — reads as part of the clock's breath
-            onTextChanged: if (Motion.on) clockDip.restart()
-            SequentialAnimation { id: clockDip
-                NumberAnimation { target: clockLabel; property: "opacity"; to: 0.55; duration: 110 }
-                NumberAnimation { target: clockLabel; property: "opacity"; to: 1; duration: 320; easing.type: Easing.OutCubic }
+            anchors { verticalCenter: parent.verticalCenter; right: moonWidget.left; rightMargin: 18 }
+            implicitWidth: Config.barClockSeconds ? ticking.width : steady.implicitWidth; implicitHeight: steady.implicitHeight
+            DipText {
+                id: steady; visible: !Config.barClockSeconds; low: 0.55; down: 110; up: 320; calm: visible
+                words: visible ? bar.clock : ""
+                color: bar.calm
+                font.family: Theme.fontSerif; font.pixelSize: Theme.cfs(16); font.weight: Theme.serifTitleWeight; font.letterSpacing: 0.4
             }
-        }
-
-        // ── pedestal arcs — two gold compass sweeps cradling the pendant, baked
-        // with the jewelry glow treatment + tip flares (build-ui-assets.py)
-        Image {
-            anchors.horizontalCenter: moonWidget.horizontalCenter
-            y: 0
-            width: 320; height: 72
-            z: 40
-            visible: !Ornaments.engraved
-            source: visible ? Config.assetUrl("ui/bar-pedestal.png") : ""
-            sourceSize: Qt.size(640, 144)
-            smooth: true; asynchronous: true
-            opacity: 0.85 * bar.wakeP(1)
-        }
-        // tiny gold stars riding the outer arc ends
-        Text { text: "✦"; color: Theme.tint(Theme.gold, 0.8); font.pixelSize: 8
-               anchors.verticalCenter: moonWidget.verticalCenter
-               anchors.right: clockLabel.left; anchors.rightMargin: 10 }
-        Text { text: "✦"; color: Theme.tint(Theme.gold, 0.8); font.pixelSize: 8
-               anchors.verticalCenter: moonWidget.verticalCenter
-               anchors.left: weatherCluster.right; anchors.leftMargin: 10 }
-
-        // engraved set: graduated scales flank the clock on the bar's rule (densest beside the
-        // moon, fading outward) and the pendant sits in a ticked dial — a strip of instrument
-        Engraved {
-            visible: Ornaments.engraved
-            anchors.right: clockLabel.left; anchors.rightMargin: 16
-            y: Theme.barHeight - 14
-            width: 220; height: 14
-            piece: "clock-scale"
-            opacity: bar.wakeP(1)
-        }
-        Engraved {
-            visible: Ornaments.engraved
-            anchors.left: weatherCluster.right; anchors.leftMargin: 16
-            y: Theme.barHeight - 14
-            width: 220; height: 14
-            piece: "clock-scale"
-            transform: Scale { xScale: -1; origin.x: 110 }
-            opacity: bar.wakeP(1)
-        }
-
-        // moon cradle — subtle decor ring hugging the pendant (clears the clock/temp
-        // labels, which start 37px from the moon centre; radius here is 31)
-        Image {
-            readonly property string url: Ornaments.engraved ? "" : Config.decorUrl("moon-cradle")
-            anchors.centerIn: moonWidget
-            width: 62; height: 62
-            source: url; visible: url !== ""
-            asynchronous: true; smooth: true; mipmap: true
-            opacity: 0.55
-            z: 50
-            RotationAnimation on rotation {
-                running: visible && Motion.on && !Effects.gamesActive
-                loops: Animation.Infinite; from: 360; to: 0; duration: 240000
+            // the figures of this font are not equally wide: with seconds each one gets the same room, so nothing trembles
+            Row {
+                id: ticking
+                visible: Config.barClockSeconds
+                readonly property real room: Math.ceil(Math.max.apply(null, "0123456789".split("").map(function(d) { return figures.advanceWidth(d) })))
+                FontMetrics { id: figures; font: steady.font }
+                Repeater {
+                    model: ticking.visible ? bar.clock.length : 0
+                    Text {
+                        required property int index
+                        readonly property bool figure: text >= "0" && text <= "9"
+                        textFormat: Text.PlainText; text: bar.clock.charAt(index); width: figure ? ticking.room : implicitWidth; horizontalAlignment: Text.AlignHCenter
+                        color: bar.calm; font: steady.font
+                    }
+                }
             }
+            Touch { wide: 8; tint: Theme.gold; strength: 0.24; tip: Config.t("bar.clockTip"); onAct: bar.call("calendar"); onOther: bar.call("console") }       // calendar, right click: console
         }
-
-        Engraved {
-            visible: Ornaments.engraved
-            anchors.centerIn: moonWidget
-            width: 60; height: 60
-            piece: "dial-60"
-            z: 90
-            opacity: bar.wakeP(1)
+        // classic ornaments: the ring of the decor pack
+        Image {
+            id: cradle
+            readonly property string url: bar.twigs ? "" : Config.decorUrl("moon-cradle")
+            anchors.centerIn: moonWidget; width: 62; height: 62; z: 50
+            source: url; visible: url !== ""; asynchronous: true; smooth: true; mipmap: true; opacity: 0.55
+            // the id matters: a bare `visible` in here means the WINDOW's, so the hidden ring kept spinning and redrew the whole bar
+            SlowPhase { id: spin; period: 240000; running: cradle.visible && !Effects.gamesActive && !Motion.covered }
+            rotation: -360 * spin.p
         }
-        Glint { visible: Ornaments.engraved; anchors.horizontalCenter: moonWidget.horizontalCenter; anchors.horizontalCenterOffset: 19; anchors.verticalCenter: moonWidget.verticalCenter; anchors.verticalCenterOffset: -20; size: 8; seed: 41; z: 101 }
-
         MoonWidget {
             id: moonWidget
             size: 46
             glow: !Effects.gamesActive       // stop the breathing halo behind fullscreen games
-            sparkle: !Effects.gamesActive
+            live: !Motion.covered
             // pulse with the music (persistent low-rate cava; 0 when barPulse off / no audio / games)
             pulse: (Config.barPulse && !Effects.gamesActive) ? LunarConsoleState.barAvgAmp : 0
             anchors.horizontalCenter: parent.horizontalCenter
-            // Centre on the gold hairline: top = barHeight - 23 = 7 px (inside bar, not clipped),
-            // centre = barHeight = 30 px (the hairline), bottom = barHeight + 23 = 53 px.
-            // On awakening the moon descends from above into its seat.
+            // its middle on the lower edge of the strip; while the bar awakens it comes down from above into its seat
             y: Theme.barHeight - 23 - 14 * (1 - bar.wakeP(1))
             z: 100
+            Touch { anchors.topMargin: -7; anchors.bottomMargin: 0; tint: Theme.moonstone; strength: 0.24; onAct: bar.call("console"); onOther: bar.call("console") }
         }
-
-        // weather cluster — day/night condition glyph + temperature, hover shows feels/wind,
-        // click opens Météore. Plain Item (not a layout) so the pill/glow/halo can anchor to tempLabel.
         Item {
             id: weatherCluster
             visible: Config.barWeather
-            anchors.verticalCenter: moonWidget.verticalCenter
-            anchors.left:           moonWidget.right
-            anchors.leftMargin:     14
-            width: (wxGlyphText.visible ? wxGlyphText.width + 5 : 0) + tempLabel.width
-            height: tempLabel.implicitHeight
-            // day/night condition glyph (no font family → emoji/symbol fallback, like Météore)
-            Text {
-                id: wxGlyphText
-                anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                text: bar.wxGlyph(bar.wxCode, bar.wxIsDay); visible: text !== ""
-                color: tempClick.containsMouse ? Theme.moonstone : Theme.crystalGlow
-                Behavior on color { enabled: Motion.on; ColorAnimation { duration: 140 } }
-                font.pixelSize: Theme.textMD
+            anchors { verticalCenter: parent.verticalCenter; left: moonWidget.right; leftMargin: 18 }
+            width: (wxMark.visible ? wxMark.width + 6 : 0) + tempLabel.width; height: tempLabel.implicitHeight
+            Sign { id: wxMark; text: bar.wxSign(bar.wxCode, bar.wxIsDay); visible: text !== "" }
+            DipText {
+                id: tempLabel; low: 0.45; down: 90; up: 260
+                anchors { left: wxMark.right; leftMargin: wxMark.visible ? 6 : 0; verticalCenter: parent.verticalCenter }
+                words: bar.tempText
+                color: bar.calm; font.family: Theme.fontSans; font.pixelSize: Theme.textMD; font.weight: Font.Medium
             }
-            Text {
-                id: tempLabel
-                anchors.left: wxGlyphText.right; anchors.leftMargin: wxGlyphText.visible ? 5 : 0
-                anchors.verticalCenter: parent.verticalCenter
-                text:  bar.tempText
-                color: tempClick.containsMouse ? Theme.moonstone : Theme.crystalGlow
-                Behavior on color { enabled: Motion.on; ColorAnimation { duration: 140 } }
-                font.family:   Theme.fontMono
-                font.pixelSize: Theme.textMD
-                font.weight:   Font.DemiBold
-                onTextChanged: if (Motion.on) tempDip.restart()
-                SequentialAnimation { id: tempDip
-                    NumberAnimation { target: tempLabel; property: "opacity"; to: 0.45; duration: 90 }
-                    NumberAnimation { target: tempLabel; property: "opacity"; to: 1; duration: 260; easing.type: Easing.OutCubic }
-                }
-            }
-            TextPill   { target: tempLabel }   // frosted readability cushion (sibling of tempLabel)
-            BreathGlow { target: tempLabel }   // cyan breathing glow
-            HoverHalo { hovered: tempClick.containsMouse; pressed: tempClick.pressed; tint: Theme.crystal; pad: 6; strength: 0.24 }
-            // hover → feels-like / wind; click → open Météore (the weather disc surface)
-            PipTip { tip: Config.t("bar.weatherTip").replace("%1", bar.wxFeels).replace("%2", bar.wxWind)
-                     on: tempClick.containsMouse && bar.wxCode >= 0 }
-            MouseArea {
-                id: tempClick
-                anchors.fill: parent; anchors.margins: -4
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: Quickshell.execDetached(["timeout","3","qs","ipc","-c","selene","call","meteore","toggle"])
-            }
-        }
-
-        // Moon click → open LunarConsole
-        MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            // execDetached, not Hyprland.dispatch("exec ..") — Lua-Hyprland parses
-            // dispatch("exec ..") as Lua and throws; launch the IPC call directly.
-            onClicked: Quickshell.execDetached(["timeout", "3", "qs", "ipc", "-c", "selene", "call", "console", "toggle"])
-        }
-
-        // Clock click → Calendar (left) / Console (right). Declared last so it stacks above the
-        // cluster-wide moon MouseArea for the clock's bounds only; the moon/weather keep their actions.
-        MouseArea {
-            id: clockClick
-            anchors.fill: clockLabel; anchors.margins: -4
-            hoverEnabled: true
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
-            cursorShape: Qt.PointingHandCursor
-            onClicked: function(e) {
-                var t = e.button === Qt.RightButton ? "console" : "calendar"
-                Quickshell.execDetached(["timeout", "3", "qs", "ipc", "-c", "selene", "call", t, "toggle"])
-            }
-            PipTip { tip: Config.t("bar.clockTip"); on: clockClick.containsMouse }
+            Touch { id: tempTouch; wide: 8; strength: 0.24; tip: bar.wxCode < 0 ? "" : Config.t("bar.weatherTip").replace("%1", bar.wxFeels).replace("%2", bar.wxWind); onAct: bar.call("meteore"); onOther: bar.call("console") }
         }
     }
 
-    // ── sleep-timer indicator — left of the moon while a minuterie is armed; click cancels ──
-    Item {
-        // fade out when the timer expires/cancels instead of vanishing
-        visible: opacity > 0.01
-        opacity: SleepTimerState.armed ? 1 : 0
-        Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 260; easing.type: Easing.InCubic } }
-        anchors { right: centerCluster.left; rightMargin: 18; verticalCenter: barStrip.verticalCenter }
-        width: stRow.implicitWidth; height: 18
-        Row {
-            id: stRow
-            spacing: 5
+    // ── left of the clock: timers, and the sleep timer (a click ends it) ──
+    Row {
+        id: timers
+        // no room for the minutes between what stands on the left and the clock: the moons alone say how much is left
+        readonly property bool brief: leftCluster.x + leftCluster.width + 14 > centerCluster.x - 24 - (eggTimer.on ? eggTimer.full + 16 : 0) - (sleepTimer.on ? sleepTimer.full + 16 : 0)
+        anchors { right: centerCluster.left; rightMargin: 24; verticalCenter: barStrip.verticalCenter }
+        spacing: 16; opacity: bar.wakeP(1)
+        // time that runs out: a moon that wanes, and the minutes
+        component Waning: Item {
+            id: wane
+            property bool on: false
+            property real frac: 0
+            property real secs: 0
+            property color tone: bar.calm
+            readonly property real full: 21 + waneText.implicitWidth
             anchors.verticalCenter: parent.verticalCenter
-            OrbitStat {
-                value: SleepTimerState.frac
-                arc: SleepTimerState.action === "poweroff" ? Theme.rose : Theme.crystal
-                anchors.verticalCenter: parent.verticalCenter
-            }
-            Text {
-                text: Math.ceil(SleepTimerState.remaining / 60) + "m"
-                color: SleepTimerState.action === "poweroff" ? Theme.rose : Theme.crystalGlow
-                font.family: Theme.fontMono; font.pixelSize: Theme.textXS
-                anchors.verticalCenter: parent.verticalCenter
+            visible: opacity > 0.01; opacity: on ? 1 : 0
+            Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: Motion.pace(260); easing.type: Easing.InCubic } }
+            width: waneRow.width; height: 18
+            Row {
+                id: waneRow
+                anchors.verticalCenter: parent.verticalCenter; spacing: 6
+                MoonWidget { anchors.verticalCenter: parent.verticalCenter; size: 15; autoPhase: false; glow: false; phase: 0.5 + 0.5 * (1 - wane.frac) }
+                Text { id: waneText; visible: !timers.brief; textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter; text: wane.secs < 60 ? Math.ceil(wane.secs) + " s" : Math.ceil(wane.secs / 60) + " min"; color: wane.tone; font.family: Theme.fontMono; font.pixelSize: Theme.textSM; font.features: ({ "tnum": 1 }) }
             }
         }
-        HoverHandler { id: stHov }
-        HoverHalo { hovered: stHov.hovered; tint: Theme.rose; pad: 4 }
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: SleepTimerState.cancel() }
-        Rectangle {
-            visible: stHov.hovered
-            anchors.top: parent.bottom; anchors.topMargin: 10; anchors.horizontalCenter: parent.horizontalCenter
-            width: stTip.implicitWidth + 16; height: 22; radius: 6
-            color: Theme.tint(Theme.midnight, 0.96); border.color: Theme.panelBorder; border.width: 1
-            z: 100
-            Text { id: stTip; anchors.centerIn: parent; text: Config.t("bar.sleepCancelHint"); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.textSM }
+        Waning {
+            id: eggTimer
+            on: !!AlmanacState.next; frac: AlmanacState.nextFrac; secs: AlmanacState.next ? AlmanacState.left(AlmanacState.next) / 1000 : 0
+            tone: AlmanacState.next && AlmanacState.next.kind === "focus" ? Theme.rose : bar.calm
+            Touch { tint: Theme.gold; tip: AlmanacState.next ? AlmanacState.next.label : ""; onAct: bar.call("calendar") }
+        }
+        Waning {
+            id: sleepTimer
+            on: SleepTimerState.armed; frac: SleepTimerState.frac; secs: SleepTimerState.remaining; tone: SleepTimerState.action === "poweroff" ? Theme.rose : bar.calm
+            Touch { tint: Theme.rose; tip: Config.t("bar.sleepCancelHint"); onAct: SleepTimerState.cancel() }
         }
     }
 
-    // ── media comet — right of the moon pendant; collapses to 0 width when idle ──
+    // ── what plays, right of the weather ──
     MediaComet {
         anchors.left:           centerCluster.right
-        anchors.leftMargin:     24
+        anchors.leftMargin:     26
+        room: rightCluster.x - x - 26
         anchors.verticalCenter: barStrip.verticalCenter
-        active:     LunarConsoleState.mediaActive
+        active:     LunarConsoleState.mediaShown
         playing:    LunarConsoleState.mediaPlaying
         title:      LunarConsoleState.mediaTitle
         artist:     LunarConsoleState.mediaArtist
         progress:   LunarConsoleState.mediaProgress
-        albumColor: Theme.cyan
-        onCometClicked: Quickshell.execDetached(["timeout", "3", "qs", "ipc", "-c", "selene", "call", "console", "toggle"])
+        ink:        bar.calm
+        onCometClicked: bar.call("console")
     }
 
-    // ── RIGHT cluster: bell · bluetooth · power ─────────────────────────
+    // ── right: what happens now | sound and screen | connections | keyboard and batteries | news and the way out ──
     Row {
-        anchors.right:           parent.right
-        anchors.rightMargin:     54   // clear of the angled end cap
-        anchors.verticalCenter:  barStrip.verticalCenter
-        spacing: 12
+        id: rightCluster
+        anchors { right: parent.right; rightMargin: 24; verticalCenter: barStrip.verticalCenter }
+        property bool tight: bar.width < 1500
+        // no room: the least important gives way, one after the other (name of the light effect, speed of the net, numbers and words beside signs)
+        property int less: 0
+        readonly property real most: bar.width - 24 - spacing - (centerCluster.x + centerCluster.width / 2 + 23 + (weatherCluster.visible ? 18 + weatherCluster.width : 0))
+        function fit() {
+            var gives = [syncPill.nameRoom, Config.barNet ? netPill.width + 15 : 0, devPip.numberRoom, 0], full = width - syncPill.width + syncPill.goal, k = 0
+            for (var c = 0; c < chipList.count; c++) if (chipList.itemAt(c)) gives[3] += chipList.itemAt(c).room
+            for (var i = 0; i < less; i++) full += gives[i]
+            while (k < gives.length && full > most) full -= gives[k++]
+            less = k
+        }
+        onWidthChanged: Qt.callLater(fit)
+        onMostChanged: Qt.callLater(fit)
+        spacing: tight ? 16 : 28
         opacity: bar.wakeP(2)
         transform: Translate { y: -5 * (1 - bar.wakeP(2)) }
-
-        Text {
-            id: sharePip
-            // screen-share active — Material Symbols Outlined U+E0E2 (screen_share).
-            // Shown only while a cast is live (Effects.screencasting); clicking opens the
-            // workspace/window switcher so the user can reach the shared surface — Hyprland's
-            // screencast event carries no window address, so we can't focus it directly.
-            visible: Effects.screencasting
-            text: ""
-            font.family: "Material Symbols Outlined"
-            font.pixelSize: 16
-            font.variableAxes: ({ "FILL": 1, "wght": 400, "GRAD": 0, "opsz": 24 })
-            color: Theme.rose
-            // gentle breathing pulse while sharing (quiet in games / reduced motion)
-            SequentialAnimation on opacity {
-                running: sharePip.visible && Motion.on && !Effects.gamesActive
-                loops: Animation.Infinite
-                NumberAnimation { to: 0.4; duration: 900; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 1.0; duration: 900; easing.type: Easing.InOutSine }
+        Group {
+            Text {
+                id: sharePip
+                // screen-share active — Material Symbols Outlined U+E0E2 (screen_share).
+                // Shown only while a cast is live (Effects.screencasting); clicking opens the
+                // workspace/window switcher so the user can reach the shared surface — Hyprland's
+                // screencast event carries no window address, so we can't focus it directly.
+                visible: Effects.screencasting
+                text: ""
+                font.family: "Material Symbols Outlined"
+                font.pixelSize: 16
+                font.variableAxes: ({ "FILL": 1, "wght": 400, "GRAD": 0, "opsz": 24 }); renderType: Text.CurveRendering
+                color: Theme.rose
+                // gentle breathing pulse while sharing (quiet in games / reduced motion)
+                SequentialAnimation on opacity {
+                    running: sharePip.visible && Motion.on && !Effects.gamesActive
+                    loops: Animation.Infinite
+                    NumberAnimation { to: 0.4; duration: 900; easing.type: Easing.InOutSine }
+                    NumberAnimation { to: 1.0; duration: 900; easing.type: Easing.InOutSine }
+                }
+                anchors.verticalCenter: parent.verticalCenter
+                Touch { tint: Theme.rose; tip: Config.t("bar.tipShare"); onAct: bar.call("overview") }
             }
-            HoverHandler { id: shareHov }
-            HoverHalo { hovered: shareHov.hovered; tint: Theme.rose; pad: 6 }
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                onClicked: Quickshell.execDetached(["timeout", "3", "qs", "ipc", "-c", "selene", "call", "overview", "toggle"])
+            Text { textFormat: Text.PlainText
+                id: recPip
+                visible: LunarConsoleState.recording || ReplayState.running
+                anchors.verticalCenter: parent.verticalCenter
+                text: LunarConsoleState.recording ? "\ue061" : "\ue05a"; color: LunarConsoleState.recording ? Theme.rose : Theme.starlight
+                font.family: "Material Symbols Outlined"; font.pixelSize: 16; font.variableAxes: ({ "FILL": 1, "wght": 400, "GRAD": 0, "opsz": 24 }); renderType: Text.CurveRendering
+                Touch { tint: recPip.color; tip: Config.t(LunarConsoleState.recording ? "bar.tipRec" : "bar.tipReplay"); onAct: LunarConsoleState.recording ? LunarConsoleState.toggleRecord() : ReplayState.save() }
             }
-            PipTip { tip: Config.t("bar.tipShare"); on: shareHov.hovered }
-        }
-
-        Text {
-            id: nightPip
-            // night-light quick-toggle — Material Symbols Outlined dark_mode (U+E51C).
-            // Only shown when gammastep is present; FILL/gold when warm, click flips manual↔off.
-            visible: LunarConsoleState.nightAvailable
-            text: ""
-            font.family: "Material Symbols Outlined"
-            font.pixelSize: 16
-            font.variableAxes: ({ "FILL": LunarConsoleState.nightOn ? 1 : 0, "wght": 400, "GRAD": 0, "opsz": 24 })
-            color: LunarConsoleState.nightOn ? Theme.gold : Theme.ivory
-            Behavior on color { enabled: Motion.on; ColorAnimation { duration: 260 } }
-            HoverHandler { id: nightHov }
-            HoverHalo { hovered: nightHov.hovered; tint: Theme.gold; pad: 6 }
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                onClicked: LunarConsoleState.toggleNight()
-            }
-            PipTip { tip: Config.t("bar.tipNight"); on: nightHov.hovered }
-        }
-
-        Text {
-            id: bellPip
-            // notifications — Material Symbols Outlined U+E7F4
-            text: "\ue7f4"
-            font.family: "Material Symbols Outlined"
-            font.pixelSize: 16
-            font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 24 })
-            color: JournalState.unread > 0 ? Theme.gold : Theme.ivory
-            Behavior on color { enabled: Motion.on; ColorAnimation { duration: 260 } }
-            HoverHandler { id: bellHov }
-            HoverHalo { hovered: bellHov.hovered; tint: Theme.gold; pad: 6 }
-            Rectangle {
-                // scale/fade in-out instead of popping (visible gates rendering at rest)
-                property bool on: JournalState.unread > 0
-                visible: opacity > 0.01
-                opacity: on ? 1 : 0
-                scale: on ? 1 : 0.4
-                Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 180 } }
-                Behavior on scale   { enabled: Motion.on; NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
-                width: 6; height: 6; radius: 3; color: Theme.rose
-                anchors { top: parent.top; right: parent.right; topMargin: -1; rightMargin: -1 }
-            }
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                onClicked: JournalState.toggle()
-            }
-            PipTip { tip: Config.t("bar.tipBell"); on: bellHov.hovered }
-        }
-
-        Text {
-            id: btPip
-            // bluetooth — Material Symbols Outlined U+E1A7
-            text: "\ue1a7"
-            font.family: "Material Symbols Outlined"
-            font.pixelSize: 16
-            font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 24 })
-            color: Theme.crystalGlow
-            HoverHandler { id: btHov }
-            HoverHalo { hovered: btHov.hovered; tint: Theme.crystal; pad: 6 }
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                onClicked: function(e) {
-                    if (e.button === Qt.RightButton) Quickshell.execDetached(["sh","-c","timeout 3 qs ipc -c selene call console toggle 2>/dev/null || true"])
-                    else PopoverManager.toggle("bt", bar.pipX(btPip), bar.screen)
+            Repeater {
+                model: [ { on: Devices.micOn, cp: "\ue029", tip: "bar.tipMic", who: Devices.micApps },
+                         { on: Devices.camOn, cp: "\ue04b", tip: "bar.tipCam", who: Devices.camApps } ]
+                Text { textFormat: Text.PlainText
+                    required property var modelData
+                    visible: modelData.on
+                    text: modelData.cp; color: Theme.rose
+                    font.family: "Material Symbols Outlined"; font.pixelSize: 16
+                    font.variableAxes: ({ "FILL": 1, "wght": 400, "GRAD": 0, "opsz": 24 }); renderType: Text.CurveRendering
+                    anchors.verticalCenter: parent.verticalCenter
+                    Touch { still: true; tint: Theme.rose; tip: Config.t(modelData.tip) + (modelData.who.length ? " · " + modelData.who.join(", ") : "") }
                 }
             }
-            PipTip { tip: Config.t("bar.tipBt"); on: btHov.hovered }
-        }
-
-        Text {
-            // power_settings_new — Material Symbols Outlined U+E8AC
-            text: "\ue8ac"
-            font.family: "Material Symbols Outlined"
-            font.pixelSize: 16
-            font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 24 })
-            color: Theme.rose
-            HoverHandler { id: pwrHov }
-            HoverHalo { hovered: pwrHov.hovered; tint: Theme.rose; pad: 6 }
-            MouseArea {
-                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                onClicked: Quickshell.execDetached(["timeout", "3", "qs", "ipc", "-c", "selene", "call", "power", "toggle"])
+            Repeater {
+                id: chipList
+                model: OrbitState.chips
+                Item {
+                    id: orbChip
+                    readonly property real room: modelData.icon !== "" ? orbText.implicitWidth + 4 : Math.max(0, orbText.implicitWidth - 48)
+                    required property var modelData
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: orbRow.width; height: 16
+                    readonly property color tone: modelData.color[0] === "#" ? modelData.color : Theme[modelData.color]
+                    Row {
+                        id: orbRow
+                        height: parent.height; spacing: 4
+                        Text { visible: text !== ""; anchors.verticalCenter: parent.verticalCenter; text: orbChip.modelData.icon; textFormat: Text.PlainText; color: orbChip.tone; font.family: "Material Symbols Outlined"; font.pixelSize: 16 }
+                        Text { id: orbText; readonly property bool short_: rightCluster.less > 3; visible: text !== "" && !(short_ && orbChip.modelData.icon !== ""); width: short_ ? Math.min(implicitWidth, 48) : implicitWidth; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; text: orbChip.modelData.text; textFormat: Text.PlainText; color: orbChip.tone; font.family: Theme.fontSans; font.pixelSize: Theme.textXS }
+                    }
+                    Touch { tint: orbChip.tone; onAct: OrbitState.dropChip(orbChip.modelData.id) }
+                }
             }
-            PipTip { tip: Config.t("bar.tipPower"); on: pwrHov.hovered }
+            Repeater {
+                model: OrbitState.loaded.filter(function(x) { return !!x.item.chip })
+                Item {
+                    required property var modelData
+                    width: Math.min(220, extChip.item ? extChip.item.implicitWidth || extChip.item.width : 0); height: 20; clip: true
+                    Loader { id: extChip; anchors.verticalCenter: parent.verticalCenter; sourceComponent: parent.modelData.item.chip }
+                }
+            }
+            Item {
+                anchors.verticalCenter: parent.verticalCenter
+                width: syncPill.width; height: syncPill.height; visible: width > 1
+                SyncWidget { id: syncPill; ink: bar.calm; nameless: rightCluster.less > 0 }
+                Touch {
+                    tint: Theme.gold; tip: syncPill.tip; onAct: SeleneSyncState.togglePlay()
+                    onWheel: function(w) { var n = FlyoutManager.steps("sync", w, 24); if (n) SeleneSyncState.setBrightness(SeleneSyncState.brightness + n) }
+                }
+            }
+            Item {
+                id: claudePip
+                visible: Config.barClaude && ClaudeState.marks.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                width: claudeDots.width; height: 16
+                Row { id: claudeDots; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                Repeater {
+                    model: ClaudeState.marks.slice(0, 5)
+                    Rectangle {
+                        required property var modelData
+                        readonly property color tone: ClaudeState.tint(modelData.state)
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 9; height: 9; radius: 5
+                        color: modelData.state === "busy" ? "transparent" : tone
+                        border.color: tone; border.width: 1.5
+                    }
+                }
+                Text { textFormat: Text.PlainText; visible: ClaudeState.marks.length > 5; anchors.verticalCenter: parent.verticalCenter; text: "+" + (ClaudeState.marks.length - 5); color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.textXS }
+                }
+                Touch {
+                    tint: Theme.gold; onAct: PopoverManager.toggle("claude", bar.pipX(claudePip), bar.screen)
+                    tip: { var c = ClaudeState.counts, out = []; ["waiting", "busy", "done"].forEach(function(k) { if (c[k]) out.push(c[k] + " " + Config.t("claude." + k)) }); return "Claude · " + out.join(" · ") }
+                }
+            }
+            Sign {
+                id: drivePip
+                visible: Config.barDrives && DriveState.drives.length > 0
+                text: "\ue1e0"; color: bar.calm
+                Touch { tip: DriveState.drives.map(DriveState.label).join(", "); onAct: PopoverManager.toggle("drive", bar.pipX(drivePip), bar.screen) }
+            }
+        }
+        Group {
+            DipSign {
+                id: volIcon
+                // volume — Material Symbols Outlined codepoints: volume_up E050,
+                // volume_down E04D, volume_mute (waveless) E04E, volume_off (crossed) E04F.
+                // The old map had E04D/E04F swapped: mid volume showed the crossed
+                // "muted" speaker, and muted showed a normal speaker in red.
+                words: bar.volumeMuted ? "\ue04f"
+                    : bar.volumePct > 60 ? "\ue050"
+                    : bar.volumePct > 20 ? "\ue04d"
+                    :                      "\ue04e"
+                color: bar.volumeMuted ? Theme.rose : bar.calm
+                // the slider under the hand; a press opens the whole sound window, the middle button mutes
+                Touch { slider: "vol"; onAct: PopoverManager.toggle("audio", bar.pipX(parent), bar.screen); onMiddle: LunarConsoleState.toggleMute(); onOther: bar.call("console") }
+            }
+            DipSign {
+                id: micIcon
+                words: LunarConsoleState.micMuted ? "\ue02b" : "\ue029"
+                color: LunarConsoleState.micMuted ? Theme.rose : bar.calm
+                // as the speaker beside it: a press opens the sound window, the middle button mutes
+                Touch { slider: "mic"; tint: Theme.magenta; onAct: PopoverManager.toggle("audio", bar.pipX(parent), bar.screen); onMiddle: LunarConsoleState.toggleMic(); onOther: bar.call("console") }
+            }
+            Sign {
+                text: "\ue1ac"
+                Touch { slider: "bright"; tint: Theme.gold; still: true; onOther: bar.call("console") }
+            }
+            Text {
+                id: nightPip
+                // night-light quick-toggle — Material Symbols Outlined dark_mode (U+E51C).
+                // Only shown when gammastep is present; FILL/gold when warm, click flips manual↔off.
+                visible: LunarConsoleState.nightAvailable
+                text: ""
+                font.family: "Material Symbols Outlined"
+                font.pixelSize: 16
+                font.variableAxes: ({ "FILL": LunarConsoleState.nightOn ? 1 : 0, "wght": 400, "GRAD": 0, "opsz": 24 }); renderType: Text.CurveRendering
+                color: LunarConsoleState.nightOn ? Theme.gold : bar.calm
+                Behavior on color { enabled: Motion.on; ColorAnimation { duration: Motion.pace(260) } }
+                anchors.verticalCenter: parent.verticalCenter
+                Touch { tint: Theme.gold; tip: Config.t("bar.tipNight"); onAct: LunarConsoleState.toggleNight(); onOther: bar.call("console") }
+            }
+        }
+        Group {
+            Rectangle {
+                visible: Config.barNet && rightCluster.less < 2
+                id: netPill
+                height: 16; width: netRow.width + 12; radius: 3
+                color: "transparent"
+                anchors.verticalCenter: parent.verticalCenter
+                function fmtRate(kbs) { var m = kbs / 1024; return kbs < 999.5 ? Math.round(kbs) + "k" : (m < 9.95 ? m.toFixed(1) : Math.round(m)) + "M" }
+                // each number has its room and grows outward: neither the other one nor a neighbour moves
+                TextMetrics { id: netRoom; font.family: Theme.fontMono; font.pixelSize: Theme.textXS; font.features: ({ "tnum": 1 }); text: "↓888M" }
+                Row {
+                    id: netRow
+                    anchors.centerIn: parent; spacing: 6
+                    Repeater {
+                        model: 2
+                        Text { textFormat: Text.PlainText; required property int index; width: Math.ceil(netRoom.advanceWidth); horizontalAlignment: index ? Text.AlignLeft : Text.AlignRight; text: index ? "↑" + netPill.fmtRate(SystemTelemetry.barTx) : "↓" + netPill.fmtRate(SystemTelemetry.barRx); color: bar.calm; font.family: Theme.fontMono; font.pixelSize: Theme.textXS; font.features: ({ "tnum": 1 }) }
+                    }
+                }
+                Touch { tip: Config.t("bar.netIp") + (SystemTelemetry.ipv4 || Config.t("bar.netNoIp")); onAct: bar.call("astrolabe") }
+            }
+                Sign {
+                    text: bar.wifiConnected ? "\ue63e" : "\ue648"; color: bar.wifiConnected ? bar.calm : bar.faint
+                    visible: bar.wifiConnected || !bar.ethConnected || !Config.barEthernet
+                    Touch { tip: "Wi-Fi · " + (bar.wifiConnected ? NetState.ssid || Config.t("status.connected") : Config.t("bar.netNoIp")); onAct: PopoverManager.toggle("wifi", bar.pipX(parent), bar.screen); onOther: bar.call("console") }
+                }
+            Sign {
+                // ethernet — Material Symbols Outlined: lan U+EB2F, dim when down
+                visible: Config.barEthernet && bar.ethConnected
+                text: "\ueb2f"
+                Touch { still: true; tip: "Ethernet · " + Config.t(bar.ethConnected ? "status.connected" : "bar.netNoIp"); onOther: bar.call("console") }
+            }
+            Sign {
+                id: btPip
+                // bluetooth — Material Symbols Outlined U+E1A7
+                text: "\ue1a7"
+                Touch { tip: Config.t("bar.tipBt"); onAct: PopoverManager.toggle("bt", bar.pipX(btPip), bar.screen); onOther: bar.call("console") }
+            }
+        }
+        Group {
+            Rectangle {
+                height: 16; width: kbLabel.widest + 2; radius: 3
+                color: "transparent"
+                anchors.verticalCenter: parent.verticalCenter
+                // a click goes to the next layout, a right click lists them
+                Touch {
+                    tint: Theme.gold; tip: Config.t("bar.tipKb")
+                    onAct: Quickshell.execDetached(["sh", "-c",
+                        "s=\"$HOME/.config/hypr/scripts/keyboard-layout.sh\"; [ -x \"$s\" ] && exec \"$s\"; "
+                      + "hyprctl switchxkblayout all next"])
+                    onOther: PopoverManager.toggle("keyboard", bar.pipX(parent), bar.screen)
+                }
+                DipText {
+                    id: kbLabel; low: 0.3; down: 70; up: 180
+                    anchors.centerIn: parent
+                    words: bar.kbLayout
+                    property real widest: 0      // the marks beside it do not move from one layout to the next
+                    onImplicitWidthChanged: widest = Math.max(widest, implicitWidth)
+                    color: words === "あ" ? Theme.gold : bar.calm
+                    font.family: Theme.fontSans; font.pixelSize: Theme.textSM; font.weight: Font.DemiBold
+                }
+            }
+            Item {
+                id: devPip
+                readonly property real numberRoom: low ? devNumber.implicitWidth + 4 : 0
+                readonly property var dev: Devices.lowest
+                readonly property bool low: !!dev && !dev.charging && dev.pct <= 20
+                readonly property color tone: low ? Theme.rose : bar.calm
+                // what it is: BlueZ says so, the kernel's list is taken for mice
+                readonly property string sign: {
+                    var d = dev && dev.bt ? LunarConsoleState.btDevices.find(function(x) { return (x.name || x.address) === dev.name }) : null, what = d ? d.icon || "" : "mouse"
+                    return /head|audio/.test(what) ? "\uf01f" : /keyboard/.test(what) ? "\ue312" : /gaming/.test(what) ? "\uea28" : /phone/.test(what) ? "\ue324" : "\ue323"
+                }
+                visible: Config.deviceBattery && !!dev
+                anchors.verticalCenter: parent.verticalCenter
+                width: devRow.width; height: 16
+                Row {
+                    id: devRow
+                    height: parent.height; spacing: 4
+                    Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter; text: devPip.sign; color: devPip.tone
+                           font.family: "Material Symbols Outlined"; font.pixelSize: 16; font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 24 }) }
+                    Text { textFormat: Text.PlainText; visible: devPip.low && rightCluster.less < 3; id: devNumber; anchors.verticalCenter: parent.verticalCenter; text: devPip.dev ? devPip.dev.pct + "%" : ""; color: devPip.tone; font.family: Theme.fontSans; font.pixelSize: Theme.textXS }
+                }
+                Touch { tint: Theme.gold; tip: Devices.batteries.map(function(b) { return b.name + " " + b.pct + (b.charging ? "%+" : "%") }).join(" · "); onAct: PopoverManager.toggle("devices", bar.pipX(devPip), bar.screen); onOther: bar.call("console") }
+            }
+            Item {
+                id: batPip
+                // laptop only — a small charge dial and its number; click opens the battery popover
+                visible: Laptop.present
+                anchors.verticalCenter: parent.verticalCenter
+                width: batRow.width; height: 16
+                Row {
+                    id: batRow
+                    height: parent.height; spacing: 5
+                    MoonWidget { anchors.verticalCenter: parent.verticalCenter; size: 14; autoPhase: false; glow: false; phase: Laptop.pct / 200 }
+                    Text { textFormat: Text.PlainText
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Laptop.pct + (Laptop.charging ? "%+" : "%"); color: Laptop.low ? Laptop.tint : bar.calm
+                        font.family: Theme.fontSans; font.pixelSize: Theme.textXS
+                    }
+                }
+                Touch { tint: Laptop.tint; tip: Config.t("laptop.title") + " · " + Laptop.stateText; onAct: PopoverManager.toggle("battery", bar.pipX(batPip), bar.screen); onOther: bar.call("console") }
+            }
+        }
+        Group {
+            Sign {
+                id: bellPip
+                // notifications — Material Symbols Outlined U+E7F4, crossed U+E7F6 while they are not shown
+                readonly property bool quiet: LunarConsoleState.dndEffective
+                text: quiet ? "\ue7f6" : "\ue7f4"
+                color: quiet ? bar.faint : bar.calm
+                Rectangle {
+                    // scale/fade in-out instead of popping (visible gates rendering at rest)
+                    property bool on: JournalState.unread > 0
+                    visible: opacity > 0.01
+                    opacity: on ? 1 : 0
+                    scale: on ? 1 : 0.4
+                    Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 180 } }
+                    Behavior on scale   { enabled: Motion.on; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                    width: 6; height: 6; radius: 3; color: Theme.rose
+                    anchors { top: parent.top; right: parent.right; topMargin: 1; rightMargin: 0 }
+                }
+                // quiet hours and the focus timer end by themselves: there a right click changes nothing, the tip says why
+                Touch { tint: Theme.gold; tip: LunarConsoleState.dndWhy || Config.t(bellPip.quiet ? "bar.tipQuiet" : "bar.tipBell"); onAct: JournalState.toggle(); onOther: if (LunarConsoleState.dndWhy === "") LunarConsoleState.toggleDnd() }
+            }
+            Sign {
+                // power_settings_new — Material Symbols Outlined U+E8AC
+                text: "\ue8ac"
+                Touch { tint: Theme.rose; tip: Config.t("bar.tipPower"); onAct: bar.call("power") }
+            }
         }
     }
-
 }

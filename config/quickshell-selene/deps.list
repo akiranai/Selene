@@ -1,0 +1,62 @@
+# What Selene uses: group|command|package|repo or aur|what for
+# Read by install.sh, scripts/selene-doctor.sh and Settings ▸ Integrations. An empty command means
+# "look for the package"; font:NAME means "look for that font".
+core|hyprctl|hyprland|repo|Hyprland compositor
+core|qs|quickshell|repo|Quickshell runtime (qs)
+core||qt6-base|repo|Qt 6 base
+core||qt6-declarative|repo|Qt 6 QML
+core||qt6-5compat|repo|Qt 6 5compat
+core|python3|python|repo|Python (asset builders, keybind parser)
+core|jq|jq|repo|jq (JSON in helper scripts)
+reco|nmcli|networkmanager|repo|Wi-Fi / Ethernet
+reco|curl|curl|repo|Weather / aurora Kp
+reco|cliphist|cliphist|repo|Clipboard history
+reco|wl-copy|wl-clipboard|repo|Clipboard copy/paste
+reco|playerctl|playerctl|repo|Now-playing
+reco|pw-play|pipewire|repo|UI chimes (PipeWire)
+reco|wpctl|wireplumber|repo|Volume control
+reco|brightnessctl|brightnessctl|repo|Laptop backlight
+reco|ddcutil|ddcutil|repo|External-monitor brightness
+reco|upower|upower|repo|Battery (laptops, wireless mice)
+reco|powerprofilesctl|power-profiles-daemon|repo|Power profiles (laptops)
+reco|grim|grim|repo|Screen capture
+reco|slurp|slurp|repo|Region select
+reco|zbarimg|zbar|repo|Capture: read QR codes
+reco|qrencode|qrencode|repo|Capture: make QR codes
+reco|tesseract|tesseract|repo|Capture: read text
+reco||tesseract-data-eng|repo|Capture: English text
+reco||tesseract-data-fra|repo|Capture: French text
+reco||tesseract-data-jpn|repo|Capture: Japanese text
+reco|magick|imagemagick|repo|Colour eyedropper
+reco|gpu-screen-recorder|gpu-screen-recorder|repo|Screen recording
+reco|udisksctl|udisks2|repo|USB drives
+reco|udevadm|systemd|repo|Notices a webcam being plugged in
+reco|fuser|psmisc|repo|Says which program holds a USB drive
+reco|hypridle|hypridle|repo|Idle management
+reco||xdg-desktop-portal-hyprland|repo|Portals (file pickers)
+reco|kitty|kitty|repo|Terminal (Win+Q)
+reco|luciole|luciole-git|aur|File manager (Win+E)
+reco|yazi|yazi|repo|Terminal file manager (Win+Shift+E, in kitty)
+reco|zeditor|zed|repo|Text editor ($EDITOR / $VISUAL)
+reco|qt6ct|qt6ct|repo|Qt app style (QT_QPA_PLATFORMTHEME=qt6ct)
+reco|font:Material Symbols Outlined|ttf-material-symbols-variable|repo|The icons in every panel
+reco|hyprlock|hyprlock|repo|Locks the screen when the shell cannot
+reco|qalc|libqalculate|repo|Calculator in the launcher (=)
+reco|fd|fd|repo|File search in the launcher (/)
+reco|zenity|zenity|repo|Choosing a picture or palette file
+reco|cava|cava|repo|Music visualiser
+reco|hyprshot|hyprshot|repo|Screenshots when the shell is down
+reco|swappy|swappy|repo|Drawing on those screenshots
+opt|fprintd-list|fprintd|repo|Fingerprint unlock (then: fprintd-enroll)
+opt|awww|awww|repo|Static wallpapers
+opt|linux-wallpaperengine|linux-wallpaperengine-git|aur|Live wallpapers
+opt|gammastep|gammastep|repo|Night light
+opt|xembedsniproxy|xembed-sni-proxy-standalone-git|aur|Legacy tray icons (Wine/Proton apps)
+opt|7z|7zip|repo|Archive preview/extract in Yazi
+opt|fcitx5|fcitx5|repo|Japanese input (Super+Alt+Space)
+opt||fcitx5-mozc|repo|Japanese converter (Mozc)
+reco|rsvg-convert|librsvg|repo|Selene's pointer (built once)
+reco|xcursorgen|xorg-xcursorgen|repo|Selene's pointer (built once)
+opt||hyprcursor|repo|Cursor theme format
+opt||python-pillow|repo|Themed-asset rendering (PIL)
+opt||python-numpy|repo|Finds the moon in a sky picture (aurora crown)

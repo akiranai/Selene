@@ -80,10 +80,16 @@ flock -w 5 8 2>/dev/null
 # (pattern is binary-qualified so only lwe instances match, never a stray shell.)
 # SIGCONT first: the power-saver may have it SIGSTOPped (idle/lock), and a stopped
 # process ignores SIGTERM - wake it so the kill actually reaps it (no orphan duplicate).
-pat="linux-wallpaperengine.*screen-root $screen"
+pat="linux-wallpaperengine.*screen-root $screen( |\$)"
 pkill -CONT -f -- "$pat" 2>/dev/null
 pkill -f -- "$pat" 2>/dev/null
-awww clear -o "$screen" 2>/dev/null
+# its own small picture goes underneath: seen while the renderer starts, and when it has crashed
+still=""; for f in "$HOME/.local/share/Steam/steamapps/workshop/content/431960/$id"/preview.{jpg,png,jpeg,gif}; do [ -f "$f" ] && { still="$f"; break; }; done
+case "$still" in *.gif)   # one frame: an animated one would keep the processor busy out of sight
+    c="${XDG_CACHE_HOME:-$HOME/.cache}/selene/we-$id.png"; mkdir -p "${c%/*}"
+    [ -s "$c" ] || magick "$still[0]" "$c" 2>/dev/null; [ -s "$c" ] && still="$c" || still="" ;;
+esac
+{ [ -n "$still" ] && awww img -o "$screen" --resize crop --transition-type none "$still" 2>/dev/null; } || awww clear -o "$screen" 2>/dev/null
 
 # launch detached. $soundflags/$behave are unquoted on purpose - they expand to
 # zero-or-more flags. Close the inherited flock fds (8 = per-output, 9 = the

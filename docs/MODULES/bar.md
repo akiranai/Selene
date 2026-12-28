@@ -5,12 +5,13 @@ stacked above `BarBackdrop` (frosted-glass strip).
 
 | File | Purpose |
 |---|---|
-| `Bar.qml` (~790 lines) | The bar itself: workspaces, clock (+BreathGlow), date, weather pill, net pill, volume/brightness pillars, tray, media comet, power pip. Timers: 1s clock, 5s status refresh, 15-min telemetry. Click targets IPC-toggle the matching surfaces (`timeout 3 qs ipc …`). |
-| `BarBackdrop.qml` | Full-width backdrop strip behind the bar (blur + nebula glow). |
-| `MoonWidget.qml` | Moon-phase glyph; breathing glow + sparkle animators (gated); 30-min recompute. |
-| `MediaComet.qml` | Now-playing comet: spinning vinyl with album art (36px decode), album-tinted breathing glow. Glow and vinyl share one running gate (`playing && active && Motion.on`) and snap to rest when stopped. |
-| `BarSlider.qml` | Half-arc gauge slider (volume/brightness pillars + flyouts). |
-| `OrbitStat.qml` | Thin orbital arc dial (0..1) — sleep timer countdown etc. |
+| `Bar.qml` | The bar itself. Left: workspaces and window titles. Middle: day, clock, weather, and the moon under them. Right: what plays, light sync, chips, tray, status signs. Along the lower edge the blossoming twig (`shaders/bar-twig.frag`); news runs along it as a light. Click targets call the matching surfaces in the same process. |
+| `BarBackdrop.qml` | Full-width backdrop strip behind the bar (blur + faint northern light). |
+| `BarBloom.qml` | One workspace as a blossom: bud (empty), half open (windows), open (you are here); a blossom that closes lets a petal go. |
+| `MoonWidget.qml` | Tonight's moon (`shaders/lake-moon.frag`). `bezel` 0 hanging free (bar), 1 in its brass ring in the middle of a clock, 2 on a small dial of its own. The phase comes from `Painted.moon`. |
+| `MediaComet.qml` | What plays: spinning vinyl with album art (36px decode) and an album-tinted breathing glow. Glow and vinyl share one running gate (`playing && active && Motion.on`) and snap to rest when stopped. |
+| `SyncWidget.qml` | Light sync: the running effect of SeleneSync. Click: play or pause, wheel: brightness. |
+| `EarlyKeys.qml` | Keys typed while a menu is still opening. |
 
 Notes:
 - The bar's `layer.enabled` use is intentionally narrow: only the small BreathGlow

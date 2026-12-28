@@ -13,11 +13,10 @@ from PIL import Image
 D = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "assets" / "ui" / "engraved"
 
 TONE = {**{f"panel-frame-{r}": (132, 132) for r in (10, 12, 18)}, **{f"small-frame-{r}": (76, 76) for r in (10, 12)}, "cartouche": (120, 40), "divider-rule": (200, 16),
-        "bar-rule": (48, 8), "toast-scale": (8, 12), "divider-medallion": (192, 56), "clock-scale": (440, 28),
-        "well-30": (60, 60), "dial-44": (88, 88), "dial-60": (120, 120)}
+        "divider-medallion": (192, 56), "well-30": (60, 60), "dial-44": (88, 88)}
 STAR = {"glint-5": (10, 10), "glint-8": (16, 16), "glint-12": (24, 24), **{f"moon-{i}": (44, 44) for i in range(8)}}
 
-HAIRLINE = {"divider-rule", "bar-rule", "toast-scale"}
+HAIRLINE = {"divider-rule"}
 fails = []
 def bad(msg): fails.append(msg)
 

@@ -1,4 +1,5 @@
 import "."
+import ".."   // shell-root module: resolves the Painted singleton
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
@@ -30,8 +31,8 @@ PanelWindow {
     readonly property int idxActive: CarouselManager.transitioning
         ? CarouselManager.toIdx
         : CarouselManager.indexOf(ModalState.active)
-    // non-carousel surfaces that still want the shared nebula (e.g. the Alt-Tab switcher)
-    readonly property bool auxActive: ModalState.active === "switcher"
+    // the others that lie on it: Win+Tab, Welcome, and the map of shortcuts, which leaves the hour as it finds it
+    readonly property bool auxActive: ["switcher", "welcome", "extension", "shortcuts"].indexOf(ModalState.active) >= 0
     readonly property bool active: idxActive >= 0 || CarouselManager.transitioning || auxActive
     onAuxActiveChanged: if (auxActive && idxActive < 0) {
         tintPrimary = Theme.astral
@@ -46,11 +47,11 @@ PanelWindow {
     // the 380ms crossfade covers fresh opens (and reduced-motion swaps); during a normal
     // carousel swap the tints snap to the target and the SHADER wipes them in spatially
     // behind the comet (tint*From holds the outgoing palette) — no global recolor
-    Behavior on tintPrimary { enabled: !CarouselManager.transitioning || CarouselManager.reduced; ColorAnimation { duration: 380; easing.type: Easing.OutCubic } }
-    Behavior on tintAccent  { enabled: !CarouselManager.transitioning || CarouselManager.reduced; ColorAnimation { duration: 380; easing.type: Easing.OutCubic } }
+    Behavior on tintPrimary { enabled: !CarouselManager.transitioning || CarouselManager.reduced; ColorAnimation { duration: Motion.pace(380); easing.type: Easing.OutCubic } }
+    Behavior on tintAccent  { enabled: !CarouselManager.transitioning || CarouselManager.reduced; ColorAnimation { duration: Motion.pace(380); easing.type: Easing.OutCubic } }
     onIdxActiveChanged: if (idxActive >= 0 && (!CarouselManager.transitioning || CarouselManager.reduced)) {
-        tintPrimary = CarouselManager.surfaces[idxActive].a
-        tintAccent  = CarouselManager.surfaces[idxActive].b
+        tintPrimary = Theme.hue(CarouselManager.surfaces[idxActive].a)
+        tintAccent  = Theme.hue(CarouselManager.surfaces[idxActive].b)
     }
     Connections {
         target: CarouselManager
@@ -67,8 +68,8 @@ PanelWindow {
             var to = CarouselManager.surfaces[CarouselManager.toIdx]
             win.tintPrimaryFrom = win.tintPrimary   // snapshot what's on screen, even mid-crossfade
             win.tintAccentFrom  = win.tintAccent
-            win.tintPrimary = to.a                  // shader wipes From → these with the comet
-            win.tintAccent  = to.b
+            win.tintPrimary = Theme.hue(to.a)                  // shader wipes From → these with the comet
+            win.tintAccent  = Theme.hue(to.b)
         }
     }
 
@@ -88,14 +89,14 @@ PanelWindow {
     property real heldNightfall: 0
     // the companion moons rise only over the launcher
     property real moonsOn: launcherOwns ? 1 : 0
-    Behavior on moonsOn { NumberAnimation { duration: 380; easing.type: Easing.InOutCubic } }
+    Behavior on moonsOn { enabled: Motion.on; NumberAnimation { duration: Motion.pace(380); easing.type: Easing.InOutCubic } }
     function syncNightfall() {
         if (!CarouselManager.transitioning) heldNightfall = ModalState.nightfall
         else if (launcherOwns) heldNightfall = 1
     }
     Connections { target: ModalState; function onNightfallChanged() { win.syncNightfall() } }
     onLauncherOwnsChanged: syncNightfall()
-    Behavior on heldPulse { NumberAnimation { duration: 250 } }   // eases the release step; bass is pre-smoothed upstream
+    Behavior on heldPulse { enabled: Motion.on; NumberAnimation { duration: 250 } }   // eases the release step; bass is pre-smoothed upstream
     Connections {
         target: ModalState
         function onParXChanged()  { if (!CarouselManager.transitioning) win.heldParX  = ModalState.parX }
@@ -106,7 +107,7 @@ PanelWindow {
     // ── the hours of the night (SkyHours) ──────────────────────────────────────
     // the hour the active surface lives at; the launcher's is its story: dusk → nightfall
     readonly property string hourName: idxActive >= 0 ? CarouselManager.surfaces[idxActive].name
-                                     : auxActive ? "switcher" : ""
+                                     : auxActive && ModalState.active !== "shortcuts" ? "switcher" : ""
     readonly property var launcherHour: SkyHours.blend(SkyHours.hour("launcher-dusk"), SkyHours.hour("launcher"), heldNightfall)
     function _target(name) { return name === "launcher" ? launcherHour : SkyHours.forSurface(name) }
     property string hourToName: ""
@@ -147,18 +148,15 @@ PanelWindow {
         hourMix = 0
         hourAnim.start()
     }
-    onHourNameChanged: turnTo(hourName)
+    onHourNameChanged: { turnTo(hourName); if (hourName !== "") sizeOf = hourName === "overview" ? "workspaces" : hourName === "switcher" ? "power" : hourName }      // Welcome is as large as the power menu
     Component.onCompleted: turnTo(hourName)
-    // the carousel sky publishes what it shows (the shortcuts overlay borrows it)
-    Binding { target: SkyHours; property: "current"; value: win.hourNow }
-    Binding { target: SkyHours; property: "carouselActive"; value: win.active }
 
     // ── the heavens turn — each workspace is a region of the sky; the pointer adds
     // a deeper drift behind the disc rings (ModalState.parX/parY from the open modal)
     readonly property int wsId: (Hyprland.focusedMonitor && Hyprland.focusedMonitor.activeWorkspace)
         ? Hyprland.focusedMonitor.activeWorkspace.id : 1
     property real skyX: wsId * 0.06
-    Behavior on skyX { enabled: Config.animations; NumberAnimation { duration: 500; easing.type: Easing.InOutCubic } }
+    Behavior on skyX { enabled: Config.animations; NumberAnimation { duration: Motion.pace(500); easing.type: Easing.InOutCubic } }
     property real driftX: heldParX * 0.004
     property real driftY: heldParY * 0.004
     Behavior on driftX { enabled: Config.animations; NumberAnimation { duration: 140 } }
@@ -168,16 +166,43 @@ PanelWindow {
     property real op: active ? 1.0 : 0.0
     // a fresh launcher open fades the sky in fast so the dusk beat isn't swallowed
     readonly property bool launcherFresh: ModalState.active === "launcher" && !CarouselManager.transitioning
-    Behavior on op { NumberAnimation { duration: (win.active && win.launcherFresh) ? 120 : 320; easing.type: Easing.OutCubic } }
+    Behavior on op { enabled: Motion.on; NumberAnimation { duration: (win.active && win.launcherFresh) ? 120 : 320; easing.type: Easing.OutCubic } }
     // stay mapped until every surface's close animation is over: if the sky unmapped first and
     // the surface was reopened mid-close, the sky would REMAP on top of the still-mapped
     // surface (same Overlay layer, newest map wins) and hide it.
     property bool lingering: false
     onActiveChanged: if (!active) lingerTimer.restart(); else lingerTimer.stop()
-    Timer { id: lingerTimer; interval: Motion.eclipseDur + 150; onRunningChanged: win.lingering = running }
-    visible: active || op > 0.01 || lingering
+    Timer { id: lingerTimer; interval: Motion.on ? Motion.shutDur + Math.max(150, Motion.tail + 20) : 1; onRunningChanged: win.lingering = running }
+    visible: active || Motion.on && (op > 0.01 || lingering || (lake && flood > 0.005))       // without animations it goes in the same moment as the menu
 
+    // the painted menus: the lake from above (MenuLake); Win+Tab brings its own scene or keeps the nebula
+    property string sizeOf: "launcher"            // the menu whose disc it is; kept while closing
+    readonly property bool lake: Config.menuScene !== "nebula" && Config.cosmicBackdrop && sceneOf !== "switcher"
+    // whose scene it is, held while that one closes
+    property string lastScene: ""
+    readonly property string sceneOf: idxActive >= 0 || auxActive ? ModalState.active : lastScene
+    onSceneOfChanged: lastScene = sceneOf
+    property real flood: active ? 1 : 0
+    Behavior on flood { enabled: Motion.on; NumberAnimation { duration: Motion.pace(win.active ? 950 : 640); easing.type: win.active ? Easing.OutSine : Easing.InOutSine } }
+    Binding { target: Painted; property: "overMenu"; value: win.lake && win.active && win.flood >= 1 && win.screen ? win.screen.name : "" }
+    Loader {
+        anchors.fill: parent
+        active: win.lake && win.visible
+        sourceComponent: MenuLake {
+            id: water
+            flood: win.flood
+            running: win.flood > 0.01 && !Effects.gamesActive
+            hour: win.hourNow
+            leanX: win.heldParX; leanY: win.heldParY
+            Behavior on leanX { enabled: Motion.on; NumberAnimation { duration: 700; easing.type: Easing.OutSine } }
+            Behavior on leanY { enabled: Motion.on; NumberAnimation { duration: 700; easing.type: Easing.OutSine } }
+            discRadius: win.height < 2 ? 0.27 : 0.5 * 580 * Theme.discScale(win.sizeOf, win.height) / win.height       // before the first opening the window has no height yet
+            Behavior on discRadius { enabled: Motion.on && win.flood > 0.12; NumberAnimation { duration: CarouselManager.styleDur; easing.type: Easing.InOutSine } }      // the calm water under the clock grows with it
+            Connections { target: ModalState; function onTouched(x, y, strength) { water.touch(x, y, strength) } }
+        }
+    }
     SpaceBackdrop {
+        visible: !win.lake && !(win.sceneOf === "switcher" && Config.switcherPainted)      // the painted Win+Tab has a sky of its own
         anchors.fill: parent
         opacity: win.op                   // drives SpaceBackdrop's own drift gating
         tintPrimary: win.tintPrimary
@@ -205,7 +230,7 @@ PanelWindow {
             width: 48 * modelData.s; height: width
             x: win.width * modelData.x - width / 2
             y: win.height * (modelData.y + 0.17 * (1 - rise)) - height / 2
-            opacity: win.op * win.moonsOn * rise * 0.5
+            opacity: win.lake ? 0 : win.op * win.moonsOn * rise * 0.5
             visible: opacity > 0.005
             // fallback is a flag (not a source overwrite) so the slot binding survives palette regens
             property bool useBundled: false

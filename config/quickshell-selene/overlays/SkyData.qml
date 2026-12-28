@@ -12,7 +12,7 @@ import "."
 // v1: ~55 naked-eye stars, 7 constellations, Mercury–Neptune, ~30 Messier DSOs, Moon phase via
 // [[LunarConsoleState]], + approximate IAU boundary extent boxes (6 charted constellations).
 // Catalogue is precessed J2000→epoch-of-date (Config.skychartPrecession). Tracked satellites use a
-// simplified Keplerian propagation from a fresh Celestrak TLE (validated vs SGP4 to ~0.2° near epoch).
+// simplified Keplerian propagation with the slow turn of the orbit (J2) from a Celestrak TLE, good for some days.
 // Deferred: full Hipparcos catalogue, full Delporte boundary polygons.
 QtObject {
     id: sky
@@ -207,19 +207,18 @@ QtObject {
         return { alt: alt, az: rev(az) }
     }
 
+    // how far from the middle a height lies. Stereographic (Config.skychartStereographic): r = domeR·tan((90−alt)/2), zenith→0,
+    // horizon→domeR; it widens what stands low the way the eye sees it. Else the plain way, r = domeR·(1−alt/90).
+    function radius(alt) { return Config.skychartStereographic ? domeR * Math.tan(rad((90 - alt) / 2)) : domeR * (1 - alt / 90) }
     // alt/az → disc xy (zenith centre, horizon at rim). Returns null if below horizon.
-    // Stereographic (Config.skychartStereographic): r = domeR·tan((90−alt)/2) — zenith→0,
-    // horizon→domeR (tan45°=1) — expands low-altitude constellations the way the eye sees them.
-    // Else the original zenith-equidistant mapping r = domeR·(1−alt/90).
     function project(alt, az) {
         if (alt < 0) return null
-        var rpx = Config.skychartStereographic ? domeR * Math.tan(rad((90 - alt) / 2))
-                                                : domeR * (1 - alt/90)
-        return { x: cx + rpx*Math.sin(rad(az)), y: cy - rpx*Math.cos(rad(az)) }
+        var r = radius(alt)
+        return { x: cx + r*Math.sin(rad(az)), y: cy - r*Math.cos(rad(az)) }
     }
 
     // ── satellite propagation: simplified Keplerian from TLE → ECI(TEME) → topocentric look-angle.
-    // Validated against skyfield (full SGP4) to ~0.2° near epoch; fresh TLE is fetched on open. ──
+    // Fresh TLE is fetched on open. ──
     readonly property real satMu: 398600.4418        // km³/s²
     readonly property real earthR: 6378.137          // km
     function tleEpoch(l1) {
@@ -240,6 +239,9 @@ QtObject {
         var nrad = n * 2 * Math.PI / 86400                    // rad/s
         var a    = Math.pow(satMu / (nrad * nrad), 1/3)
         var dt   = (t.getTime() - tleEpoch(tle.l1)) / 1000    // s since epoch
+        // the Earth's bulge turns the orbit itself, the ISS's by 5° a day: without it the station stands wrong after a few hours
+        var turn = 1.5 * 1.08263e-3 * Math.pow(earthR / (a * (1 - ecc*ecc)), 2) * nrad * dt
+        raan -= turn * Math.cos(inc); argp += turn * (2 - 2.5 * Math.sin(inc) * Math.sin(inc))
         var M = M0 + nrad * dt
         var E = M
         for (var k = 0; k < 8; k++) E = E - (E - ecc*Math.sin(E) - M) / (1 - ecc*Math.cos(E))
@@ -341,6 +343,9 @@ QtObject {
         return { ra: eq.ra, dec: eq.dec }
     }
 
+    // the moon is so near that from the ground it stands up to a degree lower than from the middle of the Earth
+    function moonHoriz(d, sun, lstD) { var m = moonPos(d, sun), h = eqToHoriz(m.ra, m.dec, lstD); h.alt -= 0.95 * Math.cos(rad(h.alt)); return h }
+
     // planet orbital elements (Schlyter): each as functions of d
     function planetPos(d, sun, P) {
         var N = rev(P.N0 + P.Nd*d), i = P.i0 + P.id*d
@@ -371,36 +376,45 @@ QtObject {
         {n:"Neptune", tint:Qt.rgba(0.45,0.58,0.95,1), sz:4, N0:131.7806,Nd:3.0173e-5, i0:1.7700,id:-2.55e-7, w0:272.8461,wd:-6.027e-6, a:30.05826, e0:0.008606,ed:2.15e-9, M0:260.2471,Md:0.005995147}
     ]
 
-    // ════════════════ computed projection (rebuilt on time/location change) ════════════════
-    property var stars: []
-    property var starsFaint: []     // anonymous BSC5 fill-ins (single Canvas layer)
-    property var dsos: []
-    property var conLines: []
-    property var conLabels: []
-    property var boundLines: []
-    property var planets: []
-    property var moonState: ({})
-    property var sunState: ({})
-    property real sunAltitude: -90
-    property var satellites: []
+    // ════════════════ what stands in the sky ════════════════
+    // Given out in one piece, so that nobody who reads it is asked while half of it is old. The lists keep the order of their
+    // catalogues; null = below the horizon.
+    property var view: ({ stars: [], faint: [], dsos: [], lines: [], names: [], planets: [], moon: null, sun: { alt: -90 } })
+    property var satellites: []          // in the order of satTargets
     property bool satActive: false       // SkyChart sets this true while the sat layer is shown
+    property bool live: true             // … while it follows the clock
+    property bool turns: false           // … while it is open: the sky then turns to a new time instead of jumping there
+    readonly property var lines: { var out = []; constellations.forEach(function(c) { c.seg.forEach(function(s) { out.push([s[0], s[1], c.n]) }) }); return out }
 
-    function findStar(name) { for (var i=0;i<catalog.length;i++) if (catalog[i].n === name) return catalog[i]; return null }
+    // Day number and sidereal time of what is drawn. Hours turn the stars round; whole days pass without them running round.
+    function place(t) { var d = dayNumber(t); return { d: d, l: lstDeg(d, t.getUTCHours() + t.getUTCMinutes()/60 + t.getUTCSeconds()/3600) } }
+    property var seen: place(new Date())
+    property var _from: null
+    property real _days: 0
+    property real _deg: 0
+    property real turned: 1
+    onTurnedChanged: { seen = { d: _from.d + _days * turned, l: rev(_from.l + _deg * turned) }; recompute() }
+    property NumberAnimation _turning: NumberAnimation { target: sky; property: "turned"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
+    onObserverTimeChanged: {
+        var to = place(observerTime), days = to.d - seen.d, whole = Math.round(days), deg = whole * 0.98565 + (days - whole) * 360.98565
+        _turning.stop()
+        if (turns && (whole || Math.abs(deg) > 0.3)) { _from = seen; _days = days; _deg = deg; _turning.start() } else { seen = to; recompute() }
+        recomputeSats()
+    }
 
     // ── object search ───────────────────────────────────────────────────
     function _norm(v) { return ("" + v).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") }
-    property var _searchIdx: null
-    function _buildIndex() {
+    readonly property var _searchIdx: {      // follows the language
         var ix = []
         function add(kind, name) { ix.push({ kind: kind, name: name, disp: label(name), key: _norm(name) + " " + _norm(label(name)) }) }
         for (var i = 0; i < catalog.length; i++) add("star", catalog[i].n)
         for (var d = 0; d < dsoCatalog.length; d++) add("dso", dsoCatalog[d].n)
         for (var p = 0; p < planetDefs.length; p++) add("planet", planetDefs[p].n)
-        add("moon", "Lune"); add("sun", "Soleil")
-        _searchIdx = ix
+        ix.push({ kind: "moon", name: "Lune", disp: Config.t("skychart.moon"), key: "lune moon" })
+        ix.push({ kind: "sun", name: "Soleil", disp: Config.t("skychart.sun"), key: "soleil sun" })
+        return ix
     }
     function search(q) {
-        if (!_searchIdx) _buildIndex()
         var nq = _norm(q)
         if (!nq) return []
         var ex = [], pre = [], sub = []
@@ -413,37 +427,36 @@ QtObject {
         }
         return ex.concat(pre).concat(sub).slice(0, 5)
     }
-    // resolve an object's CURRENT place, even below the horizon (+ next rise)
+    // where one thing stands; null = there is no such thing
+    function horizOf(kind, name, q) {
+        if (kind === "star" || kind === "dso") {
+            var s = (kind === "star" ? catalog : dsoCatalog).find(function(e) { return e.n === name }); if (!s) return null
+            var e = ofDate(s.ra, s.de); return eqToHoriz(e.ra, e.de, q.l)
+        }
+        var sun = sunPos(q.d), eq = sun
+        if (kind === "moon") return moonHoriz(q.d, sun, q.l)
+        if (kind === "planet") { var P = planetDefs.find(function(e) { return e.n === name }); if (!P) return null; eq = planetPos(q.d, sun, P) }
+        return eqToHoriz(eq.ra, eq.dec, q.l)
+    }
     function locate(kind, name) {
-        if (kind === "moon") { var ms = moonState; return ms && ms.alt !== undefined ? { alt: ms.alt, az: ms.az, x: ms.x || 0, y: ms.y || 0, up: ms.alt > 0, rise: "" } : null }
-        if (kind === "sun")  { var ss = sunState;  return ss && ss.alt !== undefined ? { alt: ss.alt, az: ss.az, x: ss.x || 0, y: ss.y || 0, up: ss.alt > 0, rise: "" } : null }
-        if (kind === "planet") {
-            for (var pi = 0; pi < planets.length; pi++) if (planets[pi].name === name)
-                return { alt: planets[pi].alt, az: planets[pi].az, x: planets[pi].x, y: planets[pi].y, up: planets[pi].alt > 0, rise: "" }
-            return { alt: -1, az: 0, x: 0, y: 0, up: false, rise: "" }   // computed but below horizon → not in planets[]
-        }
-        var ra = null, de = null
-        if (kind === "star") { var st = findStar(name); if (st) { ra = st.ra; de = st.de } }
-        else if (kind === "dso") { for (var di = 0; di < dsoCatalog.length; di++) if (dsoCatalog[di].n === name) { ra = dsoCatalog[di].ra; de = dsoCatalog[di].de } }
-        if (ra === null) return null
-        var t = observerTime, d = dayNumber(t)
-        var ut = t.getUTCHours() + t.getUTCMinutes()/60 + t.getUTCSeconds()/3600
-        var pe = Config.skychartPrecession ? precess(ra, de, t) : { ra: ra, de: de }
-        var h = eqToHoriz(pe.ra, pe.de, lstDeg(d, ut))
+        var h = horizOf(kind, name, seen); if (!h) return null
         var p = project(h.alt, h.az)
-        var res = { alt: h.alt, az: h.az, x: p ? p.x : 0, y: p ? p.y : 0, up: h.alt > 0 && !!p, rise: "" }
-        if (!res.up) {
-            for (var m = 10; m <= 720; m += 10) {           // next 12h, 10-min steps
-                var tt = new Date(t.getTime() + m * 60000)
-                var hh = eqToHoriz(pe.ra, pe.de, lstDeg(dayNumber(tt), tt.getUTCHours() + tt.getUTCMinutes()/60 + tt.getUTCSeconds()/3600))
-                if (hh.alt > 0) { res.rise = Qt.formatTime(tt, "HH:mm"); res.riseAz = hh.az; break }
-            }
+        return { alt: h.alt, az: h.az, x: p ? p.x : 0, y: p ? p.y : 0, up: !!p }
+    }
+    // When it next rises (up) or sets after ms: { ms, at: "05:12", az }, or null if it does not within a day and a bit (the moon rises
+    // later each day). The air lifts what stands on the horizon by half a degree, and of sun and moon the upper edge counts.
+    function crossing(kind, name, ms, up) {
+        var edge = kind === "sun" || kind === "moon" ? -0.833 : -0.567, was = null
+        for (var m = 0; m <= 1510; m += 10) {
+            var t = ms + m * 60000, h = horizOf(kind, name, place(new Date(t))); if (!h) return null
+            if (was !== null && (up ? was <= edge && h.alt > edge : was > edge && h.alt <= edge)) { t -= 600000 * (h.alt - edge) / (h.alt - was); return { ms: t, at: Config.hm(t), az: h.az } }
+            was = h.alt
         }
-        return res
+        return null
     }
 
     // Localized display name for a sky object (star / DSO / constellation / planet / satellite).
-    // The raw `n:` value stays the internal matching key (pos[], segments, findStar); only the
+    // The raw `n:` value stays the internal matching key (pos[], segments); only the
     // rendered label is translated, via the lexicon, falling back to the raw name when absent.
     function label(raw) {
         if (!raw) return ""
@@ -452,158 +465,81 @@ QtObject {
         return v === k ? raw : v
     }
 
-    // moon altitude (deg) at an arbitrary time — used by Météore to find moonrise/set
-    function moonAltAt(t) {
-        var d = dayNumber(t)
-        var ut = t.getUTCHours() + t.getUTCMinutes()/60 + t.getUTCSeconds()/3600
-        var sun = sunPos(d)
-        var mo = moonPos(d, sun)
-        return eqToHoriz(mo.ra, mo.dec, lstDeg(d, ut)).alt
+    // the moon's height (deg) at any time: Météore looks for its rise and set with it
+    function moonAltAt(t) { var q = place(t); return moonHoriz(q.d, sunPos(q.d), q.l).alt }
+
+    function ofDate(raH, de) { return Config.skychartPrecession ? precess(raH, de, observerTime) : { ra: raH, de: de } }
+    // the faint stars as arrows from the middle of the globe, made once a year: to turn them all costs next to nothing
+    readonly property int _year: observerTime.getUTCFullYear()
+    readonly property var _arrows: {
+        var t = new Date(Date.UTC(_year, 6, 1)), old = Config.skychartPrecession
+        return !Config.skychartFaintStars ? [] : Stars.extra.map(function(s) {
+            var e = old ? sky.precess(s.ra, s.de, t) : { ra: s.ra, de: s.de }, a = sky.rad(e.ra * 15), d = sky.rad(e.de)
+            return [Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d), s.m]
+        })
     }
 
     function recompute() {
-        var t = observerTime
-        var d = dayNumber(t)
-        var ut = t.getUTCHours() + t.getUTCMinutes()/60 + t.getUTCSeconds()/3600
-        var lstD = lstDeg(d, ut)
+        var t = observerTime, d = seen.d, lstD = seen.l, pos = {}, i
+        function up(h) { var p = project(h.alt, h.az); return p ? { x: p.x, y: p.y, alt: h.alt, az: h.az } : null }
+        function at(raH, de) { var e = ofDate(raH, de); return up(eqToHoriz(e.ra, e.de, lstD)) }
 
-        // stars (cache alt/az/xy by name for the line builder)
-        var pos = {}
-        var outStars = []
-        for (var i=0;i<catalog.length;i++) {
-            var s = catalog[i]
-            var pe = Config.skychartPrecession ? precess(s.ra, s.de, t) : { ra: s.ra, de: s.de }
-            var h = eqToHoriz(pe.ra, pe.de, lstD)
-            var p = project(h.alt, h.az)
-            pos[s.n] = p ? {x:p.x, y:p.y, alt:h.alt, az:h.az} : null
-            if (p) outStars.push({ x:p.x, y:p.y, mag:s.m, name:s.n, alt:h.alt, az:h.az })
-        }
-        stars = outStars
+        var stars = catalog.map(function(s) { var o = at(s.ra, s.de); if (o) { o.name = s.n; o.mag = s.m } pos[s.n] = o; return o })
+        var dsos = dsoCatalog.map(function(s) { var o = at(s.ra, s.de); if (o) { o.name = s.n; o.mag = s.m; o.type = s.type } return o })
+        // constellations: a line needs both its ends, a name one line and the star it stands by
+        var ends = lines.map(function(l) { var a = pos[l[0]], b = pos[l[1]]; return a && b ? { x: a.x, y: a.y, x2: b.x, y2: b.y, of: l[2] } : null })
+        var names = constellations.map(function(c) { var p = pos[c.lab]; return p && c.seg.some(function(l) { return pos[l[0]] && pos[l[1]] }) ? { x: p.x, y: p.y, name: c.n } : null })
 
-        // faint anonymous stars (BSC5 fill-ins) — drawn as one Canvas layer
-        var outF = []
-        if (Config.skychartFaintStars) {
-            for (var fi = 0; fi < Stars.extra.length; fi++) {
-                var fs = Stars.extra[fi]
-                var fpe = Config.skychartPrecession ? precess(fs.ra, fs.de, t) : { ra: fs.ra, de: fs.de }
-                var fh = eqToHoriz(fpe.ra, fpe.de, lstD)
-                if (fh.alt < -1) continue
-                var fp = project(fh.alt, fh.az)
-                if (fp) outF.push({ x: fp.x, y: fp.y, mag: fs.m })
-            }
-        }
-        starsFaint = outF
-
-        // deep-sky objects (same pipeline as stars: precess → horizon → project)
-        var outD = []
-        for (var di=0; di<dsoCatalog.length; di++) {
-            var dso = dsoCatalog[di]
-            var dpe = Config.skychartPrecession ? precess(dso.ra, dso.de, t) : { ra: dso.ra, de: dso.de }
-            var dh = eqToHoriz(dpe.ra, dpe.de, lstD)
-            var dp = project(dh.alt, dh.az)
-            if (dp) outD.push({ x:dp.x, y:dp.y, name:dso.n, type:dso.type, mag:dso.m, alt:dh.alt, az:dh.az })
-        }
-        dsos = outD
-
-        // constellation lines + labels (only segments with both ends up)
-        var lines = [], labels = []
-        for (var c=0;c<constellations.length;c++) {
-            var con = constellations[c], any = false
-            for (var sg=0; sg<con.seg.length; sg++) {
-                var A = pos[con.seg[sg][0]], B = pos[con.seg[sg][1]]
-                if (A && B) { lines.push({x1:A.x,y1:A.y,x2:B.x,y2:B.y}); any = true }
-            }
-            var lp = pos[con.lab]
-            if (lp && any) labels.push({ x:lp.x, y:lp.y, name:con.n })
-        }
-        conLines = lines; conLabels = labels
-
-        // constellation boundaries — sample each extent box's 4 edges, project, connect both-up pairs
-        var bl = []
-        var K = 8
-        function projRD(raH, deDeg) {
-            var pe2 = Config.skychartPrecession ? precess(raH, deDeg, t) : { ra: raH, de: deDeg }
-            var hh = eqToHoriz(pe2.ra, pe2.de, lstD)
-            return project(hh.alt, hh.az)
-        }
-        for (var bi=0; bi<conBoundaries.length; bi++) {
-            var bx = conBoundaries[bi], pts = []
-            for (var e1=0; e1<=K; e1++) pts.push({ ra: bx.ra0 + (bx.ra1-bx.ra0)*e1/K, de: bx.de0 })   // bottom
-            for (var e2=1; e2<=K; e2++) pts.push({ ra: bx.ra1, de: bx.de0 + (bx.de1-bx.de0)*e2/K })    // right
-            for (var e3=1; e3<=K; e3++) pts.push({ ra: bx.ra1 + (bx.ra0-bx.ra1)*e3/K, de: bx.de1 })   // top
-            for (var e4=1; e4<=K; e4++) pts.push({ ra: bx.ra0, de: bx.de1 + (bx.de0-bx.de1)*e4/K })    // left
-            for (var pi2=0; pi2<pts.length-1; pi2++) {
-                var A = projRD(pts[pi2].ra, pts[pi2].de), B = projRD(pts[pi2+1].ra, pts[pi2+1].de)
-                if (A && B) bl.push({ x1:A.x, y1:A.y, x2:B.x, y2:B.y })
-            }
-        }
-        boundLines = bl
-
-        // sun
-        var sun = sunPos(d)
-        var sh = eqToHoriz(sun.ra, sun.dec, lstD)
-        sunAltitude = sh.alt
-        var sp = project(sh.alt, sh.az)
-        sunState = { alt:sh.alt, az:sh.az, x: sp?sp.x:0, y: sp?sp.y:0, vis: !!sp }
-
-        // moon
-        var mo = moonPos(d, sun)
-        var mh = eqToHoriz(mo.ra, mo.dec, lstD)
-        var mp = project(mh.alt, mh.az)
-        moonState = {
-            alt: mh.alt, az: mh.az, x: mp?mp.x:0, y: mp?mp.y:0, vis: !!mp,
-            phase: LunarConsoleState.phaseAt(t), illum: LunarConsoleState.illumAt(t),
-            phaseName: LunarConsoleState.phaseName(LunarConsoleState.phaseAt(t))
+        var faint = [], sB = Math.sin(rad(lat)), cB = Math.cos(rad(lat)), sL = Math.sin(rad(lstD)), cL = Math.cos(rad(lstD))
+        for (i = 0; i < _arrows.length; i++) {
+            var f = _arrows[i], c = f[0]*cL + f[1]*sL, z = f[2]*sB + c*cB; if (z < 0) continue
+            var k = Config.skychartStereographic ? domeR / (1 + z) : domeR * Math.acos(z) * 2 / Math.PI / Math.max(1e-6, Math.sqrt(1 - z*z))
+            faint.push([cx - (f[0]*sL - f[1]*cL) * k, cy - (f[2]*cB - c*sB) * k, f[3]])
         }
 
-        // planets
-        var outP = []
-        for (var pi=0; pi<planetDefs.length; pi++) {
-            var P = planetDefs[pi]
-            var pp = planetPos(d, sun, P)
-            var ph = eqToHoriz(pp.ra, pp.dec, lstD)
-            var pj = project(ph.alt, ph.az)
-            if (pj) outP.push({ x:pj.x, y:pj.y, name:P.n, tint:P.tint, sz:P.sz, alt:ph.alt, az:ph.az })
-        }
-        planets = outP
+        var sp = sunPos(d), sh = eqToHoriz(sp.ra, sp.dec, lstD), sun = up(sh) || { alt: sh.alt }, moon = up(moonHoriz(d, sp, lstD))
+        if (moon) { moon.phase = LunarConsoleState.phaseAt(t); moon.illum = LunarConsoleState.illumAt(t); moon.phaseName = LunarConsoleState.phaseName(moon.phase) }
+        var planets = planetDefs.map(function(P) { var q = planetPos(d, sp, P), o = up(eqToHoriz(q.ra, q.dec, lstD)); if (o) { o.name = P.n; o.sz = P.sz } return o })
+        view = { stars: stars, faint: faint, dsos: dsos, lines: ends, names: names, planets: planets, moon: moon, sun: sun }
     }
 
-    onObserverTimeChanged: recompute()
-    Component.onCompleted: recompute()
+    // constellation boundaries (only worked out where they are drawn): the four edges of each box in eight pieces, [x1, y1, x2, y2]
+    function boundaries() {
+        var out = [], K = 8
+        function at(ra, de) { var e = ofDate(ra, de), h = eqToHoriz(e.ra, e.de, seen.l); return project(h.alt, h.az) }
+        conBoundaries.forEach(function(b) {
+            var c = [[b.ra0, b.de0], [b.ra1, b.de0], [b.ra1, b.de1], [b.ra0, b.de1], [b.ra0, b.de0]], was = null
+            for (var n = 0; n <= 4 * K; n++) {
+                var e = Math.min(3, Math.floor(n / K)), k = n / K - e, p = at(c[e][0] + (c[e + 1][0] - c[e][0]) * k, c[e][1] + (c[e + 1][1] - c[e][1]) * k)
+                if (p && was) out.push([was.x, was.y, p.x, p.y])
+                was = p
+            }
+        })
+        return out
+    }
 
-    // ── satellites: recomputed on a fast tick (they move ~1°/s) while the layer is shown ──
+    // ── satellites: they cross the sky in minutes, so they have a tick of their own while the layer is shown ──
     function recomputeSats() {
         if (!satActive) return
-        var t = observerTime
-        var d = dayNumber(t)
-        var ut = t.getUTCHours() + t.getUTCMinutes()/60 + t.getUTCSeconds()/3600
-        var lstD = lstDeg(d, ut)
-        var out = []
-        for (var i=0; i<satTargets.length; i++) {
-            var tg = satTargets[i], tle = satTLE[tg.catnr]
-            if (!tle) continue
-            var la = satLookAngle(satEci(tle, t), lstD)
-            if (la.alt < 0) continue
-            var p = project(la.alt, la.az)
-            if (!p) continue
-            var trk = []                                       // short forward heading track (~4 min)
-            for (var s=1; s<=8; s++) {
-                var tt = new Date(t.getTime() + s*30000)
-                var dd = dayNumber(tt), uu = tt.getUTCHours() + tt.getUTCMinutes()/60 + tt.getUTCSeconds()/3600
-                var la2 = satLookAngle(satEci(tle, tt), lstDeg(dd, uu))
-                if (la2.alt < 0) break
-                var p2 = project(la2.alt, la2.az); if (p2) trk.push({ x:p2.x, y:p2.y })
-            }
-            out.push({ x:p.x, y:p.y, name:tg.name, tint:tg.tint, alt:la.alt, az:la.az, range:la.range, track:trk })
-        }
-        satellites = out
+        function at(tle, t) { var h = satLookAngle(satEci(tle, t), place(t).l), p = project(h.alt, h.az); return p ? { x: p.x, y: p.y, alt: h.alt, az: h.az, range: h.range } : null }
+        var now = live ? new Date() : observerTime
+        satellites = satTargets.map(function(tg) {
+            var tle = satTLE[tg.catnr]; if (!tle || Math.abs(now - tleEpoch(tle.l1)) > 3 * 86400000) return null      // further on nobody knows where it is
+            var o = at(tle, now); if (!o) return null
+            o.name = tg.name; o.track = []                     // the way before it, some 4 min
+            for (var s = 1; s <= 8; s++) { var p = at(tle, new Date(now.getTime() + s * 30000)); if (!p) break; o.track.push(p) }
+            return o
+        })
     }
+    onSatActiveChanged: recomputeSats()
     property Timer _satTimer: Timer {
-        interval: 2000; repeat: true; triggeredOnStart: true; running: sky.satActive
+        interval: Config.animations ? 250 : 2000; repeat: true; running: sky.satActive && sky.live
         onTriggered: sky.recomputeSats()
     }
 
-    function fetchTLE() { tleProc.running = true }
+    // asked again after two hours at the earliest: Celestrak has nothing new before and answers with a refusal
+    property real _tleAt: 0
+    function fetchTLE() { if (Date.now() - _tleAt > 7200000) tleProc.running = true }
     property Process tleProc: Process {
         running: false
         command: ["sh","-c","curl -sf --max-time 8 --connect-timeout 4 'https://celestrak.org/NORAD/elements/gp.php?GROUP=visual&FORMAT=TLE'"]
@@ -620,8 +556,7 @@ QtObject {
                         if (want[catnr]) map[catnr] = { name: (j>0 ? lines[j-1] : "").trim(), l1: lines[j], l2: lines[j+1] }
                     }
                 }
-                sky.satTLE = map
-                sky.recomputeSats()
+                if (Object.keys(map).length) { sky.satTLE = map; sky._tleAt = Date.now(); sky.recomputeSats() }      // no answer: the old ones are still good
             } catch (e) { }
             tleProc.buf = ""
         }

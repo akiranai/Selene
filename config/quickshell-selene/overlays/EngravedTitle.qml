@@ -19,7 +19,7 @@ Item {
         width: Math.max(120, title.implicitWidth + 2 * 52); height: 40
         mode: "three"; border: 44; piece: "cartouche"
     }
-    Text {
+    Text { textFormat: Text.PlainText
         id: title
         anchors.centerIn: cart
         anchors.verticalCenterOffset: 1
@@ -29,13 +29,13 @@ Item {
     }
     Glint { anchors.horizontalCenter: cart.left; anchors.horizontalCenterOffset: 4; anchors.verticalCenter: cart.verticalCenter; size: 8; seed: 11 }
     Glint { anchors.horizontalCenter: cart.right; anchors.horizontalCenterOffset: -4; anchors.verticalCenter: cart.verticalCenter; size: 8; seed: 17 }
-    Text {
+    Text { textFormat: Text.PlainText
         id: sub
         visible: root.subtitle !== ""
         anchors.top: cart.bottom; anchors.topMargin: 8
         anchors.horizontalCenter: parent.horizontalCenter
         text: root.subtitle
         color: Theme.textSecondary
-        font.family: Theme.fontSans; font.pixelSize: 10; font.letterSpacing: 3.2
+        font.family: Theme.fontSans; font.pixelSize: Theme.cfs(10); font.letterSpacing: 3.2
     }
 }

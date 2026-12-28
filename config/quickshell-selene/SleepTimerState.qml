@@ -5,12 +5,12 @@ import Quickshell
 import Quickshell.Io
 
 // Sleep timer — armed from the PowerMenu's minuterie sub-mode, displayed live on
-// the bar (OrbitStat arc) and on the power disc (closing countdown ring). Lives in
+// the bar (a waning moon) and on the power disc (closing countdown ring). Lives in
 // a singleton so the countdown survives the menu closing and the bar can cancel it.
-// A plain QML Timer (not systemd-run): cancellation is a property write, and the
-// state must be held for the two live displays anyway. Caveat: the tick doesn't run
-// across an EXTERNAL suspend — on resume the remaining time continues from where it
-// stopped rather than jumping ahead.
+// A plain QML Timer (not systemd-run): cancellation is a property write, and the state must be held
+// for the two live displays anyway. It counts on the wall clock, and the end is kept in the session's
+// runtime folder, so a restart of the shell does not lose it. An end that passed while the PC was
+// asleep, or the shell away, is dropped: nobody expects the PC to turn off minutes after waking it.
 QtObject {
     id: root
 
@@ -28,18 +28,33 @@ QtObject {
     property int    remaining: 0
     readonly property real frac: totalSec > 0 ? remaining / totalSec : 0
 
-    function arm(act, minutes) { action = act; totalSec = Math.round(minutes * 60); remaining = totalSec; armed = true }
-    function cancel() { armed = false; totalSec = 0; remaining = 0 }
+    property double end: 0
+    function arm(act, minutes) {
+        action = act === "poweroff" ? "poweroff" : "suspend"; totalSec = Math.round(minutes * 60); remaining = totalSec; end = Date.now() + totalSec * 1000
+        armed = true; keep.setText(JSON.stringify({ action: action, total: totalSec, end: end }))
+    }
+    function cancel() { armed = false; totalSec = 0; remaining = 0; end = 0; keep.setText("") }
+    property FileView keep: FileView {
+        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/selene-sleeptimer.json"; printErrors: false; blockLoading: true
+        Component.onCompleted: {
+            var k; try { k = JSON.parse(text()) } catch (e) { return }
+            if (!k || !(k.end > Date.now())) return
+            root.action = k.action === "poweroff" ? "poweroff" : "suspend"; root.totalSec = k.total; root.end = k.end
+            root.remaining = Math.ceil((k.end - Date.now()) / 1000); root.armed = true
+        }
+    }
     function mmss() { var m = Math.floor(remaining / 60), s = remaining % 60; return m + ":" + ("0" + s).slice(-2) }
 
     property Timer _tick: Timer {
         interval: 1000; repeat: true; running: root.armed
         onTriggered: {
             if (!root.armed) return   // a queued tick after cancel() must never fire the action
-            root.remaining = root.remaining - 1
+            root.remaining = Math.max(0, Math.ceil((root.end - Date.now()) / 1000))
             if (root.remaining <= 0) {
-                root.armed = false
-                Quickshell.execDetached(["systemctl", root.action])
+                var act = root.action, late = Date.now() - root.end > 60000
+                root.cancel()
+                if (late) return
+                Quickshell.execDetached(["systemctl", act])
             }
         }
     }

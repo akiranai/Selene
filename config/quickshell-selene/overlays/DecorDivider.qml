@@ -7,8 +7,7 @@ import QtQuick
 //   classic: the decor pack's divider.png when present, else the 1px hairline, as before.
 Item {
     id: root
-    property bool forceClassic: false
-    readonly property bool engraved: Ornaments.engraved && !forceClassic
+    readonly property bool engraved: Ornaments.engraved
     readonly property string url: engraved ? "" : Config.decorUrl("divider")
     property color hairline: Theme.panelBorder
     implicitHeight: engraved ? 28 : (url !== "" ? 14 : 1)

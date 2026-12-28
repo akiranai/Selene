@@ -18,8 +18,8 @@ Item {
     property point calmCenter: Qt.point(0.5, 0.5)
     property real  calmRadius: 0.25               // disc radius, fraction of height (0 = no calm hole)
     property real  horizon: 0.60
-    // overall strength: the hour's × the user's (Config 0.7 = Fable's look, 0..2)
-    // (×1.6: the user found Fable's level too faint on the real picture — checkpoint #1)
+    // overall strength: the hour's × the user's (Config 0.7 = as drawn, 0..2)
+    // (×1.6: the first level was too faint on the real picture — checkpoint #1)
     property real  scale_: 1.0                    // a surface's own aurora boost (screensaver ×1.3)
     readonly property real strength: hour ? 1.6 * scale_ * hour.auroraAmt * Config.cosmicAurora / 0.7 : 0
     readonly property bool active: strength >= 0.01
@@ -34,7 +34,7 @@ Item {
 
     visible: active
     layer.enabled: active
-    layer.textureSize: Qt.size(Math.max(1, width), Math.max(1, height / 2))
+    layer.textureSize: Qt.size(Math.max(1, width * Screen.devicePixelRatio), Math.max(1, height * Screen.devicePixelRatio / 2))
     layer.smooth: true
 
     ShaderEffect {

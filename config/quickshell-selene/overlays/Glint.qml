@@ -1,4 +1,5 @@
 import "."
+import ".."   // shell-root module: SlowPhase
 import QtQuick
 import QtQuick.Window
 
@@ -10,9 +11,9 @@ Item {
     property int size: 8          // 5 | 8 | 12 (display px of the star's long spike)
     property int seed: 0
     property bool live: true
-    readonly property bool twinkling: tw.running
+    readonly property bool twinkling: Motion.on && tw.running
     readonly property int period: 3500 + ((seed * 977) % 2500)
-    property real t: ((seed * 0.6180339) % 1)
+    property alias t: tw.p
     width: size * 2; height: size * 2
 
     Image {
@@ -21,13 +22,14 @@ Item {
         source: Ornaments.url("glint-" + root.size)
         smooth: true; mipmap: true; asynchronous: true
         readonly property real s: 0.5 + 0.5 * Math.sin(2 * Math.PI * root.t)
-        opacity: tw.running ? 0.55 + 0.45 * s : 1
-        scale: tw.running ? 0.9 + 0.15 * s : 1
+        opacity: root.twinkling ? 0.55 + 0.45 * s : 1
+        scale: root.twinkling ? 0.9 + 0.15 * s : 1
     }
-    NumberAnimation on t {
+    SlowPhase {
         id: tw
-        running: root.live && Motion.on && !Effects.gamesActive && root.visible
+        p: (root.seed * 0.6180339) % 1
+        period: root.period
+        running: root.live && !Effects.gamesActive && !Motion.covered && root.visible
                  && (root.Window.window ? root.Window.window.visible : false)
-        from: root.t; to: root.t + 1; duration: root.period; loops: Animation.Infinite
     }
 }

@@ -1,16 +1,16 @@
 # Selene documentation
 
-Selene is a Quickshell (QML) desktop shell for Hyprland — a celestial-themed bar,
-carousel of disc surfaces, lockscreen, screensaver and ambient effects.
-Code lives in `config/quickshell-selene/` (~70 QML files).
+Selene is a Quickshell (QML) desktop shell for Hyprland. Code lives in `config/quickshell-selene/`.
 
-New here? Start with the showcase **[../README.md](../README.md)**, then INSTALL.
+New here? Start with the **[../README.md](../README.md)**, then INSTALL.
 
 ## Index
 
 | Document | What's inside |
 |---|---|
-| [../README.md](../README.md) | **Showcase** — what Selene does, feature tour, screenshots (start here) |
+| [../README.md](../README.md) | Pictures, the film, installing (start here) |
+| [FEATURES.md](FEATURES.md) | Everything Selene does, with its keys |
+| [CREDITS.md](CREDITS.md) | Whose work is inside, and under which licence |
 | [INSTALL.md](INSTALL.md) | Dependencies (with graceful-degradation notes), symlink setup, machine-specific edits |
 | [CUSTOMIZING.md](CUSTOMIZING.md) | Palette tokens, the theming cascade, decor packs, translations, custom sounds, swapping images |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Layer/window map, singleton graph, IPC inventory, core contracts (ModalState, carousel, backdrop invariants) |

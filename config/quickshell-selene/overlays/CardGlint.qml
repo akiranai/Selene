@@ -51,6 +51,6 @@ Item {
         visible: false
         anchors.fill: parent
         source: root.maskUrl
-        sourceSize: Qt.size(width, height)
+        sourceSize: Qt.size(237, 456); mipmap: true      // fixed: while a card grows, the file was read anew at every step
     }
 }

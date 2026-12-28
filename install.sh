@@ -27,8 +27,8 @@ miss()    { printf '  %s○%s %s\n' "$YEL" "$RST" "$*"; }
 info()    { printf '    %s\n' "$*"; }
 warn()    { printf '  %s!%s %s\n' "$YEL" "$RST" "$*"; }
 die()     { printf '%sx %s%s\n' "$RED" "$*" "$RST" >&2; exit 1; }
-ask()     { local a=""; { read -r -p "  $* [y/N] " a </dev/tty; } 2>/dev/null || a=""; [[ "$a" =~ ^[Yy]$ ]]; }
-prompt()  { local v=""; { read -r -p "  $1 " v </dev/tty; } 2>/dev/null || v=""; printf '%s' "$v"; }
+ask()     { local a=""; { printf '  %s [y/N] ' "$*" >/dev/tty; read -r a </dev/tty; } 2>/dev/null || a=""; [[ "$a" =~ ^[Yy]$ ]]; }
+prompt()  { local v=""; { printf '  %s ' "$1" >/dev/tty; read -r v </dev/tty; } 2>/dev/null || v=""; printf '%s' "$v"; }
 
 # ── preflight ───────────────────────────────────────────────────────────────
 [ "$(id -u)" -eq 0 ] && die "Run as your normal user, not root (the script uses sudo/AUR only when you approve)."
@@ -41,54 +41,14 @@ for h in paru yay; do command -v "$h" >/dev/null 2>&1 && { AUR="$h"; break; }; d
 printf '%sSelene installer%s - repo: %s\n' "$B" "$RST" "$SELF_DIR"
 
 # ── 1. dependencies ─────────────────────────────────────────────────────────
-# entry = "cmd|pkg|repo|label"  (cmd empty → detect by package only)
-CORE=(
-    "hyprctl|hyprland|repo|Hyprland compositor"
-    "qs|quickshell-git|aur|Quickshell runtime (qs)"
-    "|qt6-base|repo|Qt 6 base"
-    "|qt6-declarative|repo|Qt 6 QML"
-    "|qt6-5compat|repo|Qt 6 5compat"
-    "python3|python|repo|Python (asset builders, keybind parser)"
-    "jq|jq|repo|jq (JSON in helper scripts)"
-)
-RECO=(
-    "nmcli|networkmanager|repo|Wi-Fi / Ethernet"
-    "curl|curl|repo|Weather / aurora Kp"
-    "cliphist|cliphist|repo|Clipboard history"
-    "wl-copy|wl-clipboard|repo|Clipboard copy/paste"
-    "playerctl|playerctl|repo|Now-playing"
-    "pw-play|pipewire|repo|UI chimes (PipeWire)"
-    "wpctl|wireplumber|repo|Volume control"
-    "brightnessctl|brightnessctl|repo|Laptop backlight"
-    "ddcutil|ddcutil|repo|External-monitor brightness"
-    "grim|grim|repo|Screen capture"
-    "slurp|slurp|repo|Region select"
-    "magick|imagemagick|repo|Colour eyedropper"
-    "gpu-screen-recorder|gpu-screen-recorder|aur|Screen recording"
-    "hypridle|hypridle|repo|Idle management"
-    "|xdg-desktop-portal-hyprland|repo|Portals (file pickers)"
-    "kitty|kitty|repo|Terminal (Win+Q)"
-    "yazi|yazi|repo|File manager (Win+E, in kitty)"
-    "zeditor|zed|repo|Text editor (\$EDITOR / \$VISUAL)"
-    "qt6ct|qt6ct|repo|Qt app style (QT_QPA_PLATFORMTHEME=qt6ct)"
-)
-OPT=(
-    "awww|awww|aur|Static wallpapers"
-    "linux-wallpaperengine|linux-wallpaperengine-git|aur|Live wallpapers"
-    "gammastep|gammastep|repo|Night light"
-    "xembedsniproxy|xembed-sni-proxy-standalone-git|aur|Legacy tray icons (Wine/Proton apps)"
-    "7z|7zip|repo|Archive preview/extract in Yazi"
-    "fcitx5|fcitx5|repo|Japanese input (Super+Alt+Space)"
-    "|fcitx5-mozc|repo|Japanese converter (Mozc)"
-    "rsvg-convert|librsvg|repo|Cursor theme build"
-    "xcursorgen|xorg-xcursorgen|repo|Cursor theme build"
-    "|hyprcursor|repo|Cursor theme format"
-    "|python-pillow|repo|Themed-asset rendering (PIL)"
-    "|python-numpy|repo|Finds the moon in a sky picture (aurora crown)"
-)
+# the list lives in config/quickshell-selene/deps.list
+CORE=(); while IFS= read -r l; do CORE+=("${l#*|}"); done < <(grep "^core|" "$REPO/quickshell-selene/deps.list")
+RECO=(); while IFS= read -r l; do RECO+=("${l#*|}"); done < <(grep "^reco|" "$REPO/quickshell-selene/deps.list")
+OPT=(); while IFS= read -r l; do OPT+=("${l#*|}"); done < <(grep "^opt|" "$REPO/quickshell-selene/deps.list")
 
 present() {  # present <cmd> <pkg> → 0 if command exists OR package installed
     local cmd="$1" pkg="$2"
+    case "$cmd" in font:*) fc-list "${cmd#font:}" 2>/dev/null | grep -q . && return 0 ;; esac
     [ -n "$cmd" ] && command -v "$cmd" >/dev/null 2>&1 && return 0
     [ -n "$pkg" ] && [ -n "$PACMAN" ] && pacman -Qq "$pkg" >/dev/null 2>&1 && return 0
     return 1
@@ -151,6 +111,12 @@ link quickshell-selene "$HOME/.config/quickshell/selene"
 link selene            "$HOME/.config/selene"
 
 # ── 3. hypr: copy (not symlink) + rewrite machine-specifics + back up ───────
+if [ -f "$HD/hyprland.lua" ] && grep -q 'Selene' "$HD/hyprland.lua" 2>/dev/null; then
+    warn "Selene's Hyprland files are already here. Installing them again replaces $HD,"
+    info "with your own changes in it (keyboard layout, shortcuts, monitors). They are kept as a backup."
+    if ! ask "Replace them?"; then ok "kept $HD as it is"; KEEP_HYPR=1; fi
+fi
+if [ -z "${KEEP_HYPR:-}" ]; then
 if [ -e "$HD" ] || [ -L "$HD" ]; then mv "$HD" "$HD.bak-$TS"; warn "backed up $HD → $HD.bak-$TS"; fi
 mkdir -p "$HD"
 cp -aT "$REPO/hypr" "$HD"
@@ -164,6 +130,8 @@ if grep -rlZE '/home/[a-z_][a-z0-9_-]*/' "$HD" >/dev/null 2>&1; then
     ok "rewrote /home/<user> paths → $HOME in the hypr copy"
 fi
 
+fi      # KEEP_HYPR
+
 # ── 4. monitors (interactive, safe) ─────────────────────────────────────────
 section "Monitors"
 apply_monitors() {  # $1 primary (→DP-2)  $2 secondary (→DP-1)
@@ -173,19 +141,20 @@ apply_monitors() {  # $1 primary (→DP-2)  $2 secondary (→DP-1)
         sed -i -e 's/DP-2/__SEL_PRI__/g' -e 's/DP-1/__SEL_SEC__/g' \
                -e "s/__SEL_PRI__/$p/g" -e "s/__SEL_SEC__/$s/g" "$f"
     done
-    # the shipped modes/positions describe the author's 3440x1440 + 2560x1440 stack — let
-    # Hyprland pick each screen's preferred mode and lay them out automatically instead
-    sed -i -E -e 's/^(    mode +=) "[0-9]+x[0-9]+@[0-9.]+"/\1 "preferred"/' \
-              -e 's/^(    position +=) "[0-9]+x[0-9]+"/\1 "auto"/' "$HD/hyprland.lua"
+    # the shipped modes/positions describe the author's two screens: write the layout you have now
+    hyprctl monitors -j | python3 "$SELF_DIR/config/hypr/scripts/adopt-monitors.py" "$HD/hyprland.lua" --fresh
     ok "monitors set - primary=$p (workspaces 1-10), secondary=$s (11-20)"
 }
-if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 && hyprctl monitors -j >/dev/null 2>&1; then
+if [ -n "${KEEP_HYPR:-}" ]; then ok "kept your monitor setup"
+elif command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 && hyprctl monitors -j >/dev/null 2>&1; then
     mapfile -t MONS < <(hyprctl monitors -j | jq -r '.[].name')
     info "detected: ${MONS[*]}"
     if [ "${#MONS[@]}" -eq 1 ]; then
-        if ask "Single monitor '${MONS[0]}' - map both roles to it?"; then apply_monitors "${MONS[0]}" "${MONS[0]}"; fi
+        other=DP-1; [ "${MONS[0]}" = DP-1 ] && other=DP-2      # a second screen plugged in later gets 11-20
+        if ask "Single monitor '${MONS[0]}' - use it as the main one ($other becomes the second, if you plug one in)?"; then apply_monitors "${MONS[0]}" "$other"; fi
     elif printf '%s\n' "${MONS[@]}" | grep -qx 'DP-2' && printf '%s\n' "${MONS[@]}" | grep -qx 'DP-1'; then
-        ok "layout already uses DP-2/DP-1 - no change needed"
+        hyprctl monitors -j | python3 "$SELF_DIR/config/hypr/scripts/adopt-monitors.py" "$HD/hyprland.lua" --fresh
+        ok "layout already uses DP-2/DP-1 - kept your current modes and positions"
     else
         if ask "Remap DP-2/DP-1 to your outputs?"; then
             for i in "${!MONS[@]}"; do info "  [$i] ${MONS[$i]}"; done
@@ -201,22 +170,31 @@ else
     info "  run 'hyprctl monitors' to see your output names."
 fi
 
-# ── 5. ddcBuses (external-monitor brightness) ───────────────────────────────
-if command -v ddcutil >/dev/null 2>&1; then
-    section "External-monitor brightness (ddcutil)"
-    mapfile -t BUSES < <(ddcutil detect 2>/dev/null | grep -oiE '/dev/i2c-[0-9]+' | grep -oE '[0-9]+$' || true)
-    if [ "${#BUSES[@]}" -gt 0 ]; then
-        JSON="[$(IFS=,; echo "${BUSES[*]}")]"
-        info "detected i2c buses: $JSON"
-        SJ="$HOME/.config/selene/selene.json"
-        if [ -f "$SJ" ] && command -v jq >/dev/null 2>&1 && ask "Write ddcBuses=$JSON into selene.json?"; then
-            tmp="$(mktemp)"; jq --argjson b "$JSON" '.ddcBuses=$b' "$SJ" >"$tmp" && cat "$tmp" >"$SJ"; rm -f "$tmp"
-            ok "ddcBuses set"
-        else
-            info "add to ~/.config/selene/selene.json after first run:  \"ddcBuses\": $JSON"
-        fi
+# ── 4b. keyboard ────────────────────────────────────────────────────────────
+keyboard_now() {  # "layout|variant" in use: of the running Hyprland, else of the system, else us
+    local l v
+    l="$(hyprctl getoption input:kb_layout -j 2>/dev/null | jq -r '.str // empty' 2>/dev/null)"
+    v="$(hyprctl getoption input:kb_variant -j 2>/dev/null | jq -r '.str // empty' 2>/dev/null)"
+    if [ -z "$l" ]; then
+        l="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Layout: *//p' | head -1)"
+        v="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Variant: *//p' | head -1)"
     fi
+    [[ "$l" =~ ^[a-z][a-z0-9_,]*$ ]] || { l=us; v=""; }
+    [[ "$v" =~ ^[a-zA-Z0-9_,-]*$ ]] || v=""
+    printf '%s|%s' "$l" "$v"
+}
+apply_keyboard() {  # apply_keyboard <hyprland.lua> <layout> <variant>
+    sed -i -E -e "s/^( *kb_layout *= *)\"[^\"]*\",.*/\1\"$2\",  -- several with commas: Super+Alt+Space cycles them/" \
+              -e "s/^( *kb_variant *= *)\"[^\"]*\",.*/\1\"$3\",/" "$1"
+    ok "keyboard set - $2${3:+ ($3)}"
+}
+if [ -z "${KEEP_HYPR:-}" ] && [ -f "$HD/hyprland.lua" ]; then
+    section "Keyboard"
+    KB="$(keyboard_now)"; apply_keyboard "$HD/hyprland.lua" "${KB%%|*}" "${KB#*|}"
+    info "change it in $HD/hyprland.lua (kb_layout)"
 fi
+
+# (5. external-monitor brightness needs no setup any more: scripts/brightness.sh finds the screens)
 
 # ── 6. cursor theme (optional, opt-in) ──────────────────────────────────────
 if command -v rsvg-convert >/dev/null 2>&1 && command -v xcursorgen >/dev/null 2>&1; then
@@ -238,10 +216,10 @@ fi
 HYPRIMATE_SH="$REPO/quickshell-selene/scripts/build-hyprimate.sh"
 if command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1 && pkg-config --exists hyprland 2>/dev/null; then
     section "Window effects plugin (hyprimate)"
-    info "Shader open/close effects for windows (stardust, comet, aurora... - Settings ▸ Motion)."
+    info "Shader open/close effects for windows (petals, snow, aurora... - Settings ▸ Windows)."
     if ask "Build and install hyprimate now?"; then
         if bash "$HYPRIMATE_SH"; then
-            ok "hyprimate installed - loads on next Hyprland start; hyprimate-late-load.sh reloads it after login so close effects draw (now: hyprctl plugin load ~/.local/share/hyprland-plugins/hyprimate.so)"
+            ok "hyprimate installed - loads on next Hyprland start (now: hyprctl plugin load ~/.local/share/hyprland-plugins/hyprimate.so)"
         else
             warn "hyprimate build failed (non-fatal) - re-run it later; Selene works without it"
         fi
@@ -266,8 +244,8 @@ fi
 mkdir -p "$HOME/Pictures/Wallpapers/Selene"
 section "Done - a few manual touches"
 info "• Wallpapers: drop images in ~/Pictures/Wallpapers/Selene/ (set per-monitor in Settings ▸ Wallpapers)."
-info "• Optional: ~/.face (lock avatar), a lock chibi GIF (Settings ▸ Lock)."
-info "• RGB pill: the 'selenesync' binary comes from the separate aki-rgb project (bar pill stays quiet without it)."
+info "• Optional: ~/.face (lock avatar), your own picture on the lock screen (Settings ▸ Lock and sleep)."
+info "• RGB pill: the 'selenesync' binary is a separate program (the bar stays quiet without it)."
 info "• App skins (Zen, Discord, Telegram, Steam…) are separate repos; they can follow Selene's colours via ~/.config/selene/palette.json."
 section "Launch"
 info "Log out and back into Hyprland - hyprland.lua autostarts the shell (qs -c selene)."

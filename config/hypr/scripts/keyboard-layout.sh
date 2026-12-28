@@ -12,6 +12,7 @@
 #   keyboard-layout.sh            cycle to the next mode
 #   keyboard-layout.sh <mode>     jump to a mode: a layout code (be, us…) or ja
 #   keyboard-layout.sh --current  print the current mode
+#   keyboard-layout.sh --list     every mode: code, name, 1 for the current one (tabs between)
 #   keyboard-layout.sh --setup    (re)write the fcitx5 profile to match kb_layout
 set -u
 
@@ -145,7 +146,9 @@ EOF
 case "${1:-}" in
     "")         cycle ;;
     --current)  current ;;
+    --list)     cur="$(current)"; IFS=',' read -r -a M <<<"$(layouts)"; have_ja && M+=(ja)
+                for m in "${M[@]}"; do printf '%s\t%s\t%s\n' "$m" "$(label "$m")" "$([ "$m" = "$cur" ] && echo 1 || echo 0)"; done ;;
     --setup)    setup ;;
-    -h|--help)  sed -n '2,16p' "$0" ;;
+    -h|--help)  sed -n '2,17p' "$0" ;;
     *)          set_mode "$1" ;;
 esac

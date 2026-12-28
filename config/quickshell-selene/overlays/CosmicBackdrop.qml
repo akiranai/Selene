@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import ".."   // shell-root module — Theme singleton for the palette-aware tint defaults
 
 // CosmicBackdrop — animated nebula behind Selene surfaces (replaces the static
@@ -63,11 +64,12 @@ ShaderEffect {
     // drift speed is identical at any cap — lower fps only renders fewer frames).
     FrameAnimation {
         running: backdrop.visible && backdrop.driftSpeed > 0
+                 && (backdrop.Window.window ? backdrop.Window.window.visible : false)   // not behind a closed panel
         property real acc: 0
         onRunningChanged: acc = 0
         onTriggered: {
             acc += frameTime
-            if (acc + 0.0005 < 1 / Math.max(24, Config.animFps)) return
+            if (acc + 0.0005 < 1 / (Motion.light ? 24 : Math.max(24, Config.animFps))) return
             backdrop.iTime += Math.min(acc, 0.1) * backdrop.driftSpeed
             acc = 0
         }
@@ -76,5 +78,5 @@ ShaderEffect {
     fragmentShader: Qt.resolvedUrl("../shaders/cosmic-backdrop.frag.qsb")
     blending: true
 
-    Behavior on intensity { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
+    Behavior on intensity { enabled: Motion.on; NumberAnimation { duration: Motion.pace(420); easing.type: Easing.OutCubic } }
 }

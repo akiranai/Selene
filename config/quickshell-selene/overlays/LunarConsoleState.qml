@@ -6,8 +6,10 @@ import Quickshell.Networking
 import Quickshell.Bluetooth
 import Quickshell.Services.Pipewire
 import Quickshell.Services.Mpris
-import Quickshell.Services.UPower
 import "."
+import "../sun-logic.js" as Sun
+import "../almanac-logic.js" as Almanac
+import "../sound-logic.js" as Sound
 
 // Single source of state for the Lunar Console (§4.3). The panel binds to these
 // properties; the toggles/sliders call the mutators here. Native bindings are used
@@ -44,25 +46,19 @@ QtObject {
     readonly property var  btAdapter: Bluetooth.defaultAdapter
     readonly property bool btEnabled: btAdapter ? btAdapter.enabled : false
     readonly property var  btDevices: btAdapter && btAdapter.devices ? btAdapter.devices.values : []
-    readonly property var  btConnected: {
-        for (var i = 0; i < btDevices.length; i++)
-            if (btDevices[i].connected) return btDevices[i]
-        return null
-    }
+    // of the connected devices the one that must be charged first; "" without one
     readonly property string btLabel: {
-        if (!btEnabled) return Config.t("console.bt-disabled")
-        if (btConnected) {
-            var n = btConnected.name || Config.t("console.bt-device")
-            if (btConnected.batteryAvailable) n += " · " + Math.round(btConnected.battery * 100) + "%"
-            return n
-        }
-        return Config.t("console.bt-none")
+        var all = btEnabled ? btDevices : [], left = function(d) { return d.batteryAvailable ? d.battery : 2 }, one = null
+        for (var i = 0; i < all.length; i++) if (all[i].connected && (!one || left(all[i]) < left(one))) one = all[i]
+        return !one ? "" : (one.name || Config.t("console.bt-device")) + (one.batteryAvailable ? " · " + Math.round(one.battery * 100) + "%" : "")
     }
     function toggleBt() { if (btAdapter) btAdapter.enabled = !btAdapter.enabled }
 
     // ── do-not-disturb (Selene owns notifications; NotificationLayer reads this) ─
-    property bool dnd: false
-    function toggleDnd() { dnd = !dnd }
+    // one switch with Settings, so it survives a restart and either place can turn it off;
+    // turning it off also ends a "for one hour"
+    readonly property bool dnd: Config.dnd
+    function toggleDnd() { if (Config.dnd || dndUntilActive) dndClear(); else { Config.dnd = true; Config.save() } }
 
     // ── night light (gammastep) — mode-driven: off | manual | auto | custom ──
     // nightAvailable is detected at runtime, so the console tile lights up the moment
@@ -84,10 +80,15 @@ QtObject {
 
     // auto: real solar transitions from the weather lat/lon (gammastep does the ephemeris)
     property Process nightDaemon: Process {
-        running: state.nightAvailable && Config.nightMode === "auto"
+        running: state.nightAvailable && Config.nightMode === "auto" && !state._nightAgain
+        onExited: state._nightAgain = false
         command: ["gammastep", "-l", Config.weatherLat + ":" + Config.weatherLon,
                   "-t", "6500:" + Config.nightTemp, "-m", "wayland"]
     }
+    // another warmth or another place while the light is warm: at once
+    property bool _nightAgain: false          // gammastep takes new numbers only when it starts
+    property Connections nightWatch: Connections { target: Config; function onNightTempChanged() { nightChange.restart() } function onWeatherLatChanged() { nightChange.restart() } }
+    property Timer nightChange: Timer { interval: 250; onTriggered: if (state.nightDaemon.running) state._nightAgain = true; else { state._nightWarmApplied = false; state.reconcileNight() } }
     // manual/custom: transient one-shots
     property Process nightOneShot: Process {}
     property bool _nightWarmApplied: false
@@ -125,7 +126,7 @@ QtObject {
         onTriggered: {
             state.clockTick = Date.now()
             if (Config.dndUntil > 0 && Config.dndUntil <= Date.now()) { Config.dndUntil = 0; Config.save() }
-            state.reconcileNight()
+            state.reconcileNight(); state.reconcileBright()
         }
     }
     // true when `now` (Date) falls inside [start,end); handles windows that cross midnight.
@@ -142,43 +143,59 @@ QtObject {
     // the screensaver/lock/DPMS timers AND blocks suspend without touching hypridle.conf.
     // NOT persisted: the held process dies with the shell, so off-after-restart is honest.
     property bool keepAwake: false
+    property double keepAwakeUntil: 0          // epoch ms, 0 = until switched off
+    onKeepAwakeChanged: if (!keepAwake) keepAwakeUntil = 0
+    readonly property int keepAwakeLeft: { clockTick; return keepAwake && keepAwakeUntil > 0 ? Math.max(1, Math.ceil((keepAwakeUntil - Date.now()) / 60000)) : 0 }
+    readonly property string keepAwakeText: keepAwakeLeft <= 0 ? "" : keepAwakeLeft < 60 ? keepAwakeLeft + " min" : Math.floor(keepAwakeLeft / 60) + " h " + ("0" + keepAwakeLeft % 60).slice(-2)
     function toggleKeepAwake() { keepAwake = !keepAwake }
+    // minutes: 0 = until switched off, negative = off
+    function keepAwakeFor(minutes) {
+        keepAwakeUntil = minutes > 0 ? Date.now() + minutes * 60000 : 0
+        keepAwake = minutes >= 0; clockTick = Date.now()
+    }
+    // the console tile's right-click: 30 min → 1 h → 2 h → 4 h → off
+    function stepKeepAwake() { var l = keepAwake ? keepAwakeLeft : -1; keepAwakeFor(l < 0 ? 30 : l === 0 ? -1 : l <= 30 ? 60 : l <= 60 ? 120 : l <= 120 ? 240 : -1) }
+    property Timer keepAwakeEnd: Timer {
+        running: state.keepAwakeUntil > 0; repeat: true; interval: 5000      // wall clock, so a suspend does not stretch it
+        onTriggered: if (Date.now() >= state.keepAwakeUntil) state.keepAwake = false
+    }
+    // "idle" only: it stops the PC from going to sleep by itself, never you (Suspend, the sleep timer, the lid)
     property Process inhibitProc: Process {
         running: state.keepAwake
-        command: ["systemd-inhibit", "--what=idle:sleep", "--who=Selene",
+        command: ["systemd-inhibit", "--what=idle", "--who=Selene",
                   "--why=Selene keep-awake", "--mode=block", "sleep", "infinity"]
     }
 
     // ── screen recording (gpu-screen-recorder via scripts/record.sh) ────────
     // The recorder runs detached (must stop via SIGINT to finalise the mp4 — never owned by a
-    // Process whose teardown SIGTERMs it), so reflect liveness by polling pgrep. Recording is only
+    // Process whose teardown SIGTERMs it), so reflect liveness by polling `record.sh --status`. Recording is only
     // ever started through Selene (tile / `record` IPC / toggleRecord), so an idle poll buys nothing:
-    // the timer runs ONLY while recording (to catch an external stop) or briefly armed after a toggle
-    // (to confirm the new state). At idle it's stopped → zero spawns. One startup probe catches a
+    // the timer runs ONLY while recording (to catch an external stop) or briefly armed after a toggle, then
+    // often: the tile answers the press. At idle it's stopped → zero spawns. One startup probe catches a
     // recording already in flight from before a shell restart.
     property bool recording: false
     property bool _recArm: false
     property Timer recArmTimer: Timer { interval: 5000; onTriggered: state._recArm = false }
     property Process recPoll: Process {
-        // match the full cmdline ([g]pu… bracket-trick avoids matching this poll's own sh -c;
-        // `comm` is truncated to 15 chars so `pgrep -x gpu-screen-recorder` never matches).
-        command: ["sh", "-c", "pgrep -f '[g]pu-screen-recorder' >/dev/null && echo 1 || echo 0"]
-        stdout: SplitParser { onRead: function(l){ state.recording = (l.trim() === "1") } }
+        // record.sh knows which recorder is ours; another program's must not light the tile
+        command: ["bash", Quickshell.shellPath("scripts/record.sh"), "--status"]
+        stdout: SplitParser { onRead: function(l){ state.recording = (l.trim() === "recording") } }
         Component.onCompleted: running = true   // one-shot startup probe
     }
     property Timer recTimer: Timer {
-        interval: 2000; repeat: true; triggeredOnStart: true
+        interval: state._recArm ? 300 : 2000; repeat: true; triggeredOnStart: true
         running: state.recording || state._recArm
         onTriggered: state.recPoll.running = true
     }
-    function toggleRecord() {
+    // region: "WxH+X+Y" on the desktop, chosen with the capture tool
+    function recordArea(region) { toggleRecord(region) }
+    function toggleRecord(region) {
         if (!Config.has("gpu-screen-recorder")) return   // no recorder installed — tile/IPC no-op
-        Quickshell.execDetached(["sh", "-c",
-            "SELENE_REC_FPS=" + Config.recordFps +
-            " SELENE_REC_TARGET=" + Config.recordTarget +
-            " SELENE_REC_AUDIO=" + (Config.recordAudio ? 1 : 0) +
-            " bash " + Quickshell.shellPath("scripts/record.sh")])
-        _recArm = true; recArmTimer.restart()   // arm the 2 s poll for ~5 s so the tile flips quickly
+        if (!recording && !region && Config.recordTarget === "region") { CaptureState.open("record"); return }
+        var env = ["SELENE_REC_FPS=" + Config.recordFps, "SELENE_REC_TARGET=" + Config.recordTarget, "SELENE_REC_AUDIO=" + (Config.recordAudio ? 1 : 0), "SELENE_REC_MIC=" + (Config.recordMic ? 1 : 0)]
+        if (/^\d+x\d+[+]-?\d+[+]-?\d+$/.test(region || "")) env.push("SELENE_REC_REGION=" + region)
+        Quickshell.execDetached(["env"].concat(env, ["bash", Quickshell.shellPath("scripts/record.sh")]))
+        _recArm = true; recArmTimer.restart()
         recPoll.running = true                   // optimistic re-poll
     }
     // IPC lives here (not shell.qml): this singleton isn't in shell.qml's root scope.
@@ -191,18 +208,22 @@ QtObject {
     property IpcHandler keepAwakeIpc: IpcHandler {
         target: "keepawake"
         function toggle(): void { LunarConsoleState.toggleKeepAwake() }
+        function during(minutes: int): void { LunarConsoleState.keepAwakeFor(minutes) }
         function state(): string { return LunarConsoleState.keepAwake ? "on" : "off" }
     }
 
     // ── effective DND (manual + settings + "until" deadline + nightly schedule) ─
     readonly property bool dndScheduled:   { clockTick; return Config.dndSchedule && withinWindow(new Date(), Config.dndStart, Config.dndEnd) }
     readonly property bool dndUntilActive: { clockTick; return Config.dndUntil > Date.now() }
-    readonly property bool dndEffective:   dnd || Config.dnd || dndUntilActive || dndScheduled
+    readonly property bool dndEffective:   dnd || dndUntilActive || dndScheduled || (Config.focusQuiet && AlmanacState.focusing)
     function dndFor(minutes) { Config.dndUntil = Date.now() + minutes * 60000; Config.save() }
-    function dndClear()      { Config.dndUntil = 0; dnd = false; Config.save() }
+    // silent although the switch is off: say who asked for it (a click cannot end those)
+    readonly property string dndWhy: dnd || dndUntilActive ? "" : dndScheduled ? Config.t("console.toggle-silence") + " → " + Config.hm(Config.dndEnd) : dndEffective ? Config.t("console.toggle-silence") + " · " + Config.t("almanac.focus") : ""
+    function dndClear()      { Config.dndUntil = 0; Config.dnd = false; Config.save() }
 
     // ── volume (native pipewire) ────────────────────────────────────────────
     readonly property var  sink: Pipewire.defaultAudioSink
+    readonly property bool volKnown: !!sink && !!sink.audio
     readonly property real volume: (sink && sink.audio) ? sink.audio.volume : 0
     readonly property bool muted:  (sink && sink.audio) ? sink.audio.muted  : false
     function setVolume(v) { if (sink && sink.audio) sink.audio.volume = Math.max(0, Math.min(1, v)) }
@@ -212,54 +233,84 @@ QtObject {
 
     // ── microphone (native pipewire default source) ────────────────────────
     readonly property var  source: Pipewire.defaultAudioSource
+    readonly property bool micKnown: !!source && !!source.audio        // no microphone, or one made by a program (Audio/Source/Virtual): Quickshell cannot read those
     readonly property real micLevel: (source && source.audio) ? source.audio.volume : 0
     readonly property bool micMuted: (source && source.audio) ? source.audio.muted  : false
     function setMic(v)    { if (source && source.audio) source.audio.volume = Math.max(0, Math.min(1, v)) }
     function toggleMic()  { if (source && source.audio) source.audio.muted = !source.audio.muted }
     property PwObjectTracker srcTracker: PwObjectTracker { objects: state.source ? [state.source] : [] }
 
-    // ── battery (UPower — absent on this desktop → pip renders "indisponible") ─
-    readonly property var  batteryDev: UPower.displayDevice
-    readonly property bool batteryPresent: batteryDev && batteryDev.isLaptopBattery && batteryDev.isPresent
-    readonly property int  batteryPct: batteryPresent ? Math.round(batteryDev.percentage * 100) : 0
-    readonly property bool batteryCharging: batteryPresent && batteryDev.state === UPowerDeviceState.Charging
-
-    // ── screen capture (ring-2 "Capture" tap-to-fire) ──────────────────────
-    property Process captureProc: Process {}
-    function capture() {
-        captureProc.command = ["sh", "-c", "grimblast copysave area 2>/dev/null || grim - | wl-copy"]
-        captureProc.running = true
+    // ── restart into the firmware settings (UEFI) — only where the machine can ──
+    property bool canFirmware: false
+    property Process fwProc: Process {
+        running: true
+        command: ["busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "CanRebootToFirmwareSetup"]
+        stdout: SplitParser { onRead: function(l) { state.canFirmware = l.indexOf('"yes"') >= 0 || l.indexOf('"challenge"') >= 0 } }
     }
 
-    // ── brightness (ddcutil — external monitors, no laptop backlight) ────────
+    // ── screen capture (ring-2 "Capture" tap-to-fire) ──────────────────────
+    function capture() { CaptureState.open("picture") }
+
+    // ── brightness (scripts/brightness.sh — built-in panel and/or external monitors) ──
     // Local-first: the slider sets `brightness` immediately; writes are debounced.
     property int  brightness: 50
     property bool brightnessReady: false
-    // /dev/i2c-* buses for external-monitor brightness — per-machine, from selene.json
-    // (`ddcutil detect` finds them). Falls back to [4, 5] if the config key is absent.
-    readonly property var ddcBuses: (Config.ddcBuses && Config.ddcBuses.length) ? Config.ddcBuses : [4, 5]
+    readonly property bool canBright: Config.has("ddcutil") || Config.has("brightnessctl")
+    onCanBrightChanged: readBrightness()   // the tool scan lands after startup
+    // the script finds the screens itself; selene.json's ddcBuses overrides which monitors
+    readonly property var _brightCmd: ["env", "SELENE_DDC_BUSES=" + (Config.ddcBuses || []).join(" "),
+                                       "bash", Quickshell.shellPath("scripts/brightness.sh")]
 
+    readonly property var _trims: { var t = Config.brightTrim || ({}), o = []; for (var k in t) if (t[k]) o.push(k + ":" + t[k]); return o }
+    // the screens by name, looked up when Settings shows them (["DP-1", "panel"])
+    property var brightScreens: []
+    property Process brightListProc: Process {
+        command: state._brightCmd.concat(["screens"])
+        stdout: StdioCollector { onStreamFinished: { var l = text.trim(); state.brightScreens = l ? l.split("\n") : [] } }
+    }
+    function listScreens() { if (canBright) brightListProc.running = true }
+    function screenLevel(name) { return Math.max(1, Math.min(100, brightness + ((Config.brightTrim || ({}))[name] || 0))) }
+    function setScreenLevel(name, pct) {
+        var t = Object.assign({}, Config.brightTrim || ({})), d = Math.round(pct) - brightness
+        if (d) t[name] = d; else delete t[name]
+        Config.brightTrim = t; Config.save(); brightnessReady = true; brightDebounce.restart()
+    }
+    // day and night levels: applied once when the sun crosses the horizon (or at the first look
+    // after a boot), so a level chosen by hand stays until then
+    function reconcileBright() {
+        if (!Config.brightAuto || !canBright) return
+        var p = Sun.isNight(new Date(), Config.weatherLat, Config.weatherLon) ? "night" : "day"
+        if (p === Config.brightPart) return
+        Config.brightPart = p; Config.save(); setBrightness(p === "night" ? Config.brightNight : Config.brightDay)
+    }
     property Process brightReadProc: Process {
-        command: ["sh", "-c", "ddcutil --bus " + state.ddcBuses[0] + " getvcp 10 --brief 2>/dev/null | awk '{print $4}'"]
+        command: state._brightCmd.concat(["get"], state._trims)
         stdout: SplitParser { onRead: function(l){
             var v = parseInt(l)
             if (!isNaN(v)) { state.brightness = v; state.brightnessReady = true }
         } }
     }
-    function readBrightness() { if (!state.brightnessReady && Config.has("ddcutil")) state.brightReadProc.running = true }
+    function readBrightness() { if (!state.brightnessReady && state.canBright) state.brightReadProc.running = true }
 
     property Process brightWriteProc: Process {}
     property Timer brightDebounce: Timer {
         interval: 120
         onTriggered: {
-            if (!Config.has("ddcutil")) return
-            var cmd = ""
-            for (var i = 0; i < state.ddcBuses.length; i++)
-                cmd += "ddcutil --bus " + state.ddcBuses[i] + " setvcp 10 " + state.brightness + " 2>/dev/null & "
-            cmd += "wait"
-            state.brightWriteProc.command = ["sh", "-c", cmd]
+            if (!state.canBright) return
+            if (state.brightWriteProc.running) { restart(); return }   // a monitor is still answering
+            state.brightWriteProc.command = state._brightCmd.concat(["set", String(state.brightness)], state._trims)
             state.brightWriteProc.running = true
         }
+    }
+    // brightness keys: every screen moves together, like the slider
+    //   qs ipc -c selene call brightness step 5   ·   … step -5
+    property IpcHandler brightIpc: IpcHandler {
+        target: "brightness"
+        function step(d: int): int {
+            if (state.brightnessReady) state.setBrightness(state.brightness + d); else state.readBrightness()
+            return state.brightness
+        }
+        function get(): int { return state.brightness }
     }
     function setBrightness(pct) {
         state.brightness = Math.max(0, Math.min(100, Math.round(pct)))
@@ -277,13 +328,7 @@ QtObject {
         command: ["sh", "-c", "cava -p \"$HOME/.config/selene/cava-orrery.conf\""]
         stdout: SplitParser {
             onRead: function(line) {
-                var parts = line.split(";")
-                var out = []
-                for (var i = 0; i < parts.length; i++) {
-                    if (parts[i] === "") continue
-                    out.push(Math.max(0, Math.min(1, parseFloat(parts[i]) / 100)))
-                }
-                if (out.length > 0) state.spectrum = out
+                var l = Sound.levels(line); if (l && state.cavaActive) state.spectrum = l      // a last line may come after the end
             }
         }
     }
@@ -305,22 +350,36 @@ QtObject {
         command: ["sh", "-c", "cava -p \"$HOME/.config/selene/cava-bar.conf\""]
         stdout: SplitParser {
             onRead: function(line) {
-                var parts = line.split(";")
-                var out = []
-                for (var i = 0; i < parts.length; i++) {
-                    if (parts[i] === "") continue
-                    out.push(Math.max(0, Math.min(1, parseFloat(parts[i]) / 100)))
-                }
-                if (out.length > 0) state.barSpectrum = out
+                var l = Sound.levels(line); if (l) state.barSpectrum = l
             }
         }
         onRunningChanged: if (!running) state.barSpectrum = []
     }
 
     // ── media (mpris): most-recently-active playing player, else paused ─────
+    // …unless one was picked by hand (pickPlayer); the pick ends when that player closes
+    property string pinnedPlayer: ""
+    readonly property int playerCount: Mpris.players ? Mpris.players.values.length : 0
+    readonly property string playerName: player ? (player.identity || "") : ""
+    function pickPlayer() {
+        var ps = Mpris.players ? Mpris.players.values : []
+        if (ps.length < 2) return
+        var i = ps.indexOf(player)
+        pinnedPlayer = ps[(i + 1) % ps.length].dbusName
+    }
+    property IpcHandler mediaIpc: IpcHandler {
+        target: "media"
+        function next(): string { state.pickPlayer(); return state.playerName }
+        // the media keys: the player shown in the bar, not whichever playerctl finds first
+        function toggle(): string { if (!state.player) return "none"; state.player.togglePlaying(); return "ok" }
+        function skip(): string { if (!state.player) return "none"; state.player.next(); return "ok" }
+        function back(): string { if (!state.player) return "none"; state.player.previous(); return "ok" }
+        function stop(): string { if (!state.player) return "none"; state.player.stop(); return "ok" }
+    }
     readonly property var player: {
         var ps = Mpris.players ? Mpris.players.values : []
         var paused = null
+        if (pinnedPlayer) for (var k = 0; k < ps.length; k++) if (ps[k].dbusName === pinnedPlayer) return ps[k]
         for (var i = 0; i < ps.length; i++) {
             if (ps[i].playbackState === MprisPlaybackState.Playing) return ps[i]
             if (!paused) paused = ps[i]
@@ -340,18 +399,20 @@ QtObject {
     }
     readonly property bool   mediaActive:  !!player
     readonly property bool   mediaPlaying: mediaActive && player.playbackState === MprisPlaybackState.Playing
+    // in the bar only while there is something to go on with: a film at its end, a stopped player or one that has been silent
+    // for ten minutes leaves it. The Console and the media keys still reach it.
+    readonly property bool   mediaOver:    mediaActive && !mediaPlaying && (player.playbackState === MprisPlaybackState.Stopped || player.length > 0 && player.position >= player.length - 1.5)
+    property bool            mediaSilent:  false
+    readonly property bool   mediaShown:   mediaActive && !mediaOver && !mediaSilent
+    readonly property bool   _quiet:       mediaActive && !mediaPlaying
+    on_QuietChanged: mediaSilent = false       // not by the timer's own running: that also changes when it has struck
+    property Timer _silence: Timer { interval: 600000; running: state._quiet; onTriggered: state.mediaSilent = true }
     readonly property string mediaTitle:   mediaActive ? (player.trackTitle  || "") : ""
     readonly property string mediaArtist:  mediaActive ? (player.trackArtist || "") : ""
     readonly property real   mediaProgress: { _mediaTick; return (mediaActive && player.length > 0) ? Math.max(0, Math.min(1, player.position / player.length)) : 0 }
 
-    // ── moon phase (same ephemeris as MoonWidget) ───────────────────────────
-    readonly property double synodic:  29.53058867
-    readonly property double knownNew: 2451550.1
-    function phaseAt(date) {
-        var jd = (date.getTime() / 86400000.0) + 2440587.5
-        var age = ((jd - knownNew) % synodic + synodic) % synodic
-        return age / synodic                       // 0 new … 0.5 full … 1 new
-    }
+    // ── moon phase ── 0 new … 0.5 full … 1 new
+    function phaseAt(date) { return Almanac.phaseAt(date.getTime()) }
     function illumAt(date) { return (1 - Math.cos(2 * Math.PI * phaseAt(date))) / 2 }
     function phaseName(p) {
         var names = [Config.t("console.phase-new"), Config.t("console.phase-waxing-crescent"), Config.t("console.phase-first-quarter"), Config.t("console.phase-waxing-gibbous"),

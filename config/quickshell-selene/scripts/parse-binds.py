@@ -13,16 +13,17 @@ txt = open(LUA, encoding="utf-8").read() if os.path.exists(LUA) else ""
 # resolve simple `local name = "value"` vars (terminal, fileManager, menu, ...)
 vars = dict(re.findall(r'local\s+(\w+)\s*=\s*"([^"]+)"', txt))
 def prog_name(cmd):
-    # → (descKey, French). Unknown programs get no key (literal name, not translatable).
+    # → (descKey, French). Any other program is "Open <name>".
     c = (cmd or "").split()[0].split("/")[-1] if cmd else ""
-    if cmd and "yazi" in cmd.split():   # kitty --class yazi -e yazi
-        c = "yazi"
+    if cmd and "yazi" in cmd.split():   # kitty --class yazi -e yazi: in the terminal, not the window of files
+        c = "yazi" if c != "kitty" else "yazi-kitty"
     table = {"kitty":      ("desc-prog-terminal",    "Terminal (kitty)"),
              "yazi":        ("desc-prog-filemanager", "File manager"),
+             "yazi-kitty":  ("desc-prog-filesterm",   "Files in the terminal"),
              "thunar":      ("desc-prog-filemanager", "File manager"),
              "zen-browser": ("desc-prog-zen",         "Browser (Zen)"),
              "zen":         ("desc-prog-zen",         "Browser (Zen)")}
-    return table.get(c, (None, c or "Programme"))
+    return table.get(c, ("desc-prog-open" if c else None, c or "Programme"))
 
 CAT = {"win":"WINDOWS", "ws":"WORKSPACES", "selene":"SELENE SURFACES",
        "media":"MEDIA", "sys":"SYSTEM", "prog":"PROGRAMS", "perso":"PERSONAL"}
@@ -40,6 +41,7 @@ SURF = {"launcher": ("desc-surf-launcher",  "App launcher"),
         "meteore":  ("desc-surf-meteore",   "Météore (weather)"),
         "vision":   ("desc-surf-vision",    "Vision (palettes)"),
         "sigils":   ("desc-surf-sigils",    "Sigils (glyphs & emojis)"),
+        "notebook": ("desc-surf-notebook",  "Notebook (to-dos, notes)"),
         "clipboard":("desc-surf-clipboard", "Clipboard"),
         "prisme":   ("desc-surf-prisme",    "Prisme (colour picker)")}
 
@@ -57,6 +59,7 @@ def describe(action):
     if "grimblast" in a or "hyprshot" in a:
         if "screen" in a or "-m output" in a: return "desc-screenshot-full", "Screenshot (full)", "sys"
         return "desc-screenshot-area", "Screenshot (area)", "sys"
+    if "replay save" in a: return "desc-replay-save", "Save the last seconds of a game", "sys"
     if "record.sh" in a: return "desc-record-toggle", "Screen recording", "sys"
     if "selene-reload" in a: return "desc-shell-reload", "Restart the shell", "sys"
     if "playerctl next" in a: return "desc-media-next", "Next track", "media"
@@ -71,6 +74,10 @@ def describe(action):
     if "brightnessctl" in a and "5%-" in a: return "desc-bright-down", "Brightness −", "media"
     if "cyclenext prev" in a or ("cyclenext" in a and "prev" in a): return "desc-win-prev", "Previous window", "win"
     if "cyclenext" in a: return "desc-win-next", "Next window", "win"
+    if "cycle_next" in a:
+        return ("desc-win-prev", "Previous window", "win") if "next = false" in a else ("desc-win-next", "Next window", "win")
+    if "call audio next" in a: return "desc-audio-next", "Next sound output", "media"
+    if "keyboard-layout" in a or "switchxkblayout" in a: return "desc-kb-layout", "Next keyboard layout", "sys"
     if "focus-under-cursor" in a: return "desc-focus-cursor", "Focus under cursor", "win"
     if "wl-paste" in a or "cliphist" in a: return "desc-clipboard", "Clipboard", "sys"
     # hl.dsp.* dispatchers
@@ -142,6 +149,7 @@ for lineno, line in enumerate(txt.splitlines(), start=1):
         lm = re.search(r'"([^"]+)"', combo_raw)
         combo = lm.group(1) if lm else combo_raw
     if "mouse" in combo.lower(): continue   # skip mouse binds in the cheat sheet
+    if combo.startswith("switch:") or combo == "Caps_Lock": continue   # the lid, the caps mark: not shortcuts
     mods, key = mods_key(combo)
     desc_key, desc, cat = describe(action)
     if desc is None:

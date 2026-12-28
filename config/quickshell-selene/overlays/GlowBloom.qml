@@ -1,7 +1,9 @@
 import "."
+import ".."   // shell-root module: SlowPhase
 import QtQuick
+import QtQuick.Window
 
-// Genshin-style bloom — a white-hot core inside a wide tinted halo, breathing
+// Selection bloom — a white-hot core inside a wide tinted halo, breathing
 // softly (the Archives "glowing book" treatment). Parent it inside the element
 // that should glow; it sits behind the content and sizes to the parent + pad.
 // Painted with Canvas radial gradients: the Qt5Compat RadialGradient version
@@ -48,9 +50,7 @@ Item {
             function onBoostChanged() { bloomCanvas.requestPaint() }
         }
     }
-    SequentialAnimation on scale {
-        running: root.active && Motion.on; loops: Animation.Infinite
-        NumberAnimation { to: 1.1; duration: 1700; easing.type: Easing.InOutSine }
-        NumberAnimation { to: 1.0; duration: 1700; easing.type: Easing.InOutSine }
-    }
+    // stepped by the slow clock: this glow sits under the active workspace all day
+    SlowPhase { id: breath; period: 3400; running: root.active && root.visible && (root.Window.window ? root.Window.window.visible : false) && !Effects.gamesActive && !Motion.covered }
+    scale: 1 + 0.1 * breath.wave
 }

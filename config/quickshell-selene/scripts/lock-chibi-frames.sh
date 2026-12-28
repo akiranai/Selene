@@ -5,8 +5,8 @@
 # so a startup pre-warm makes the frames instant when the lock later engages.
 # Arg: $1 = source image path.  Prints: "<frameCount> <delayMs>".
 SRC="$1"
-D="/tmp/selene-lockchibi"
-mkdir -p "$D"
+D="${XDG_RUNTIME_DIR:-/tmp}/selene-lockchibi"      # private to this user
+mkdir -p -m 700 "$D"
 if [ -z "$SRC" ] || [ ! -f "$SRC" ]; then echo "0 40"; exit 0; fi
 
 M="$D/.src"

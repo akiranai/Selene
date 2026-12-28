@@ -11,9 +11,14 @@ import QtQuick
 // Not loaded by shell.qml: started as `qs -p <selene>/greeter.qml` by the greeter session.
 //   Enter logs in · Tab / Shift+Tab switch account · Esc / Ctrl+U clear.
 // Env: SELENE_GREETER_USER (preselected account), SELENE_GREETER_SESSION (command, default
-// start-hyprland). The greeter runs as greetd's own user: it never reads a user's home.
+// start-hyprland). The greeter runs as greetd's own user: it never reads a user's home;
+// install-greeter.sh gives it one of its own, with the language and the look.
 ShellRoot {
     id: root
+
+    FontLoader { source: Qt.resolvedUrl("assets/fonts/DMSerifDisplay-Regular.ttf") }
+    FontLoader { source: Qt.resolvedUrl("assets/fonts/DMSans.ttf") }
+    FontLoader { source: Qt.resolvedUrl("assets/fonts/SpaceGrotesk.ttf") }
 
     // ── accounts: regular users from /etc/passwd (uid 1000–59999 with a login shell) ──
     property var users: []
@@ -86,7 +91,8 @@ ShellRoot {
         id: launchTimer; interval: 900
         onTriggered: {
             var cmd = (Quickshell.env("SELENE_GREETER_SESSION") || "start-hyprland").split(" ")
-            Greetd.launch(cmd, [], true)
+            // what a display manager would set; without it the session has no type or desktop name
+            Greetd.launch(cmd, ["XDG_SESSION_TYPE=wayland", "XDG_CURRENT_DESKTOP=Hyprland", "XDG_SESSION_DESKTOP=Hyprland"], true)
         }
     }
 

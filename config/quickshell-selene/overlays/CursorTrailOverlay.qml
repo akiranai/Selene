@@ -5,7 +5,7 @@ import QtQuick
 
 // Cursor effects (§5.3) — two styles (Config.cursorTrailStyle): "braid", a woven
 // braid of gold strands that retracts into the pointer at rest, with "smoking gold"
-// rising off the lines; and "comet" (Genshin video look), aged-path ribbons that fan
+// rising off the lines; and "comet", aged-path ribbons that fan
 // apart and fade in place, colour flowing head→tail, with twinkling dust sparkles.
 // Both share the pose model, the shake-to-grow spark burst, and the paint plumbing.
 // Per-monitor, click-through (empty input mask). Position comes from Effects'
@@ -20,26 +20,8 @@ PanelWindow {
     WlrLayershell.namespace: "selene:cursortrail"
     exclusiveZone: -1                      // cover the full screen (ignore the bar's zone)
     mask: Region {}                        // empty → fully click-through
-    // Two modes. Normal (per-screen, always mapped): draws the trail over the desktop,
-    // but Hyprland stacks these startup-mapped surfaces at the BOTTOM of the Overlay
-    // layer forever — remaps/`order` rules don't move them, so a menu covers the trail.
-    // Modal (single window, NO screen binding, maps 70ms after a modal opens): like
-    // CarouselNav, a fresh nil-output surface lands on the focused monitor ABOVE the
-    // just-opened menu — the trail rides on top while the user tunes it in Settings.
-    property bool modalMode: false
-    visible: modalMode ? modalShow
-                       : (!Effects.gamesActive && Config.animations && (Config.cursorTrail || Config.cursorShake))
-    property bool modalShow: false
-    property Timer modalMapTimer: Timer { interval: 70; onTriggered: root.modalShow = true }
-    Connections {
-        target: ModalState
-        enabled: root.modalMode
-        function onActiveChanged() {
-            root.modalShow = false                     // unmap (or stay hidden) …
-            if (ModalState.active !== "") root.modalMapTimer.restart()   // … then map on top
-            else root.modalMapTimer.stop()
-        }
-    }
+    // It lies above the menus too: layer rule "selene-trail" in hyprland.lua
+    visible: !Effects.gamesActive && Config.animations && (Config.cursorTrail || Config.cursorShake)
     Component.onCompleted: Effects.trailWanted = true
 
 
