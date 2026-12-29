@@ -31,7 +31,7 @@ HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 ME="$HERE/$(basename "${BASH_SOURCE[0]}")"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/selene/upgrade-fixer"
 LOG="$STATE/fixer.log"
-STAMP="$STATE/plugins-built-for"       # `pacman -Q hyprland` the plugins were built against
+STAMP="$STATE/plugins-built-for"       # `pacman -Q hyprland` the plugins were built against; $STAMP.<so-name>: each one alone
 PENDING="$STATE/quickshell-pending"    # path of a built package waiting for sudo pacman -U
 PLUGDIR="$HOME/.local/share/hyprland-plugins"
 QS_PKGDIR="$HOME/.local/src/quickshell-pkg"
@@ -245,10 +245,13 @@ cmd_run() {
     if [ $do_plug = 1 ]; then
         local any_bad=0 rc
         for pair in "hyprimate.so build-hyprimate.sh" "dynamic-cursors.so build-dynamic-cursors.sh"; do
+            # Built for this Hyprland in an earlier run, and only the other one failed? Then it is good.
+            local mine="$STAMP.${pair%% *}"
+            [ "$(cat "$mine" 2>/dev/null)" = "$(hypr_version)" ] && ! forced plugins && continue
             # shellcheck disable=SC2086
             build_plugin $pair; rc=$?
             case $rc in
-                0) ok+=("${pair%%.so*}") ;;
+                0) ok+=("${pair%%.so*}"); [ -n "${SELENE_FIXER_DRY:-}" ] || hypr_version >"$mine" ;;
                 1) bad+=("${pair%%.so*}"); any_bad=1 ;;
             esac
         done

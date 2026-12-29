@@ -51,6 +51,7 @@ run almanac bash scripts/check-almanac.sh
 run orbit bash scripts/check-orbit.sh
 run watch bash scripts/check-watch.sh
 run install bash scripts/check-install.sh
+run plugins bash scripts/check-plugins.sh
 run shortcuts bash scripts/check-rebind.sh
 run programs bash scripts/check-program.sh
 run drives bash scripts/check-drives.sh
