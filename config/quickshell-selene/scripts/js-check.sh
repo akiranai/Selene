@@ -15,6 +15,11 @@ function is(what, got, want) {
 J
   cat; echo 'console.log(bad ? "  FAIL  some checks failed" : "all good") } }'
 } > "$t/check.qml"
-out="$(QT_FORCE_STDERR_LOGGING=1 QT_QPA_PLATFORM=offscreen QT_LOGGING_RULES="*.debug=true;qt.*=false" timeout 20 "$(command -v qml6 || echo /usr/lib/qt6/bin/qml)" "$t/check.qml" 2>&1 | sed -n 's/^qml: //p; /check.qml/p')"
-printf '%s\n' "$out"
+# over once its last line is there: now and then the runner does not end by itself, and that would cost the 20 s
+exec 3< <(QT_FORCE_STDERR_LOGGING=1 QT_QPA_PLATFORM=offscreen QT_LOGGING_RULES="*.debug=true;qt.*=false" exec timeout 20 "$(command -v qml6 || echo /usr/lib/qt6/bin/qml)" "$t/check.qml" 2>&1); runner=$!
+out=""; while IFS= read -r l <&3; do
+  case "$l" in "qml: "*) out+="${l#qml: }"$'\n' ;; *check.qml*) out+="$l"$'\n' ;; esac
+  case "$l" in "qml: all good"|"qml:   FAIL  some checks failed") kill "$runner" 2>/dev/null; break ;; esac
+done
+printf '%s' "$out"
 case "$out" in *FAIL*) exit 1 ;; *"all good"*) exit 0 ;; *) exit 1 ;; esac

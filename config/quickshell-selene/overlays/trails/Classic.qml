@@ -1,36 +1,22 @@
-import "."
-import Quickshell
-import Quickshell.Wayland
 import QtQuick
+import "../.."
 
-// Cursor effects (§5.3) — two styles (Config.cursorTrailStyle): "braid", a woven
-// braid of gold strands that retracts into the pointer at rest, with "smoking gold"
-// rising off the lines; and "comet", aged-path ribbons that fan
-// apart and fade in place, colour flowing head→tail, with twinkling dust sparkles.
-// Both share the pose model, the shake-to-grow spark burst, and the paint plumbing.
-// Per-monitor, click-through (empty input mask). Position comes from Effects'
-// shared cursor poll (rate follows Config.animFps), smoothed by chase-followers
-// so the braid stays fluid. Strand/smoke tint is Config.cursorTrailColor. Disabled in games.
-// `screen` is set by shell.qml (like the Bar); offsets come from screen.x/y.
-PanelWindow {
+// The six trails from before the painted ones (Config.cursorTrailStyle), painted on a canvas no larger than the line. braid: strands that weave behind the pointer and run into it when it
+// rests, with smoke rising from them. comet, stars, ink, bolt: a line that hangs where it was drawn and fades with age. petals: loose ones that fall. In one or two colours of one's own.
+Item {
     id: root
-    color: "transparent"
-    anchors { top: true; left: true; right: true; bottom: true }
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.namespace: "selene:cursortrail"
-    exclusiveZone: -1                      // cover the full screen (ignore the bar's zone)
-    mask: Region {}                        // empty → fully click-through
-    // It lies above the menus too: layer rule "selene-trail" in hyprland.lua
-    visible: !Effects.gamesActive && Config.animations && (Config.cursorTrail || Config.cursorShake)
-    Component.onCompleted: Effects.trailWanted = true
+    property var way
+    property real life: 1.1
+    readonly property bool busy: engine.alive
+    readonly property real curX: way ? way.tx : 0      // the back of the pointer: there it begins
+    readonly property real curY: way ? way.ty : 0
+    function step(dt) { if (!engine.alive) { if (way.rest > 0.1) return; engine.wake() } engine.step(dt * 1000) }
+    Connections { target: root.way || null; function onWoke() { if (engine.alive) engine.lift() } }
 
-
-    readonly property real sx: screen ? screen.x : 0
-    readonly property real sy: screen ? screen.y : 0
     // guarded parse — the settings hex field could hold garbage mid-edit
     readonly property color trailC: /^#[0-9a-fA-F]{6}$/.test(Config.cursorTrailColor || "") ? Config.cursorTrailColor : Theme.gold
     // styles: braid (chase-chains) · comet/stars/ink/bolt (aged-path ribbon) · petals (pure particles)
-    readonly property string style: Config.cursorTrailStyle || "braid"
+    readonly property string style: Effects.trailKind
     readonly property bool comet: style === "comet"
     readonly property bool ribbonStyle: style === "comet" || style === "stars" || style === "ink" || style === "bolt"
     // optional gradient end ("" = solid): colour A at the cursor → colour B down the tail.
@@ -41,7 +27,7 @@ PanelWindow {
     readonly property bool grad: gradSet || wantsGrad
     readonly property color trailC2: gradSet ? Config.cursorTrailColor2 : (wantsGrad ? Theme.cyan : trailC)
     // style switch mid-flight: drop whatever the old style left on the canvas
-    onStyleChanged: { engine.reset(curX, curY); canvas.master = 0; canvas.requestPaint() }
+    onStyleChanged: engine.reset(curX, curY)
     // blend THROUGH the hue wheel (shortest arc) so midpoints stay vivid — the rainbow feel
     function gradC(t) {
         if (!grad) return trailC
@@ -55,83 +41,6 @@ PanelWindow {
         return Qt.hsva((h % 1 + 1) % 1,
                        a.hsvSaturation + (b.hsvSaturation - a.hsvSaturation) * t,
                        a.hsvValue + (b.hsvValue - a.hsvValue) * t, 1)
-    }
-
-    // raw cursor in local coords, fed by the shared poll
-    property real curX: -1
-    property real curY: -1
-    property bool onScreen: false
-    property double lastMoveMs: 0
-    Connections {
-        target: Effects
-        function onCxChanged() { root.track() }
-        function onCyChanged() { root.track() }
-        function onCursorShakeBurst() {
-            if (root.onScreen && root.visible) { dust.x = root.curX; dust.y = root.curY; dust.burst() }
-        }
-    }
-    // pose model — mirrors the dynamic-cursors plugin so the braid hangs off the
-    // arrow's BACK wherever it points. rotate: the sprite trails the motion like a
-    // dragged stick, so the back is opposite the motion direction (angle persists
-    // at rest, like the plugin's). tilt: the rest offset rotated by the approximate
-    // tilt angle. stretch/none: the static rest offset. Everything scales with the
-    // plugin's shake magnification (Effects.cursorMag).
-    property real mAng: Math.atan2(16, 5)   // hotspot→back direction; rest pose = down-right
-    property real vxS: 0                     // smoothed horizontal speed (px/s)
-    property real rawX: -1
-    property real rawY: -1
-    property double _lastSampleMs: 0
-    function track() {
-        var lx = Effects.cx - sx, ly = Effects.cy - sy
-        if (lx < 0 || ly < 0 || lx > width || ly > height) { onScreen = false; return }   // cursor on another monitor
-        // sample dt: the poll rate follows Config.animFps now, so measure it
-        // (rates below are tuned per legacy 50 ms sample; ns converts them)
-        var nowMs = Date.now()
-        var sdt = Math.min(100, Math.max(5, _lastSampleMs > 0 ? nowMs - _lastSampleMs : 50))
-        _lastSampleMs = nowMs
-        var ns = sdt / 50.0
-        if (rawX >= 0 && onScreen) {                      // raw deltas drive the pose model
-            var dx = lx - rawX, dy = ly - rawY
-            var d2 = dx*dx + dy*dy
-            if (d2 >= 1) {
-                if (Config.cursorDynMode === "rotate") {
-                    var diff = Math.atan2(-dy, -dx) - mAng
-                    while (diff >  Math.PI) diff -= 2 * Math.PI
-                    while (diff < -Math.PI) diff += 2 * Math.PI
-                    var f50 = Math.min(1, 0.22 + Math.sqrt(d2) * (50 / sdt) * 0.004)   // faster move = quicker swing
-                    mAng += diff * (1 - Math.pow(1 - f50, ns))
-                }
-                var aV = 1 - Math.pow(0.7, ns)
-                vxS = vxS * (1 - aV) + (dx * 1000 / sdt) * aV   // px/s
-            } else vxS *= Math.pow(0.7, ns)
-        }
-        rawX = lx; rawY = ly
-        var mag = Math.max(1, Effects.cursorMag)
-        if (Config.cursorDynMode === "rotate") {
-            // anchor distance follows the plugin's stick length so the trail hangs
-            // off the same point the rotated sprite pivots around
-            var stick = Math.max(10, Config.cursorRotateLength || 20) * 0.8
-            lx += Math.cos(mAng) * stick * mag; ly += Math.sin(mAng) * stick * mag
-        } else if (Config.cursorDynMode === "tilt") {
-            var th = (Config.cursorTiltFull * Math.PI / 180)
-                   * Math.max(-1, Math.min(1, vxS / Math.max(1, Config.cursorTiltLimit)))
-            lx += (5 * Math.cos(th) - 16 * Math.sin(th)) * mag
-            ly += (5 * Math.sin(th) + 16 * Math.cos(th)) * mag
-        } else {
-            lx += 5 * mag; ly += 16 * mag
-        }
-        if (!onScreen) {                                  // re-entry: no cross-screen streak
-            onScreen = true
-            if (engine.alive) engine.reset(lx, ly)
-        }
-        if (curX >= 0) {
-            var ddx = lx - curX, ddy = ly - curY
-            if ((ddx*ddx + ddy*ddy) >= 1) {              // ≥1 px — high-rate samples have small deltas
-                lastMoveMs = Date.now()
-                if (Config.cursorTrail) engine.wake()
-            }
-        } else lastMoveMs = Date.now()
-        curX = lx; curY = ly
     }
 
     // ── braid engine ─────────────────────────────────────────────────────
@@ -151,14 +60,12 @@ PanelWindow {
         property real px: 0
         property real py: 0
         property bool alive: false
-        // ribbon styles (comet/stars/ink/bolt) — aged path: samples fade IN PLACE
-        property var ribbon: []            // [{x, y, t, w}] newest first (w = ink stroke width)
+        // ribbon styles (comet/stars/ink/bolt) — aged path: samples fade IN PLACE (Sheet.ribbon)
         property real sparkAcc: 0          // distance accumulator for dust spawning
         property real hx: 0                // chased head — smooths raw poll samples so
         property real hy: 0                // ballistic flicks don't leave corners
         readonly property int life: 1100   // ms a sample lives — trail length/persistence knob
-        // constellation anchors — longer-lived than the ribbon, positions frozen at spawn
-        property var stars: []             // [{x, y, t, h}] newest first (h = personality hash)
+        // constellation anchors — longer-lived than the ribbon, positions frozen at spawn (Sheet.stars)
         property real starAcc: 0
         readonly property int starLife: 1600
         // petals: distance accumulator · bolt: rejitter clock + seed
@@ -175,14 +82,16 @@ PanelWindow {
                 cs.push(c)
             }
             chains = cs; px = x; py = y; spd = 0
-            ribbon = []; sparkAcc = 0
-            stars = []; starAcc = 0; petalAcc = 0; boltAcc = 0
+            sparkAcc = starAcc = petalAcc = boltAcc = 0
+            root.sheets.forEach(function(s) { s.clear() })
         }
-        function wake() {
-            if (alive) return
-            reset(root.curX, root.curY)    // engine only sleeps fully collapsed — reset is invisible
-            alive = true
-            canvas.master = 0
+        function wake() { reset(root.curX, root.curY); alive = true }      // it only sleeps when nothing is left to see
+        // the pointer was put somewhere else. The braid hangs on it and goes along; a drawn line stays where it is and fades, and the next one begins on the sheet that has been empty the longest
+        function lift() {
+            var x = root.curX, y = root.curY
+            if (root.ribbonStyle) { if (canvas.ribbon.length > 2 || canvas.stars.length > 1) canvas = root.sheets[(root.sheets.indexOf(canvas) + 1) % root.sheets.length]; canvas.clear() }
+            else chains.forEach(function(c) { c.forEach(function(p) { p.x += x - px; p.y += y - py }) })
+            px = x; py = y; sparkAcc = starAcc = petalAcc = 0
         }
         // dt in ms. All rates are tuned per legacy 16.67 ms tick; `n` converts them so
         // any clock rate (Config.animFps cap, vsync-driven) gives the SAME trail
@@ -212,7 +121,7 @@ PanelWindow {
             }
             // smoking gold off the lines — cadence + strength scale with the density knob
             // (probability per TIME, not per tick — 144 Hz must not spew more puffs)
-            var idle = Date.now() - root.lastMoveMs > 250
+            var idle = root.way.rest > 0.25
             var p = 0.06 + Config.cursorSmoke * 0.22
             if (!idle && Config.cursorSmoke > 0 && Math.random() < 1 - Math.pow(1 - p, n))
                 root.puff()
@@ -227,7 +136,7 @@ PanelWindow {
         // rerolls its jitter seed, ink records stroke width from speed.
         function stepRibbon(dt) {
             var n = dt / 16.667
-            var now = Date.now()
+            var now = Date.now(), ribbon = canvas.ribbon, stars = canvas.stars
             var tx = root.curX, ty = root.curY
             // chased head: the ribbon records the follower, not the raw poll — fast
             // ballistic samples curve in instead of printing corners
@@ -257,18 +166,7 @@ PanelWindow {
             spd = spd * (1 - aS) + inst * aS
             px = tx; py = ty
             phase += (0.10 + Math.min(0.18, spd * 0.01)) * n     // strand flutter / twinkle clock
-            while (ribbon.length && now - ribbon[ribbon.length - 1].t > life) ribbon.pop()
-            // relaxation: interior points ease toward their neighbours' midpoint each
-            // tick, so any remaining kinks melt as the trail ages (the ribbon "flows").
-            // Two passes — one wasn't enough to keep fast direction changes from
-            // reading as corners
-            var s = 1 - Math.pow(0.82, n)
-            for (var rp = 0; rp < 2; rp++)
-                for (var ri = 1; ri < ribbon.length - 1; ri++) {
-                    var pv = ribbon[ri - 1], cu = ribbon[ri], nx = ribbon[ri + 1]
-                    cu.x += ((pv.x + nx.x) / 2 - cu.x) * s
-                    cu.y += ((pv.y + nx.y) / 2 - cu.y) * s
-                }
+            root.sheets.forEach(function(s) { s.tend(now, n) })
             if (root.comet && Config.cursorSmoke > 0 && moved > 0) {
                 sparkAcc += moved
                 var gap = 34 - Config.cursorSmoke * 20            // 14..34 px between sparks
@@ -283,7 +181,6 @@ PanelWindow {
                         if (stars.length > 28) stars.length = 28
                     }
                 }
-                while (stars.length && now - stars[stars.length - 1].t > starLife) stars.pop()
             }
             if (root.style === "bolt") {
                 boltAcc += dt
@@ -297,10 +194,8 @@ PanelWindow {
                 }
             }
             canvas.master = Math.min(1, canvas.master + 0.12 * n) // age does the fading, not master
-            var idle = now - root.lastMoveMs > 250
-            var drained = ribbon.length <= 1 && !(root.style === "stars" && stars.length)
-            if (idle && drained) { ribbon = []; stars = []; canvas.master = 0; alive = false; canvas.requestPaint(); return }
-            canvas.sync()
+            if (root.way.rest > 0.25 && root.sheets.every(function(s) { return s.drained })) { root.sheets.forEach(function(s) { s.clear() }); alive = false; return }
+            root.sheets.forEach(function(s) { s.sync() })
         }
         // petals: no canvas trail at all — just shed pooled petal sprites per distance
         // travelled, then sleep (each petal animates itself to completion)
@@ -313,32 +208,45 @@ PanelWindow {
                 var gap = 46 - Config.cursorSmoke * 26            // 20..46 px between petals
                 if (petalAcc >= gap) { petalAcc = 0; root.petal(tx, ty) }
             }
-            if (Date.now() - root.lastMoveMs > 300) alive = false
+            if (root.way.rest > 0.3) alive = false
         }
     }
-    // vsync-driven clock, capped at Config.animFps (144 = native on these monitors).
-    // Runs ONLY while the trail is alive — zero idle cost, like the old Timer.
-    FrameAnimation {
-        running: root.visible && Config.cursorTrail && engine.alive
-        property real acc: 0
-        onRunningChanged: acc = 0
-        onTriggered: {
-            acc += frameTime * 1000
-            if (acc + 0.5 < 1000 / Math.max(24, Config.animFps)) return   // skip frames above the cap
-            engine.step(Math.min(acc, 100))                                // clamp resume hiccups
-            acc = 0
-        }
-    }
-
     // ── braid canvas ─────────────────────────────────────────────────────
     // Sized/positioned to the bounding box of the strand points each tick — never a
     // full-screen repaint. Dimensions quantised to 64 px so the buffer isn't
     // reallocated every frame.
-    Canvas {
-        id: canvas
+    // Several, used in turn: the one the pointer draws on now (canvas), and what it had drawn before it was put somewhere else.
+    property Sheet canvas: one
+    readonly property var sheets: [one, two, three, four]
+    Sheet { id: one }
+    Sheet { id: two }
+    Sheet { id: three }
+    Sheet { id: four }
+    component Sheet: Canvas {
+        id: sheet
+        property var ribbon: []            // [{x, y, t, w}] newest first (w = ink stroke width)
+        property var stars: []             // [{x, y, t, h}] newest first (h = personality hash)
+        property bool drained: true
         property real master: 0            // engine-driven master fade
         opacity: master
-        visible: master > 0.01 && Config.cursorTrail
+        visible: master > 0.01
+        function clear() { ribbon = []; stars = []; drained = true; master = 0 }
+        function tend(now, n) {
+            while (ribbon.length && now - ribbon[ribbon.length - 1].t > engine.life) ribbon.pop()
+            while (stars.length && now - stars[stars.length - 1].t > engine.starLife) stars.pop()
+            drained = ribbon.length <= 1 && !stars.length
+            // relaxation: interior points ease toward their neighbours' midpoint each
+            // tick, so any remaining kinks melt as the trail ages (the ribbon "flows").
+            // Two passes — one wasn't enough to keep fast direction changes from
+            // reading as corners
+            var s = 1 - Math.pow(0.82, n)
+            for (var rp = 0; rp < 2; rp++)
+                for (var ri = 1; ri < ribbon.length - 1; ri++) {
+                    var pv = ribbon[ri - 1], cu = ribbon[ri], nx = ribbon[ri + 1]
+                    cu.x += ((pv.x + nx.x) / 2 - cu.x) * s
+                    cu.y += ((pv.y + nx.y) / 2 - cu.y) * s
+                }
+        }
         onPaint: {
             var ctx = getContext("2d"); ctx.reset()
             if (root.style === "comet") { paintComet(ctx); return }
@@ -368,7 +276,7 @@ PanelWindow {
                     var len = Math.hypot(dx, dy) || 1
                     // converge at the cursor (offset ~0 at the head) then weave down the tail
                     var off = Math.sin(kp + i * 0.55) * amp * Math.min(1, i / 3.5)
-                    bp.push({ x: c[i].x - dy / len * off - canvas.x, y: c[i].y + dx / len * off - canvas.y })
+                    bp.push({ x: c[i].x - dy / len * off - sheet.x, y: c[i].y + dx / len * off - sheet.y })
                 }
                 // midpoint-quadratic pieces: each joint becomes a Bézier control point,
                 // so fast ballistic strokes render as bends, not polygon corners
@@ -399,7 +307,7 @@ PanelWindow {
         // fan and flutter apart with age, colour flows head→tail (gradC over AGE),
         // all on a soft wide luminous wash. Same midpoint-quadratic stroking as the braid.
         function paintComet(ctx) {
-            var rb = engine.ribbon
+            var rb = ribbon
             if (rb.length < 2) return
             var now = Date.now()
             ctx.lineCap = "round"; ctx.lineJoin = "round"
@@ -415,7 +323,7 @@ PanelWindow {
                 var dx = b.x - a.x, dy = b.y - a.y
                 var len = Math.hypot(dx, dy) || 1
                 var age = Math.min(1, (now - rb[i].t) / engine.life)
-                P.push({ x: rb[i].x - canvas.x, y: rb[i].y - canvas.y, nx: -dy / len, ny: dx / len, age: age })
+                P.push({ x: rb[i].x - sheet.x, y: rb[i].y - sheet.y, nx: -dy / len, ny: dx / len, age: age })
                 var t = root.gradC(Math.min(1, age * 2.6))
                 cols.push("rgb(" + Math.round(t.r * 255) + "," + Math.round(t.g * 255) + "," + Math.round(t.b * 255) + ")")
                 cores.push("rgb(" + Math.round((t.r * 0.7 + 0.3) * 255) + "," + Math.round((t.g * 0.7 + 0.3) * 255) + "," + Math.round((t.b * 0.7 + 0.3) * 255) + ")")
@@ -499,7 +407,7 @@ PanelWindow {
         }
         // constellation — anchors linked by hairlines into a fading star chart
         function paintStars(ctx) {
-            var st = engine.stars
+            var st = stars
             if (!st.length) return
             var now = Date.now()
             ctx.globalCompositeOperation = "lighter"
@@ -512,7 +420,7 @@ PanelWindow {
                 var t = root.gradC(Math.min(1, age * 1.8))
                 var rgb  = Math.round(t.r * 255) + "," + Math.round(t.g * 255) + "," + Math.round(t.b * 255)
                 var core = Math.round((t.r * 0.35 + 0.65) * 255) + "," + Math.round((t.g * 0.35 + 0.65) * 255) + "," + Math.round((t.b * 0.35 + 0.65) * 255)
-                var x = s.x - canvas.x, y = s.y - canvas.y
+                var x = s.x - sheet.x, y = s.y - sheet.y
                 // hairline to the previous (newer) star — the chart's edges
                 if (i > 0) {
                     var p = st[i - 1]
@@ -520,7 +428,7 @@ PanelWindow {
                     ctx.strokeStyle = "rgb(" + rgb + ")"
                     ctx.globalAlpha = Math.min(fade, pf) * 0.4
                     ctx.lineWidth = 1
-                    ctx.beginPath(); ctx.moveTo(p.x - canvas.x, p.y - canvas.y); ctx.lineTo(x, y); ctx.stroke()
+                    ctx.beginPath(); ctx.moveTo(p.x - sheet.x, p.y - sheet.y); ctx.lineTo(x, y); ctx.stroke()
                 }
                 // the star: core dot + 4-spike glint; heroes (h > .8) shine bigger
                 var hero = s.h > 0.8
@@ -546,7 +454,7 @@ PanelWindow {
         // per-segment round-cap strokes — overlapping caps at varying widths stamped
         // visible discs ("bubbles") along the line
         function paintInk(ctx) {
-            var rb = engine.ribbon
+            var rb = ribbon
             if (rb.length < 2) return
             var now = Date.now()
             // smoothed widths — abrupt speed changes must not step the outline
@@ -562,7 +470,7 @@ PanelWindow {
                 var a = rb[Math.max(0, i - 1)], b = rb[Math.min(rb.length - 1, i + 1)]
                 var dx = b.x - a.x, dy = b.y - a.y
                 var len = Math.hypot(dx, dy) || 1
-                var x = rb[i].x - canvas.x, y = rb[i].y - canvas.y
+                var x = rb[i].x - sheet.x, y = rb[i].y - sheet.y
                 var hw = wS[i] / 2
                 P.push({ x: x, y: y })
                 ages.push(Math.min(1, (now - rb[i].t) / engine.life))
@@ -601,7 +509,7 @@ PanelWindow {
         // drawn as a raw POLYLINE (corners wanted), white-hot core in a coloured glow,
         // whole bolt flickering, with 1-2 dimmer branch forks
         function paintBolt(ctx) {
-            var rb = engine.ribbon
+            var rb = ribbon
             if (rb.length < 2) return
             var now = Date.now()
             ctx.globalCompositeOperation = "lighter"
@@ -626,7 +534,7 @@ PanelWindow {
                     // two-scale jag: coarse wander + fine per-point crackle
                     var off = (sr(i, 1 + chSalt) - 0.5) * 2 * (5 + age * 12)
                             + (sr(i, 29 + chSalt) - 0.5) * 2 * 3.5
-                    P.push({ x: rb[i].x - canvas.x - dy / len * off, y: rb[i].y - canvas.y + dx / len * off })
+                    P.push({ x: rb[i].x - sheet.x - dy / len * off, y: rb[i].y - sheet.y + dx / len * off })
                     fades.push(Math.pow(1 - age, 1.3))
                 }
                 for (var pass = 0; pass < 2; pass++) {
@@ -674,13 +582,13 @@ PanelWindow {
         function sync() {
             var minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9
             if (root.ribbonStyle) {
-                var rb = engine.ribbon
+                var rb = ribbon
                 for (var ri = 0; ri < rb.length; ri++) {
                     var q = rb[ri]
                     if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x
                     if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y
                 }
-                var st = engine.stars                     // anchors outlive the ribbon
+                var st = stars                            // anchors outlive the ribbon
                 for (var sti = 0; sti < st.length; sti++) {
                     var sq = st[sti]
                     if (sq.x < minX) minX = sq.x; if (sq.x > maxX) maxX = sq.x
@@ -951,7 +859,4 @@ PanelWindow {
             }
         }
     }
-
-    // shake-to-grow flourish — gold sparks erupt as the pointer doubles
-    Stardust { id: dust; count: 10; travel: 46; sparkSize: 12; tint: root.trailC }
 }

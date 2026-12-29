@@ -137,7 +137,7 @@ ShellRoot {
         model: Quickshell.screens
         Item {
             required property var modelData
-            CursorTrailOverlay { screen: modelData }
+            PointerTrail { screen: modelData }
         }
     }
     CarouselTransition {} // smoke-dissolve curtain for Ctrl+◂/▸ surface navigation (last = on top)

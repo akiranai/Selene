@@ -8,7 +8,7 @@ Hyprland (compositor)
  ▼
 quickshell (qs -c selene) — one process, shell.qml is the entry
  ├─ per-monitor (Variants over Quickshell.screens)
- │    BarBackdrop → Bar → CursorTrailOverlay → IdleScreensaver
+ │    BarBackdrop → Bar → PointerTrail → IdleScreensaver
  ├─ single-instance windows (eagerly created, visible:false until summoned)
  │    CosmicBackdropWindow (shared nebula) · 9 carousel surfaces · switcher ·
  │    popovers/flyouts/OSD/toasts/journal · vision/clipboard/sigils/prisme ·
@@ -91,7 +91,7 @@ close animation plays (a `visible:` binding to open-state alone hard-pops).
 
 ## External processes Selene spawns
 
-Long-lived: cursor poll (`hyprctl cursorpos` loop, 20Hz, trail-gated), cava
+Long-lived: the pointer's place (`cursor-poll.py`, up to 144 times a second, only while a trail is on), cava
 (console open + playing), `telemetry.sh` (astrolabe open). Periodic: weather/Kp/TLE
 curl fetches (all `--max-time 8`), ddcutil/pw probes (Wi-Fi needs none: `NetState` listens to NetworkManager). One-shot: pw-play chimes,
 apply-palette.sh, parse-binds.py/rebind.py, cliphist, grim/grimblast, icon-resolve.py.

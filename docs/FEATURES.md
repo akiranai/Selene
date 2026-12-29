@@ -30,6 +30,8 @@ One clock on a lake at night. The arrows at its sides turn it from menu to menu.
 - **Screensaver**: your own windows fly up and circle the moon.
 - **Windows** open and close as blossom, butterflies, aurora, starlight and more, by the season
   (needs the hyprimate plugin; the installer offers it).
+- **Mouse pointer**: dark with an edge of northern light, or golden. What follows it changes with the season
+  (petals, fireflies, mist, northern light), or is always the one you like best of eleven.
 - **Wallpapers**: two painted ones that move, or your own pictures.
 - **Sounds** made from real instruments. Off until you switch them on.
 

@@ -48,13 +48,16 @@ QtObject {
     property alias uiSounds:      data.uiSounds        // sounds (Sounds.qml)
     property alias uiSoundVolume: data.uiSoundVolume   // chime volume 0..1
     property alias cursorSize:         data.cursorSize         // pointer size in px (setcursor live; env at login)
-    property alias cursorBodyColor:    data.cursorBodyColor    // pointer sprite body override ("" = palette gold)
-    property alias cursorOutlineColor: data.cursorOutlineColor // pointer sprite outline override ("" = palette midnight)
+    property alias cursorLook:         data.cursorLook         // the pointer: "aurora" | "golden" (scripts/pointer-theme.py)
+    property alias cursorLightColor:   data.cursorLightColor   // aurora: the light along its edge ("" = the northern light of the palette)
+    property alias cursorLightColor2:  data.cursorLightColor2  // and its other end
+    property alias cursorBodyColor:    data.cursorBodyColor    // golden: its colour ("" = the palette's gold)
+    property alias cursorOutlineColor: data.cursorOutlineColor // golden: its outline ("" = the palette's midnight)
     property alias cursorTrail:   data.cursorTrail     // braided cursor trail overlay
-    property alias cursorTrailStyle: data.cursorTrailStyle // "braid" (weave, retracts) | "comet" (fans out, fades in place)
-    property alias cursorTrailColor: data.cursorTrailColor // trail/smoke tint (hex, default gold)
-    property alias cursorTrailColor2: data.cursorTrailColor2 // gradient end colour ("" = solid)
-    property alias cursorSmoke:   data.cursorSmoke     // smoking-gold density 0..1 (0 = off)
+    property alias cursorTrailStyle: data.cursorTrailStyle // "season", or one of kinds.cursorTrailStyle (overlays/trails)
+    property alias cursorTrailColor: data.cursorTrailColor // the older trails: their colour (hex, default gold)
+    property alias cursorTrailColor2: data.cursorTrailColor2 // where they end in another one ("" = one colour)
+    property alias cursorSmoke:   data.cursorSmoke     // how much smoke (braid), dust (comet) or petals 0..1
     property alias cursorShake:   data.cursorShake     // plugin shake-to-magnify
     property alias cursorStrands: data.cursorStrands   // braid strand count (3 | 4)
     property alias cursorDynMode:      data.cursorDynMode      // dynamic-cursors mode: rotate|tilt|stretch|none
@@ -265,13 +268,16 @@ QtObject {
         property bool   uiSounds: false           // sounds (opt-in; see Sounds.qml)
         property real   uiSoundVolume: 0.4        // 0..1, passed to pw-play --volume
         property int    cursorSize: 24               // pointer size in px
-        property string cursorBodyColor: ""          // pointer body ("" = palette gold; rebuilds theme)
-        property string cursorOutlineColor: ""       // pointer outline ("" = palette midnight)
+        property string cursorLook: "aurora"         // the pointer: "aurora" | "golden"
+        property string cursorLightColor: ""         // aurora: light along its edge ("" = as the palette; the pointer is drawn again)
+        property string cursorLightColor2: ""        // its other end
+        property string cursorBodyColor: ""          // golden: its colour ("" = the palette's gold)
+        property string cursorOutlineColor: ""       // golden: its outline ("" = the palette's midnight)
         property bool   cursorTrail: true
-        property string cursorTrailStyle: "braid"    // "braid" | "comet" (ribbons + dust)
-        property string cursorTrailColor: "#e2b96a"  // braid + smoke tint
-        property string cursorTrailColor2: ""        // gradient tail tint ("" = solid)
-        property real   cursorSmoke: 0.6             // smoking-gold density 0..1
+        property string cursorTrailStyle: "season"   // which trail (kinds.cursorTrailStyle)
+        property string cursorTrailColor: "#e2b96a"  // the older trails: their colour
+        property string cursorTrailColor2: ""        // and where they end in another one
+        property real   cursorSmoke: 0.6             // how much smoke, dust or petals 0..1
         property bool   cursorShake: true            // plugin shake-to-magnify
         property int    cursorStrands: 4             // braid strands (3 | 4)
         property string cursorDynMode: "rotate"      // dynamic-cursors mode
@@ -466,9 +472,11 @@ QtObject {
     // written by hand, these could leave a shell one cannot use (words of size 0, menus as big as a house)
     readonly property var safe: ({ fontScale: [0.5, 3], animSpeed: [0.1, 5], animFps: [12, 360], carouselDuration: [100, 5000], motionFeel: [0, 1],
                                    panelAlpha: [0.2, 1], barAlpha: [0, 1], cursorSize: [8, 128], notifScale: [0.1, 20], uiScrollSpeed: [0.1, 20] })
-    readonly property var colours: ["accent", "cursorBodyColor", "cursorOutlineColor", "cursorTrailColor", "cursorTrailColor2", "cosmicAuroraColor", "moonMaria", "moonEarthshine", "moonGlowColor", "discSkyTint", "switcherSkyTint", "lockSkyTint"]
+    readonly property var kinds: ({ cursorLook: ["aurora", "golden"], cursorTrailStyle: ["season", "blossom", "fireflies", "mist", "aurora", "twig", "braid", "comet", "stars", "ink", "petals", "bolt"] })
+    readonly property var colours: ["accent", "cursorLightColor", "cursorLightColor2", "cursorBodyColor", "cursorOutlineColor", "cursorTrailColor", "cursorTrailColor2", "cosmicAuroraColor", "moonMaria", "moonEarthshine", "moonGlowColor", "discSkyTint", "switcherSkyTint", "lockSkyTint"]
     function guard() {
         for (var k in safe) { var v = data[k], r = safe[k]; if (!(v >= r[0] && v <= r[1])) data[k] = v > r[1] ? r[1] : v < r[0] ? r[0] : plain[k] }
+        for (k in kinds) if (kinds[k].indexOf(data[k]) < 0) data[k] = plain[k]
         for (k in plain) { var a = plain[k], b = data[k]; if (a && typeof a === "object" && b && (typeof b !== "object" || !a.slice !== !b.slice)) data[k] = a }      // a list where a list belongs
         colours.forEach(function(k) { if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(data[k]) && (data[k] !== "" || plain[k] !== "")) data[k] = plain[k] })
         var m = data.menuScales || ({}), n = Object.keys(m).filter(function(k) { return !(m[k] >= 0.3 && m[k] <= 3) })

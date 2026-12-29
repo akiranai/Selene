@@ -12,7 +12,7 @@ set -uo pipefail
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SHELL_DIR="$(cd "$SELF/.." && pwd)"          # …/quickshell-selene (resolves through the symlink)
-SELENE_CFG="$HOME/.config/selene"
+SELENE_CFG="${SELENE_CFG:-$HOME/.config/selene}"
 HYPR="$HOME/.config/hypr"
 
 if [ -t 1 ]; then B=$'\e[1m'; GRN=$'\e[32m'; YEL=$'\e[33m'; RED=$'\e[31m'; CYA=$'\e[36m'; RST=$'\e[0m'
@@ -101,9 +101,11 @@ if [ -n "$bad" ]; then fail "not executable:$bad - chmod +x them"; else pass "al
 
 # ── the pointer hyprland.lua asks for is built on each machine ──────────────
 section "Pointer"
-if [ -d "$HOME/.local/share/icons/Selene-cursors" ]; then pass "Selene-cursors is built"
-elif command -v xcursorgen >/dev/null && command -v rsvg-convert >/dev/null; then warn "Selene's pointer is not built - run scripts/build-cursor-theme.sh"
-else warn "Selene's pointer is not built - install xorg-xcursorgen and librsvg, then run scripts/build-cursor-theme.sh"; fi
+ptr="$HOME/.local/share/icons/Selene-cursors"
+if [ ! -d "$ptr" ]; then warn "Selene's pointer is not built - run scripts/build-cursor-theme.sh"
+elif ! grep -qF " $(sha1sum < "$SHELL_DIR/scripts/pointer-theme.py" | cut -c1-12) " "$ptr/drawn-with" 2>/dev/null; then warn "the pointer in use is of an older Selene - run scripts/build-cursor-theme.sh"
+elif [ ! -e "$ptr/cursors/default" ]; then warn "programs that bring their own pointer do not have Selene's - install xorg-xcursorgen and librsvg, then run scripts/build-cursor-theme.sh"
+else pass "Selene-cursors is built"; fi
 
 # ── 5. committed assets present & non-empty ─────────────────────────────────
 section "Assets"

@@ -196,14 +196,14 @@ fi
 
 # (5. external-monitor brightness needs no setup any more: scripts/brightness.sh finds the screens)
 
-# ── 6. cursor theme (optional, opt-in) ──────────────────────────────────────
-if command -v rsvg-convert >/dev/null 2>&1 && command -v xcursorgen >/dev/null 2>&1; then
-    section "Cursor theme"
-    if ask "Build the Selene cursor theme now?"; then
-        bash "$REPO/quickshell-selene/scripts/build-cursor-theme.sh" && ok "cursor theme built" \
-            || warn "cursor build failed (non-fatal) - re-run scripts/build-cursor-theme.sh later"
+# ── 6. mouse pointer (asked once; after that it follows each update) ─────────
+if command -v jq >/dev/null 2>&1; then
+    section "Mouse pointer"
+    if [ -d "$HOME/.local/share/icons/Selene-cursors" ] || ask "Draw Selene's mouse pointer now?"; then
+        bash "$REPO/quickshell-selene/scripts/build-cursor-theme.sh" --if-changed && ok "pointer in place" \
+            || warn "it could not be drawn (non-fatal) - run scripts/build-cursor-theme.sh later"
     fi
-    info "Dynamic cursor plugin is a separate manual step (needs Hyprland headers, rebuild per update):"
+    info "To let it lean, turn or grow when you shake the mouse, build a plugin for it (again after each Hyprland update):"
     info "  bash $REPO/quickshell-selene/scripts/build-dynamic-cursors.sh"
 fi
 

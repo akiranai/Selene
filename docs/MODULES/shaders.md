@@ -38,7 +38,8 @@ a value its shader asks for (it would silently be 0).
 | `lock-slip.frag` | `LockSlips.qml` | one paper slip of the forecast: paper in the palette, the day's moon in ink |
 | `lock-wood.frag`, `lock-hollow.frag`, `lock-blossom.frag` + `lock-grow.vert` | `LockLogin.qml` | the twigs that weave the wreath, its shade, one blossom per letter |
 | `sleeper-mirror.frag` / `farewell.frag` | `LockContent.qml` / `LockFarewell.qml` | reflection in the water; everything turning to dust at unlock |
-| (cursor trail / misc) | `CursorTrailOverlay` etc. | see file headers |
+| `trail-aurora`, `trail-twig`, `trail-bloom`, `trail-petal`, `trail-fly`, `trail-dust` (`.vert/.frag`) | `trails/*.qml` (what follows the pointer) | the path as `mat4`s of points (x, y, when, how far; `trails/pack.js` fills them), laid out by the vertex shader along the curve of `trail-path.glsl` |
+| `trail-flow`, `trail-smoke`, `trail-mist` (`.frag`) | `trails/Mist.qml` | one step of the air, one step of the smoke in it, and how it is seen; `grain` = how large a cell is |
 
 ## Invariants (learned the hard way)
 

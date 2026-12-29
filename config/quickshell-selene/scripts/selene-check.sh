@@ -79,6 +79,8 @@ run clipboard bash scripts/check-clip.sh
 run settings-index python3 scripts/settings-index.py --check
 run dial-art     python3 scripts/check-dial-assets.py
 run engraved-art python3 scripts/check-engraved-assets.py
+run pointer    python3 scripts/check-pointer.py
+run trail      bash scripts/check-trail.sh
 run doctor     bash scripts/selene-doctor.sh
 wait
 for n in "${names[@]}"; do

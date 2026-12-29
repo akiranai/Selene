@@ -7,6 +7,8 @@ import QtQuick
 Column {
     id: page
     required property var ctl
+    readonly property bool golden: Config.cursorLook === "golden"
+    readonly property bool older: ["braid", "comet", "stars", "ink", "petals", "bolt"].indexOf(Config.cursorTrailStyle) >= 0
     spacing: 8
     Info { text: Config.t("hypr.info") }
     Head { text: Config.t("hypr.mouse") }
@@ -19,20 +21,26 @@ Column {
     PickRow { opt: "input:follow_mouse"; number: true; label: Config.t("hypr.follow"); options: [1, 0, 2, 3].map(function(k) { return { key: "" + k, label: Config.t("hypr.follow" + k) } }) }
 
     Head { text: Config.t("control.cursorColorTitle") }
+    PickRow { key: "cursorLook"; label: Config.t("control.cursorLook"); options: [{ key: "aurora", label: Config.t("control.cursorLookAurora") }, { key: "golden", label: Config.t("control.cursorLookGolden") }] }
     SliderRow { key: "cursorSize"; label: Config.t("control.cursorSize"); hint: Config.t("control.cursorSizeHint"); from: 16; to: 48; step: 2; suffix: " px" }
-    ColorPick { key: "cursorBodyColor"; label: Config.t("control.cursorBodyColor"); hint: Config.t("control.cursorColorHint"); none: Config.t("control.asPalette"); auto: "" + Theme.gold }
-    ColorPick { key: "cursorOutlineColor"; label: Config.t("control.cursorOutlineColor"); none: Config.t("control.asPalette"); auto: "" + Theme.midnight }
+    ColorPick { key: "cursorLightColor"; shown: !page.golden; label: Config.t("control.cursorLight"); hint: Config.t("control.cursorLightHint"); none: Config.t("control.asPalette"); auto: "" + Painted.sky[3] }
+    ColorPick { key: "cursorLightColor2"; shown: !page.golden; label: Config.t("control.cursorLight2"); none: Config.t("control.asPalette"); auto: "" + Painted.sky[4] }
+    ColorPick { key: "cursorBodyColor"; shown: page.golden; label: Config.t("control.cursorBodyColor"); none: Config.t("control.asPalette"); auto: "" + Theme.gold }
+    ColorPick { key: "cursorOutlineColor"; shown: page.golden; label: Config.t("control.cursorOutlineColor"); none: Config.t("control.asPalette"); auto: "" + Theme.midnight }
     SliderRow { opt: "cursor:inactive_timeout"; label: Config.t("hypr.hide"); to: 30; step: 1; told: function(v) { return v > 0 ? v + " s" : Config.t("control.never") } }
 
     Head { text: Config.t("control.cursorTrailTitle") }
     ToggleRow { key: "cursorTrail"; label: Config.t("control.motionCursorTrailLabel"); hint: Config.t("control.motionCursorTrailHint") }
-    PickRow { key: "cursorTrailStyle"; live: Config.cursorTrail; label: Config.t("control.motionCursorStyleLabel")
+    PickRow { key: "cursorTrailStyle"; live: Config.cursorTrail; label: Config.t("control.motionCursorStyleLabel"); hint: Config.t("control.cursorTrailSeasons")
+              options: [{ key: "season", label: Config.t("control.fxWay-season") }, { key: "blossom", label: Config.t("control.cursorTrailBlossom") }, { key: "fireflies", label: Config.t("control.cursorTrailFireflies") },
+                        { key: "mist", label: Config.t("control.cursorTrailMist") }, { key: "aurora", label: Config.t("control.cursorTrailAurora") }, { key: "twig", label: Config.t("control.cursorTrailTwig") }] }
+    PickRow { key: "cursorTrailStyle"; keys: []; live: Config.cursorTrail; label: Config.t("control.cursorTrailOlder")
               options: [{ key: "braid", label: Config.t("control.motionCursorStyleBraid") }, { key: "comet", label: Config.t("control.motionCursorStyleComet") }, { key: "stars", label: Config.t("control.motionCursorStyleStars") },
                         { key: "ink", label: Config.t("control.motionCursorStyleInk") }, { key: "petals", label: Config.t("control.motionCursorStylePetals") }, { key: "bolt", label: Config.t("control.motionCursorStyleBolt") }] }
     PickRow { key: "cursorStrands"; number: true; live: Config.cursorTrail; shown: Config.cursorTrailStyle === "braid"; label: Config.t("control.motionCursorStrands"); options: [{ key: "3", label: "3" }, { key: "4", label: "4" }] }
-    ColorPick { key: "cursorTrailColor"; live: Config.cursorTrail; label: Config.t("control.motionCursorColor") }
-    ColorPick { key: "cursorTrailColor2"; live: Config.cursorTrail; label: Config.t("control.motionCursorColor2"); hint: Config.t("control.motionCursorGradHint"); none: Config.t("control.oneColour") }
-    SliderRow { key: "cursorSmoke"; live: Config.cursorTrail; label: Config.t("control.motionCursorSmoke"); shows: 100; suffix: " %" }
+    ColorPick { key: "cursorTrailColor"; shown: page.older; live: Config.cursorTrail; label: Config.t("control.motionCursorColor") }
+    ColorPick { key: "cursorTrailColor2"; shown: page.older; live: Config.cursorTrail; label: Config.t("control.motionCursorColor2"); hint: Config.t("control.motionCursorGradHint"); none: Config.t("control.oneColour") }
+    SliderRow { key: "cursorSmoke"; shown: ["braid", "comet", "petals"].indexOf(Config.cursorTrailStyle) >= 0; live: Config.cursorTrail; label: Config.t("control.motionCursorSmoke"); shows: 100; suffix: " %" }
 
     // needs the plugin dynamic-cursors; without it nothing would happen
     Head { text: Config.t("control.cursorPoseTitle") }

@@ -55,8 +55,8 @@ opt|xembedsniproxy|xembed-sni-proxy-standalone-git|aur|Legacy tray icons (Wine/P
 opt|7z|7zip|repo|Archive preview/extract in Yazi
 opt|fcitx5|fcitx5|repo|Japanese input (Super+Alt+Space)
 opt||fcitx5-mozc|repo|Japanese converter (Mozc)
-reco|rsvg-convert|librsvg|repo|Selene's pointer (built once)
-reco|xcursorgen|xorg-xcursorgen|repo|Selene's pointer (built once)
+reco|rsvg-convert|librsvg|repo|Selene's pointer in older programs
+reco|xcursorgen|xorg-xcursorgen|repo|Selene's pointer in older programs
 opt||hyprcursor|repo|Cursor theme format
 opt||python-pillow|repo|Themed-asset rendering (PIL)
 opt||python-numpy|repo|Finds the moon in a sky picture (aurora crown)

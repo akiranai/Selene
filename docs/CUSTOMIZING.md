@@ -43,7 +43,7 @@ palette also cascades it to external apps and regenerates the themed art (below)
 | kitty | `~/.config/kitty/selene-colors.conf` | **live** (SIGUSR1) |
 | Zed | `~/.config/zed/themes/selene.json` | **live** (hot-reload when active) |
 | GTK 3 / 4 | `gtk.css` marker block | on next GTK-app launch |
-| cursor theme | `~/.local/share/icons/Selene-cursors/` | **live** (`hyprctl setcursor`) — follows the palette's gold/midnight unless overridden in Settings ▸ Cursor ▸ Pointer |
+| cursor theme | `~/.local/share/icons/Selene-cursors/` | **live** (`hyprctl setcursor`) — drawn by `scripts/pointer-theme.py`: Aurora in the northern light of the palette, or the golden one in its gold; both also in colours of your own (Settings ▸ Mouse and keyboard ▸ Pointer) |
 | Hyprland window borders + shadow | `hyprctl eval "hl.config({ … })"` | **live** (the comet gradient re-themes border and shadow; reverts on `hyprctl reload`, re-pushed next apply) |
 | Qt 6 programs | `~/.config/qt6ct/colors/Selene.conf` | on next launch. Chosen by itself only when qt6ct has no scheme yet; to switch over from another: `SELENE_QT=1 scripts/apply-palette.sh` |
 | btop | `~/.config/btop/themes/selene.theme` | **live** (chosen by itself while btop is on "Default") |

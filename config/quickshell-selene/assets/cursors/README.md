@@ -1,8 +1,9 @@
-# Selene-cursors templates
+# The golden pointer
 
-Source for the Selene cursor theme (Volantes art via Catppuccin, see AUTHORS).
-`scripts/build-cursor-theme.sh` recolors these SVGs from the live palette tokens
-and rebuilds + installs the theme to ~/.local/share/icons/Selene-cursors.
+One of Selene's two pointers (Volantes art via Catppuccin, see AUTHORS); Aurora, the
+other one, is drawn by the script itself. `scripts/pointer-theme.py` (look=golden) puts
+the colours of the palette into these SVGs and packs them; `scripts/build-cursor-theme.sh`
+puts the result into ~/.local/share/icons/Selene-cursors.
 
 Canonical placeholder hexes in the SVGs (case-insensitive):
   #bfe3ff  BODY      → gold token
@@ -11,5 +12,6 @@ Canonical placeholder hexes in the SVGs (case-insensitive):
 (#000000 blur shadows stay black.)
 
 `scalable/<shape>/` = svg frame(s) + metadata.json (hotspot in the 32-unit
-canvas, nominal 24, per-frame delay) + meta.hl (hyprcursor metadata, zipped
-into the .hlc). `aliases.txt` = xcursor alias symlinks (name target).
+canvas, nominal 24, per-frame delay). `aliases.txt` = other names of a shape
+(name target); names it lacks come from the list in pointer-theme.py. The meta.hl
+files and the links in `scalable/` are not read any more.

@@ -176,8 +176,8 @@ The repo's history is linear — updating is a plain pull:
 
 1. `git pull` in your clone.
 2. `./install.sh` again. It's idempotent: it reports newly-required packages, re-wires any
-   config that moved, and offers the optional builds (cursor theme, the hyprimate window-effects
-   plugin). Since the config trees are symlinked into `~/.config`, most changes are live the
+   config that moved, draws the mouse pointer again if it changed, and offers the optional builds (the
+   hyprimate window-effects plugin). Since the config trees are symlinked into `~/.config`, most changes are live the
    moment you pull.
 3. Rebuild hyprimate if you use it: the installer offers it, or manually
    `config/quickshell-selene/scripts/build-hyprimate.sh`.

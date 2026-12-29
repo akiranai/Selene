@@ -252,18 +252,19 @@ PanelWindow {
         function onIdleDpmsMinChanged() { idleApply.restart() }
         function onIdleSuspendMinChanged() { idleApply.restart() }
         function onNightModeChanged() { LunarConsoleState.reconcileTimer.restart() }
-        function onCursorSizeChanged() { cursorSizeTimer.restart() }
-        function onCursorBodyColorChanged() { cursorThemeTimer.restart() }
-        function onCursorOutlineColorChanged() { cursorThemeTimer.restart() }
+        function onCursorSizeChanged() { pointerTimer.restart() }
+        function onCursorLightColorChanged() { pointerTimer.restart() }
+        function onCursorLightColor2Changed() { pointerTimer.restart() }
+        function onCursorBodyColorChanged() { pointerTimer.restart() }
+        function onCursorOutlineColorChanged() { pointerTimer.restart() }
+        function onCursorLookChanged() { pointerTimer.restart() }
         function onLiveWallpaperEnabledChanged() { if (!Config.liveWallpaperEnabled) Quickshell.execDetached(["sh", "-c", "pkill -CONT -f -- linux-wallpaperengine; pkill -f -- linux-wallpaperengine"]); liveSoon.restart() }
         function onProfileSaid(words) { root.showToast(words) }
     }
     Timer { id: liveSoon; interval: 300; onTriggered: Quickshell.execDetached([Quickshell.env("HOME") + "/.config/hypr/scripts/apply-wallpapers.sh"]) }      // live wallpapers start again with what was changed
     Timer { id: idleApply; interval: 700; onTriggered: Quickshell.execDetached(["bash", Quickshell.env("HOME") + "/.config/hypr/scripts/apply-idle.sh"]) }
-    // the pointer's own pictures are made again (a few seconds), after the settings have been written
-    Timer { id: cursorThemeTimer; interval: 700; onTriggered: Quickshell.execDetached(["bash", Quickshell.shellPath("scripts/build-cursor-theme.sh")]) }
-    // the size needs none of that; programs without Wayland follow at the next login (hyprland.lua)
-    Timer { id: cursorSizeTimer; interval: 300; onTriggered: Quickshell.execDetached(["hyprctl", "setcursor", "Selene-cursors", "" + Config.cursorSize]) }
+    // the pointer is drawn again (half a second), after the settings have been written; older programs follow at the next login (hyprland.lua)
+    Timer { id: pointerTimer; interval: 400; onTriggered: Quickshell.execDetached(["bash", Quickshell.shellPath("scripts/build-cursor-theme.sh"), "--if-changed"]) }
     // the screen saver, to look at it: comes when Settings has gone, a moving mouse does not end it
     Timer { id: idleTestTimer; interval: 600; onTriggered: IdleState.enterPreview() }
     function testIdleSoon() { idleTestTimer.restart() }

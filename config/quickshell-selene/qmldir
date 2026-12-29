@@ -40,7 +40,7 @@ Journal 1.0 overlays/Journal.qml
 LunarCalendar 1.0 overlays/LunarCalendar.qml
 WorkspaceOverview 1.0 overlays/WorkspaceOverview.qml
 TrayMenu 1.0 overlays/TrayMenu.qml
-CursorTrailOverlay 1.0 overlays/CursorTrailOverlay.qml
+PointerTrail 1.0 overlays/PointerTrail.qml
 IdleScreensaver 1.0 overlays/IdleScreensaver.qml
 SeleneControl 1.0 overlays/SeleneControl.qml
 ShortcutsVisualizer 1.0 overlays/ShortcutsVisualizer.qml

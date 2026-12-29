@@ -179,9 +179,9 @@ fi
 # shellcheck source=app-colors.sh
 . "$SDIR/app-colors.sh"
 
-# ───────────────── Cursor theme (rebuild from templates + setcursor) ─────────────────
+# ───────────────── Pointer (drawn again when its colours changed) ─────────────────
 if [ -x "$SDIR/build-cursor-theme.sh" ]; then
-  "$SDIR/build-cursor-theme.sh" || echo "cursor theme rebuild failed (non-fatal)"
+  "$SDIR/build-cursor-theme.sh" --if-changed || echo "the pointer was not drawn again (non-fatal)"
 fi
 
 # ───────── Hyprland window borders + shadow (live: hyprctl eval) ─────────

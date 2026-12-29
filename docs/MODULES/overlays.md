@@ -49,7 +49,7 @@ flash on close.
 | `LockNature.qml` / `LockLife.qml` | — | Weather and season of the painted night, shared by all screens; fireflies and rare surprises, one per screen |
 | `LockDawn.qml` / `LockFarewell.qml` | — | After a right password: the scene parts over the real desktop; click-through, protects nothing |
 | `IdleScreensaver.qml` | (`idle` in shell.qml) | Per-monitor screensaver. `saverScene` "night": the painted night of the lock screen (`IdleNight.qml`), which the lock takes over as it is. "windows" (usual): the moon deals the open windows out as burning crystal cards on drawn golden orbit rings (frozen window snaps, card-life shader, drifting worlds, ring pulses) |
-| `CursorTrailOverlay.qml` | — | Per-monitor cursor trail (Effects.cx/cy; click-through) |
+| `PointerTrail.qml` + `trails/` | — | Per-monitor trail behind the pointer (`Effects.cursorMoved`; click-through) and the star dust while it is shaken large. The window keeps the path; each file in `trails/` draws one kind (`Config.cursorTrailStyle`, or by the season): `Blossom`, `Fireflies`, `Mist`, `Aurora`, `Twig`, and the six older ones in `Classic`. A jump of the pointer lifts the pen: nothing is drawn between the two places |
 
 ## Reusable components
 

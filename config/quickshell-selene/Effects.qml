@@ -42,14 +42,30 @@ QtObject {
     // The loop exits if hyprctl ever fails (compositor gone) instead of spinning forever.
     property bool trailWanted: false
     property bool _pollBounce: false       // brief drop to restart the poller on rate change
+    // the pointer is somewhere else. hopped: no hand did that, Hyprland put it there (focus by keyboard, the other screen)
+    signal cursorMoved(bool hopped)
+    property real _pace: 0                 // px in a millisecond, at the last place that was read
+    property real _paceEnds: 0             // from then on the last movement says nothing any more
+    property real _movedAt: 0
+    readonly property int _pollRate: Math.min(144, Math.max(20, Config.animFps))
+    // A hand starts slowly, so a long way out of nothing is a hop; a long way after a fast one is a hand, or this reader was late.
+    // Only changes are read: after a rest the way was made since the last reading. Right after a hop a second long way is a hand, too
+    function _isHop(way, now) {
+        var each = 1000 / _pollRate, gap = Math.max(4, now - _movedAt), hop = way > Math.max(120, 13 * each) && way > 6 * (now < _paceEnds ? _pace * gap : 0)
+        _pace = way / Math.min(gap, each); _movedAt = now; _paceEnds = now + (hop ? 3 * each : 200); return hop
+    }
+    // which trail follows the pointer (overlays/trails): the chosen one, or the one of the season
+    readonly property var trailSeasons: ["blossom", "fireflies", "mist", "aurora"]          // spring … winter, as Paint.seasonOf counts
+    readonly property string trailKind: Config.cursorTrailStyle === "season" ? trailSeasons[fxSeason] : Config.cursorTrailStyle
     property Process cursorProc: Process {
         running: !fx._pollBounce && fx.trailWanted && Config.animations && Config.cursorTrail && !fx.gamesActive
         command: ["python3", Quickshell.shellPath("scripts/cursor-poll.py"),
-                  "" + Math.min(144, Math.max(20, Config.animFps))]
+                  "" + fx._pollRate]
         stdout: SplitParser {
             onRead: function(l) {
-                var p = l.split(",")
-                if (p.length === 2) { fx.cx = parseInt(p[0]); fx.cy = parseInt(p[1]) }
+                var p = l.split(","); if (p.length !== 2) return
+                var x = parseInt(p[0]), y = parseInt(p[1]), hop = fx._isHop(Math.hypot(x - fx.cx, y - fx.cy), Date.now())
+                fx.cx = x; fx.cy = y; fx.cursorMoved(hop)
             }
         }
     }
@@ -65,8 +81,8 @@ QtObject {
     // and shake-to-magnify; we push Selene's knobs into it via `hyprctl eval`
     // (`hyprctl keyword` is rejected by the Lua config) and listen to its shake
     // IPC on socket2: shakestart / shakeupdate>>x,y,trail,diagonal,MAGNIFICATION /
-    // shakeend. cursorMag drives the trail's anchor distance and stroke width.
-    signal cursorShakeBurst()
+    // shakeend. The trail leaves the pointer further back while it is large, and star dust falls from it.
+    signal cursorShaken(real x, real y)       // each picture while it is larger than usual: where its tip is
     property real cursorMag: 1
     // is the plugin actually loaded? Without it every pose/shake push is a silent
     // no-op — Settings dims the section and says how to install. Probed at startup
@@ -110,6 +126,7 @@ QtObject {
     }
     property Connections dynConn: Connections {
         target: Config
+        function onCursorTrailStyleChanged()   { fx.fxDay = Date.now() }
         function onCursorDynModeChanged()      { fx.dynModeTimer.restart() }
         function onCursorRotateLengthChanged() { fx.dynApplyTimer.restart() }
         function onCursorTiltFullChanged()     { fx.dynApplyTimer.restart() }
@@ -141,7 +158,7 @@ QtObject {
     property double fxDay: Date.now()
     readonly property int fxSeason: Paint.seasonOf(fxDay, Config.weatherLat < 0)
     onFxSeasonChanged: if (Config.fxWay === "season") fxApplyTimer.restart()
-    property Timer fxDayTimer: Timer { interval: 1800000; repeat: true; running: Config.fxWay === "season"; onTriggered: fx.fxDay = Date.now() }
+    property Timer fxDayTimer: Timer { interval: 1800000; repeat: true; running: Config.fxWay === "season" || Config.cursorTrailStyle === "season"; onTriggered: fx.fxDay = Date.now() }
     // Every event has its next look ready: _fxNow. _fxWas says for which choice it was drawn. "each" goes through all looks before one comes again.
     property var _fxBag: ({ open: [], close: [] })
     property var _fxNow: ({ open: "", close: "" })
@@ -252,11 +269,12 @@ QtObject {
                 if (fx.windowFxActive && fx._fxTurns(way)) { fx._fxSeen[way] = true; fx.fxDrawTimer.restart() }
                 return
             }
-            if (event.name === "shakestart") { fx.cursorMag = 1; fx.cursorShakeBurst(); return }
+            if (event.name === "shakestart") { fx.cursorMag = 1; return }
             if (event.name === "shakeupdate") {                       // x,y,trail,diagonal,magnification
                 var u = event.data.split(",")
                 var m = parseFloat(u[u.length - 1])
                 if (!isNaN(m)) fx.cursorMag = m
+                fx.cursorShaken(parseFloat(u[0]), parseFloat(u[1]))
                 return
             }
             if (event.name === "shakeend") { fx.cursorMag = 1; return }
