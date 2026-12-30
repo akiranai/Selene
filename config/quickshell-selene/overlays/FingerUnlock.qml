@@ -40,7 +40,7 @@ Scope {
         config: root.pamFile
         user: Quickshell.env("USER")
         onPamMessage: if (messageIsError) heard = true
-        onCompleted: function(result) {
+        onCompleted: function(result) {        // also after onError
             if (!root.watching) return
             if (result === PamResult.Success) { root.matched(); return }
             if (heard) root.refused()
@@ -49,6 +49,5 @@ Scope {
             root.misses = quick ? root.misses + 1 : 0
             root._listen(quick ? 3000 : 400)
         }
-        onError: if (root.watching) { root.misses++; root._listen(3000) }
     }
 }

@@ -2,12 +2,14 @@
 
 | Script | Purpose | Called by |
 |---|---|---|
-| `selene-reload.sh` | **The only safe way to restart the shell** — kill all instances, wait, launch exactly one, verify count + clean log. Hot reload can segfault mid-animation and race the crash handler. | SUPER+SHIFT+R, dev workflow |
+| `selene-reload.sh` | **The only safe way to restart the shell** — end all instances (also one that hangs), wait, launch exactly one, verify count + clean log. Hot reload can segfault mid-animation and race the crash handler. | Super+Ctrl+R, dev workflow |
+| `selene-run.sh` | Starts the shell, and once more when Hyprland has cut its connection (Hyprland up to 0.57.2 does that when a window closes in the moment its picture is asked for). A locked screen is locked again at once. If the shell stays down behind the lock, `hyprlock` takes its place, so that the password still opens the screen. | hyprland.lua at login, `selene-reload.sh` |
+| `lock-cover.sh on\|off` | No window is seen while one lock takes the place of another (the shell crashed or was thrown out behind it and comes back, or `hyprlock` stands in): Hyprland shows its black notice instead. `off` brings back the value of `misc:lockdead_screen_delay` from before. | `LockScreen.qml`, `selene-run.sh` |
 | `audit-snapshot.sh <label>` | Append quickshell + Hyprland RSS/CPU snapshots to `docs/audit/resources.log` (dir created on demand) | performance work |
 | `telemetry.sh <interval> <sort>` | Long-lived JSON/line system feed: per-core CPU, RAM/swap, net, disks, temps, top-10 processes, GPU, battery | `SystemTelemetry.qml` (astrolabe open) |
 | `parse-binds.py` | hyprland.lua keybinds → JSON | `BindingModel.qml` |
 | `rebind.py` | Rewrite a keybind combo in hyprland.lua | SeleneControl key editor |
-| `apply-palette.sh` | Cascade the active palette to external apps (terminal/editor/telegram templates) | Config/Vision/Lunaison |
+| `apply-palette.sh` | Cascade the active palette to other programs (terminal, editor, GTK, Qt and more) | Config/Vision/Lunaison |
 | `apply-idle.sh` | Apply idle timeouts (hypridle) | SeleneControl |
 | `icon-resolve.py` | Batched GTK icon-theme lookups | `Config.qml` (debounced) |
 | `build-ui-assets.py` / `build-switcher-assets.py` / `build-decor-assets.py` | Pre-render PNG assets (switcher crystals, decor pack, UI pieces) | manual, asset changes |

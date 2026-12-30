@@ -21,7 +21,7 @@ layout(std140, binding = 0) uniform buf {
     float start;       // how far it had gone where this piece begins
     float more;        // the stem goes on below: it fades there instead of ending
     vec4  part;        // x, y, width, height in the picture, 0..1
-    vec4  shade; vec4 mid; vec4 light; vec4 glass; vec4 haze; vec4 gold; vec4 ink;
+    vec4  shade; vec4 light; vec4 glass; vec4 haze; vec4 gold; vec4 ink;
 };
 const float PERIOD = 880.0;
 float line_(float y) { float a = 6.2831853 * y / PERIOD; return 3.4 * sin(2.0 * a + 0.6) + 2.2 * sin(5.0 * a + 2.0) + 0.9 * sin(13.0 * a + 4.0); }

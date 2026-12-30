@@ -13,7 +13,7 @@ function sunTimes(date, lat, lon) {
     if (c > 1 || c < -1) return null
     var ha = Math.acos(c) / r, noon = 720 - 4 * lon - eq - date.getTimezoneOffset()
     function wrap(m) { return ((m / 60) % 24 + 24) % 24 }
-    return { rise: wrap(noon - 4 * ha), set: wrap(noon + 4 * ha), polarDay: false }
+    return { rise: wrap(noon - 4 * ha), set: wrap(noon + 4 * ha) }
 }
 
 // "dawn" and "dusk" last from 45 min before to 45 min after the sun crosses the horizon

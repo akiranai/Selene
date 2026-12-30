@@ -37,6 +37,9 @@ ok "in use: says by what, and leaves the power on"  "$(d remove /dev/sdb 2>&1; g
 rm "$t/busy"; : > "$t/did"
 ok "removed: unmounted, then powered off"           "$(d remove /dev/sdb; cut -d' ' -f1 "$t/did" | paste -sd' ')" $'ok\nunmount power-off'
 printf '#!/bin/sh\nexec sleep 60\n' > "$t/bin/udisksctl"; export SELENE_DRIVES_WAIT=0.3
-bash -c 'bash "$1" watch > /dev/null & echo $! > "$T/w"; sleep 0.2' _ "$here/drives.sh"; w=$(cat "$t/w"); m=$(pgrep -P "$w" -x sleep)
-sleep 0.8; ok "the shell is gone: so are the watcher and udisks'" "$(for p in $w $m; do kill -0 "$p" 2>/dev/null && echo alive; done; [ -n "$m" ] && echo seen)" seen
+# on a busy PC both take their time: wait for what is meant to happen, not for a number of seconds
+bash -c 'bash "$1" watch > /dev/null & echo $! > "$T/w"; for i in $(seq 80); do pgrep -P $! -x sleep > "$T/m" && break; sleep 0.1; done' _ "$here/drives.sh"; w=$(cat "$t/w"); m=$(cat "$t/m")
+left() { for p in $w $m; do kill -0 "$p" 2>/dev/null && echo alive; done; }
+for _ in $(seq 80); do [ -z "$(left)" ] && break; sleep 0.1; done
+ok "the shell is gone: so are the watcher and udisks'" "$(left; [ -n "$m" ] && echo seen)" seen
 exit $bad

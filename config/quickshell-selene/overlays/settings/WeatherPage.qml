@@ -10,10 +10,10 @@ Column {
     Head { text: Config.t("control.weatherTitle") }
     SetRow { holds: true; label: Config.t("control.weatherPlace"); hint: Config.t("control.weatherPlaceHint"); implicitHeight: here.y + here.height + 6
         Row { id: here; y: parent.wordsEnd + 6; spacing: 8
-            Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter; text: Config.weatherPlace; color: Theme.gold; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14) }
+            Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, page.width * 0.35); elide: Text.ElideRight; text: Config.weatherPlace; color: Theme.gold; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(14) }
             Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter; text: Config.weatherLat.toFixed(2) + ", " + Config.weatherLon.toFixed(2); rightPadding: 12; color: Theme.tint(Theme.cyan, 0.7); font.family: Theme.fontMono; font.pixelSize: Theme.textXS }
-            Field { id: search; width: Theme.cfs(210); add: true; place: Config.t("control.weatherPlacePlaceholder"); onGiven: function(t) { ctl.searchPlace(t) } }
-            SelButton { anchors.verticalCenter: parent.verticalCenter; live: search.input.text.trim() !== ""; label: Config.t("control.weatherSearch"); onAct: { ctl.searchPlace(search.input.text); search.input.text = "" } } } }
+            Field { id: search; width: Math.min(Theme.cfs(210), page.width - x - go.width - 8); add: true; place: Config.t("control.weatherPlacePlaceholder"); onGiven: function(t) { ctl.searchPlace(t) } }
+            SelButton { id: go; anchors.verticalCenter: parent.verticalCenter; live: search.input.text.trim() !== ""; label: Config.t("control.weatherSearch"); onAct: { ctl.searchPlace(search.input.text); search.input.text = "" } } } }
     Info { visible: ctl.geoNote !== ""; text: ctl.geoNote }
     Repeater { model: ctl.geoResults
         Rectangle { id: hit; required property var modelData; property bool stop: true

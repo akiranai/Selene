@@ -12,7 +12,7 @@
 | `Astrolabe.qml` | `astrolabe` | System monitor as orbits; drives `SystemTelemetry.start()/stop()`; comet sparklines |
 | `SkyChart.qml` | `skychart` | Live sky dome: stars/constellations/planets/satellites (SkyData); Canvas-rendered |
 | `Meteore.qml` | `meteore` | Weather time-disc (WeatherData); Kp aurora indicator; 10-min refetch while open |
-| `SeleneControl.qml` | `settings` | Settings GUI (13 chapters); keybind editor (capture → `rebind.py` rewrites hyprland.lua); writes Config |
+| `SeleneControl.qml` | `settings` | Settings GUI (15 chapters); keybind editor (capture → `rebind.py` rewrites hyprland.lua); writes Config |
 | `Welcome.qml` | `welcome` | First evening: language, screen size (`screen-scale.sh`), colours, wallpaper. Opens once, on a fresh install only |
 | `Capture.qml` + `CaptureState`, `CaptureCard`, `CaptureEditor` | `capture` | One tool for the screen: area, window, screen, film, text, QR, colour. Work is done by `scripts/capture.sh` |
 | `AlmanacPanels.qml` + `AlmanacState` | `almanac` | Leaves beside the calendar: events, timers, focus, coming eclipses and meteors. Events in `calendar-local.json` |
@@ -45,24 +45,22 @@ flash on close.
 | `TrayMenu.qml` | — | Tray context menus (250ms arm against mis-clicks) |
 | `LockScreen.qml` / `LockContent.qml` / `LockPreview.qml` | `lock` / `lockpreview` | ext-session-lock surface (Loader on engage); chibi GIF frames, clock, PAM prompt, lock equalizer |
 | `PaintedNight.qml` / `LockLogin.qml` | — | Painted lock background (tree or own picture) and its login: wreath, twig, blossoms (`Config.lockScene`) |
+| `LockLayout.qml` | — | Which keyboard layout is on: a paper tag on the wreath of `LockLogin.qml` (only with more than one in `kb_layout`) |
 | `LockSlips.qml` | — | The next four days as paper slips on the tree (`tree` background only; else they are words under the date) |
 | `LockNature.qml` / `LockLife.qml` | — | Weather and season of the painted night, shared by all screens; fireflies and rare surprises, one per screen |
 | `LockDawn.qml` / `LockFarewell.qml` | — | After a right password: the scene parts over the real desktop; click-through, protects nothing |
-| `IdleScreensaver.qml` | (`idle` in shell.qml) | Per-monitor screensaver. `saverScene` "night": the painted night of the lock screen (`IdleNight.qml`), which the lock takes over as it is. "windows" (usual): the moon deals the open windows out as burning crystal cards on drawn golden orbit rings (frozen window snaps, card-life shader, drifting worlds, ring pulses) |
-| `PointerTrail.qml` + `trails/` | — | Per-monitor trail behind the pointer (`Effects.cursorMoved`; click-through) and the star dust while it is shaken large. The window keeps the path; each file in `trails/` draws one kind (`Config.cursorTrailStyle`, or by the season): `Blossom`, `Fireflies`, `Mist`, `Aurora`, `Twig`, and the six older ones in `Classic`. A jump of the pointer lifts the pen: nothing is drawn between the two places |
+| `IdleScreensaver.qml` | (`idle` in Later.qml) | Per-monitor screensaver. `saverScene` "night": the painted night of the lock screen (`IdleNight.qml`), which the lock takes over as it is. "windows" (usual): the moon deals the open windows out as burning crystal cards on drawn golden orbit rings (frozen window snaps, card-life shader, drifting worlds, ring pulses) |
+| `PointerTrail.qml` + `trails/` | — | Per-monitor trail behind the pointer (`Effects.cursorMoved`; click-through) and the star dust while it is shaken large. The window keeps the path; each file in `trails/` draws one kind (`Config.cursorTrailStyle`, or by the season): `Blossom`, `Fireflies`, `Mist`, `North` (the northern light, key `aurora`), `Twig`, and the braid and the comet in `Lines`. A jump of the pointer lifts the pen: nothing is drawn between the two places |
 
 ## Reusable components
 
 `HoverHalo` (hover glow), `EclipseFlash` (close flash), `GlowBloom`,
-`DiscDecor` / `DecorDivider`
+`DiscDecor`
 (decor-pack PNG slots; decode at display size), `Sheet` (window: plate, `PanelFrame`, opening and closing), `ArcanumPreview`
 (ScreencopyView wrapper with freeze/snap + context-race retry), `MoonWidget`
 (bar+lock moon), `TwigLine` (a level as a blossoming twig on a clock's circle, or straight on a very large one: give it `value`, `row`, `startA`, `held`, `rim`; `brisk` where it is seen for a moment only), `Cascade` / `IdleBob` / `HoverLift` / `Stardust` (motion kit),
 `CardGlint` (mask-clipped shine sweep, layer active only mid-sweep), `DiscSurge`
-(card-life surge lapping a disc rim once on open — the opening mirror of EclipseFlash),
-`WeatherFX` (live-conditions scene ambience: rain/snow/lightning/fog/clouds/
-daylight from `WeatherData.code`; background + `foreground: true` depth slices;
-zero cost when `active` is false — used by the idle screensaver).
+(card-life surge lapping a disc rim once on open — the opening mirror of EclipseFlash).
 
 `PipCard` is the list card under a bar mark (Claude sessions, hidden windows, USB drives): give it `rows`,
 listen to `picked(i)` and `acted(i)`. `Notebook` (`notebook toggle` IPC, Super+B) holds to-dos and notes.

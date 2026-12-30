@@ -96,3 +96,7 @@ function remember(list, item, max, key) {
     var id = key || function(x) { return x }
     return [item].concat((list || []).filter(function(x) { return id(x) !== id(item) })).slice(0, max)
 }
+
+// is this row of `cliphist list` a text? Then the clipboard is told so: wl-copy would guess, and take a certificate, a mail or
+// subtitles for something no text field accepts. Pictures, and what begins with "<" (HTML, SVG), keep the guess
+function isText(row) { return !/^\[\[ binary data |^\s*<|[\x00-\x08\x0e-\x1f\ufffd]/.test(row) }

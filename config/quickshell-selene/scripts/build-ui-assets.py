@@ -329,30 +329,6 @@ def _arc_glow(size, box, start, sweep, color, width, blur_radii):
     return acc
 
 
-def build_bar_pedestal():
-    """640x144 (shown 320x72) - the two gold compass arcs cradling the bar moon,
-    now with the jewelry glow treatment + tiny flares at the arc tips."""
-    pw, ph = 640, 144                  # png = display*2
-    W, H = pw * SS, ph * SS
-    k = W / 320                        # display px → canvas px
-    cx, cy = 160 * k, 30 * k
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-
-    def ebox(rx, ry): return [cx - rx * k, cy - ry * k, cx + rx * k, cy + ry * k]
-    main = [(0.6 * SS, 150), (2.2 * SS, 70), (6 * SS, 32)]
-    echo = [(0.6 * SS, 90), (2.5 * SS, 40)]
-    for start, sweep in [(16, 52), (112, 52)]:
-        img.alpha_composite(_arc_glow((W, H), ebox(140, 27), start, sweep, GOLD, max(2, SS), main))
-        # flares at the arc tips
-        for ang in (start, start + sweep):
-            a = math.radians(ang)
-            img.alpha_composite(ak.point_flare((W, H), (cx + 140 * k * math.cos(a), cy + 27 * k * math.sin(a)),
-                                               3.5 * SS, GOLD_PALE, 110))
-    for start, sweep in [(22, 40), (118, 40)]:
-        img.alpha_composite(_arc_glow((W, H), ebox(110, 20), start, sweep, GOLD, max(2, SS), echo))
-    return img
-
-
 def build_disc_guides(inner, arcs):
     """1040x1040 (shown 520) - the faint concentric orbit guides of a disc
     surface, with the luminous-hairline treatment. `inner` = innermost radius
@@ -410,7 +386,6 @@ ak.save(build_house_seat(True), OUT / "house-seat-selected.png", SS)
 ak.save(build_panel_frame(), OUT / "panel-frame.png", SS)
 ak.save(build_vision_gem(), OUT / "vision-gem.png", SS)
 ak.save(build_stardust_spark(), OUT / "stardust-spark.png", SS)
-ak.save(build_bar_pedestal(), OUT / "bar-pedestal.png", SS)
 ak.save(build_disc_guides(78, True), OUT / "console-guides.png", SS)
 ak.save(build_disc_guides(94, False), OUT / "meteore-guides.png", SS)
 ak.save(build_astrolabe_ticks(), OUT / "astrolabe-ticks.png", SS)

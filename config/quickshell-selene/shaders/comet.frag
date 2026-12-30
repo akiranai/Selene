@@ -8,8 +8,6 @@ vec2 h2(vec2 p) { float n = h1(p); return vec2(n, h1(p + n + 7.1)); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * vn(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 17.0; a *= 0.5; } return v / 0.94; }
-// distance to the card outline, in card widths (hh = half height, bevels at 16 % of the height)
-float hexa(vec2 p, float hh) { p = abs(p); vec2 n = normalize(vec2(hh * 0.32, 0.5)); return max(p.x - 0.5, dot(p - vec2(0.0, hh), n)); }
 vec2 bez(float t) { float s = 1.0 - t; return a * s * s + c * 2.0 * s * t + b * t * t; }
 float ease(float x) { x = clamp(x, 0.0, 1.0); return 1.0 - pow(1.0 - x, 1.7); }
 void main() {

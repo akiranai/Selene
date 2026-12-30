@@ -153,7 +153,7 @@ PanelWindow {
     readonly property bool drawerOn: cmdMode || (query.trim() !== "" && results.length > 0)
     // six rows show; the list follows the selection
     property int first: 0
-    onRselChanged: { armed = ""; if (rsel < first) first = Math.max(0, rsel); else if (rsel > first + 5) first = rsel - 5; if (drawerOn) mark() }
+    onRselChanged: { armed = ""; early = 0; if (rsel < first) first = Math.max(0, rsel); else if (rsel > first + 5) first = rsel - 5; if (drawerOn) mark() }
     onResultsChanged: { armed = ""; if (holds()) { fresh = true; first = 0; fresh = false }; keep() }
     // what the drawer shows. It keeps its last rows, colour, words and the marked place while it goes
     function holds() { return mode !== 0 || query.trim() !== "" && results.length > 0 }      // looked at, not bound (`drawerOn` may still say what was)
@@ -172,6 +172,11 @@ PanelWindow {
     function riseAgain() { if (Motion.on) rise.restart(); else risen = 1 }
     NumberAnimation { id: rise; target: root; property: "risen"; from: 0; to: 1; duration: Motion.pace(300) }
     Binding { target: ModalState; property: "rightTaken"; value: root.drawerOn && drawer.beside; when: root.visible }      // the arrow to the next menu stands there
+    // Enter (1, with Shift 2) or Ctrl+C (3) came before the answer: it is for the one on its way, not for what still stands there
+    property int early: 0
+    function press(key) { if (busy && rsel === 0) early = key; else pressed(key) }
+    function pressed(key) { if (key === 3) copyRow(); else execResult(key === 2) }
+    function answered() { var key = early; early = 0; if (key) pressed(key) }
     // an answer is still on its way: say nothing about there being none
     readonly property bool busy: mode === 3 ? calcDebounce.on || calcProc.running : mode === 4 ? fileDebounce.on || fileProc.running : mode === 7 && clipProc.running
     function emptyText() {
@@ -194,7 +199,7 @@ PanelWindow {
     Timer { running: root.armed !== ""; interval: 3000; onTriggered: root.armed = "" }
 
     function cycleMode(dir) { way = dir; mode = (mode + dir + modes.length) % modes.length; rsel = 0; route() }
-    onModeChanged: { results = []; if (mode === 7) clipProc.reload(); if (cmdMode && drawer.p > 0.5) riseAgain() }
+    onModeChanged: { early = 0; results = []; if (mode === 7) clipProc.reload(); if (cmdMode && drawer.p > 0.5) riseAgain() }
     readonly property string modeName: small(modeDef.label)
     function small(w) { return w.charAt(0) + w.slice(1).toLowerCase() }
 
@@ -216,6 +221,7 @@ PanelWindow {
     }
 
     function handleQuery() {
+        early = 0
         if (detectPrefix()) return
         if (consuming) return
         if (query !== "") said = query
@@ -224,7 +230,7 @@ PanelWindow {
 
     function route() {
         if (mode === 0) { rebuild(); return }
-        var q = input.text.trim()
+        var q = visible ? input.text.trim() : ""       // closed: nobody waits for an answer
         if      (mode === 1) results = shellProvider(q)
         else if (mode === 2) results = webProvider(q)
         else if (mode === 3) { if (q) calcDebounce.begin(); else { calcDebounce.end(); results = calcRows() } }
@@ -308,7 +314,7 @@ PanelWindow {
             onStreamFinished: {
                 root.clips = text.split("\n").map(function(l) { var t = l.indexOf("\t"); return t > 0 ? { id: l.slice(0, t), text: l.slice(t + 1) } : null })
                     .filter(function(c) { return c && /^\d+$/.test(c.id) && c.text.trim().length > 2 })
-                if (root.mode === 7) root.route()
+                if (root.mode === 7) { root.route(); root.answered() }
             }
         }
     }
@@ -316,7 +322,7 @@ PanelWindow {
         var k = Search.fold(q)
         return clips.filter(function(c) { return !k || Search.fold(c.text).indexOf(k) >= 0 }).slice(0, 30).map(function(c) {
             var img = /^\[\[ binary data /.test(c.text)
-            return { act: "clip", id: c.id, glyph: ";", primary: img ? Config.t("launcher.clip-image") : c.text.trim(), secondary: img ? c.text.replace(/[\[\]]/g, "").trim() : "", badge: Config.t("launcher.badge-clip") } })
+            return { act: "clip", id: c.id, isText: Search.isText(c.text), glyph: ";", primary: img ? Config.t("launcher.clip-image") : c.text.trim(), secondary: img ? c.text.replace(/[\[\]]/g, "").trim() : "", badge: Config.t("launcher.badge-clip") } })
     }
     function glyphProvider(q) {
         var fr = Config.uiLocale === "fr", found = Glyphs.find(q, 40)
@@ -358,41 +364,41 @@ PanelWindow {
         // twice: the answer alone, and everything qalc says about it (calc-logic.js: does it mean anything?)
         function ask() {
             if (running || root.mode !== 3) return
-            asked = input.text; sum = Calc.ask(asked, Config.uiLocale === "fr")
-            command = ["sh", "-c", "qalc -t -set 'prec 12' -- \"$1\" </dev/null; printf '\\035'; qalc -set 'prec 12' -- \"$1\" </dev/null 2>&1", "_", sum]; running = true
+            asked = input.text; sum = Calc.into(Calc.ask(asked, Config.uiLocale === "fr" || Qt.locale().decimalPoint === ",", Qt.locale().groupSeparator === "."))
+            command = ["sh", "-c", "s=$1; shift; timeout 3 qalc -t -set 'prec 12' -set 'ignore dot off' \"$@\" -- \"$s\" </dev/null; [ $? = 124 ] && exit; printf '\\035'; timeout 3 qalc -set 'prec 12' \"$@\" -- \"$s\" </dev/null 2>&1", "_", sum].concat(Calc.options(sum)); running = true      // some sums have no end (factor(2^257-1)), and the next one waits for them
         }
         stdout: SplitParser { splitMarker: ""; onRead: function(t){ calcProc.buf += t } }
         onExited: function() {
             var both = calcProc.buf.split("\x1d"), r = Calc.sense(calcProc.sum, both[1] || "") ? Calc.plain(both[0]) : ""; calcProc.buf = ""
             if (root.mode !== 3) return
             if (input.text !== calcProc.asked) { Qt.callLater(calcProc.ask); return }     // typed on meanwhile
-            if (!input.text.trim()) return
+            if (!input.text.trim()) { root.answered(); return }
             root.results = !r ? [] : [{ glyph:"=", primary: r, secondary:"= " + input.text + Config.t("launcher.calc-copy-hint"), badge:Config.t("launcher.badge-math"), act:"calc", q: input.text.trim(), copy:r.replace(/\u2212/g, "-") }]   // qalc prints a typographic minus: paste a real one
                 .concat(root.calcRows())
-            root.rsel = 0
+            root.rsel = 0; root.answered()
         }
     }
     readonly property string homeDir: Config.paletteFileRoot || Quickshell.env("HOME")
     Pause { id: fileDebounce; interval: 250; onTriggered: {
+        if (fileProc.running && fileProc.asked !== input.text.trim()) fileProc.running = false      // nobody waits for that one any more (it may even hang on a dead drive); its end asks again
         fileProc.ask()
     } }
     Process {
         id: fileProc
-        property string buf: ""
         property string asked: ""
         function ask() {
             var q = input.text.trim(); if (running || root.mode !== 4 || !q) return
-            asked = q; buf = ""; command = Files.ask(q, root.homeDir, Quickshell.env("HOME"), Config.fileHidden); running = true
+            asked = q; command = ["fd", "--print0"].concat(Files.ask(q, root.homeDir, Quickshell.env("HOME"), Config.fileHidden).slice(1)); running = true      // a name may hold a line break
         }
-        stdout: SplitParser { splitMarker: ""; onRead: function(t){ fileProc.buf += t } }
+        stdout: StdioCollector { id: filesOut }      // whole: a letter cut in two between pieces came out broken
         onExited: function() {
             if (root.mode !== 4) return
             if (input.text.trim() !== fileProc.asked) { Qt.callLater(fileProc.ask); return }
-            root.results = Files.sort(fileProc.buf.split("\n"), fileProc.asked, Quickshell.env("HOME")).map(function(f) {
+            root.results = Files.sort(filesOut.text.split("\0"), fileProc.asked, Quickshell.env("HOME")).map(function(f) {
                 var end = /.\.([\w-]{1,7})$/.exec(f.name)
-                return { glyph: f.folder ? "▸" : "/", primary: f.name, secondary: f.dir, badge: f.folder ? Config.t("launcher.badge-folder") : end ? end[1].toUpperCase() : Config.t("launcher.badge-file"), path: f.path, act: "file" }
+                return { glyph: f.folder ? "▸" : "/", primary: f.name.replace(/\n/g, " "), secondary: f.dir.replace(/\n/g, " "), badge: f.folder ? Config.t("launcher.badge-folder") : end ? end[1].toUpperCase() : Config.t("launcher.badge-file"), path: f.path, act: "file" }
             })
-            root.rsel = 0; fileProc.buf = ""
+            root.rsel = 0; root.answered()
         }
     }
 
@@ -408,13 +414,13 @@ PanelWindow {
         case "calc":     Config.calcHistory = Search.remember(Config.calcHistory, { q: r.q, r: r.copy }, 20, function(x) { return x.q }); Config.save(); run(["wl-copy", "--", r.copy]); break
         case "glyph":    Config.glyphRecents = Search.remember(Config.glyphRecents, r.plain, 24); Config.save(); run(["wl-copy", "--", r.copy]); if (alt !== Config.pasteDirect) run(["bash", Quickshell.shellPath("scripts/paste.sh")]); break
         case "qr":       CaptureState.share(r.text); break
-        case "file":     run(["xdg-open", alt ? r.path.slice(0, r.path.lastIndexOf("/")) : r.path]); break
+        case "file":     run(["xdg-open", alt ? r.path.slice(0, r.path.lastIndexOf("/")) || "/" : r.path]); break
         case "settings": run(["timeout", "3", "qs", "ipc", "-c", "selene", "call", "settings", "find", r.key]); break
-        case "clip":     run(["bash", "-c", 'cliphist decode "$1" | wl-copy', "_", r.id]); if (alt !== Config.pasteDirect) run(["bash", Quickshell.shellPath("scripts/paste.sh")]); break
-        case "window":   run(["sh", "-c", 'sleep 0.05; exec hyprctl dispatch "$1"', "_", 'hl.dsp.focus({window="address:0x' + r.address + '"})']); break   // Hyprland ignores it while the launcher holds the keyboard
+        case "clip":     take(r); if (alt !== Config.pasteDirect) run(["bash", Quickshell.shellPath("scripts/paste.sh")]); break
+        case "window":   run(["sh", "-c", 'sleep 0.05; exec hyprctl --batch "$1"', "_", Workspaces.windowCall(r.address)]); break   // Hyprland ignores it while the launcher holds the keyboard
         case "action":
             var e = DesktopEntries.byId(r.id), l = e ? e.actions || [] : []
-            for (var i = 0; i < l.length; i++) if (l[i].id === r.aid) { Config.recordAppUse(r.id); l[i].execute(); break }
+            for (var i = 0; i < l.length; i++) if (l[i].id === r.aid) { Config.recordAppUse(r.id); begin(e, l[i]); break }
             break
         case "extension": OrbitState.run(r); break
         case "power":
@@ -425,6 +431,16 @@ PanelWindow {
         root.close()
     }
 
+    // Ctrl+C: the chosen row, or the name of the chosen program where no list is. The launcher stays
+    function copyRow() {
+        var list = cmdMode || rsel >= 0, r = list ? results[rsel] : null
+        if (r && r.act === "clip") take(r)      // all of it, not the piece that is shown
+        else if (r || !list) Quickshell.execDetached(["wl-copy", "--", r ? r.copy || r.path || r.primary : (houses[selIdx] || {}).name || ""])
+    }
+
+    // from the history back to the clipboard; an entry that is gone meanwhile leaves the clipboard as it is
+    function take(r) { Quickshell.execDetached(["bash", "-c", 'cliphist decode "$1" >/dev/null && cliphist decode "$1" | wl-copy $2', "_", r.id, r.isText ? "--type text/plain" : ""]) }
+
     onQueryChanged: handleQuery()
 
     PointerSense { id: ptr }
@@ -432,14 +448,16 @@ PanelWindow {
 
     // open() gives the text field the focus at once, for letters that come before Qt calls the window active; once more when it surely is
     Timer { id: focusDelay; interval: 80; onTriggered: input.forceActiveFocus() }
-    function close() { if (closeAnim.running) return; openAnim.stop(); ModalState.released("launcher"); closeAnim.restart() }
+    function close() { if (closeAnim.running) return; early = 0; openAnim.stop(); ModalState.released("launcher"); closeAnim.restart() }
     // mid-eclipse the window is still visible — treat as closed so re-summon reopens
     function toggle(){ (visible && !closeAnim.running) ? close() : open() }
     // DesktopEntry's method is execute(), NOT launch() (which doesn't exist → would throw).
     // Route through close() so ModalState is released — otherwise `active` stays "launcher"
     // and CarouselNav's prev/next arrows linger on screen after the app opens.
     // The selected house bursts into stardust as the disc eclipses — the app flies off.
-    function launch(e) { var live = e ? DesktopEntries.byId(e.id) : null; if (live) { Config.recordAppUse(e.id); live.execute(); if (mode === 0) { launchDust.burst(); ripple(1) } } root.close() }
+    function launch(e) { var live = e ? DesktopEntries.byId(e.id) : null; if (live) { Config.recordAppUse(e.id); begin(live, live); if (mode === 0) { launchDust.burst(); ripple(1) } } root.close() }
+    // the program, or one of its actions. execute() leaves out the terminal that btop, Vim and the like ask for: they ended at once, without a word
+    function begin(e, what) { if (e.runInTerminal) Quickshell.execDetached({ command: ["kitty"].concat(Array.prototype.slice.call(what.command)), workingDirectory: e.workingDirectory }); else what.execute() }
 
     // ── open/close animation driver (0 = closed, 1 = open) ─────────────────
     property real anim: 0
@@ -677,6 +695,7 @@ PanelWindow {
             }
 
             // ── 12 app houses ─────────────────────────────────────────────
+            SlowPhase { id: bob; period: 4493; running: root.visible && Motion.on }      // 5200 ms, as fast as Qt ran them at 144 Hz (see MoonWidget)
             Repeater {
                 model: 12                    // always the same twelve seats: only who sits there changes
                 Item {
@@ -712,7 +731,7 @@ PanelWindow {
                     Behavior on scale { enabled: Motion.on; NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
                     // gentle idle float, phase-offset per house (stops with the disc hidden)
-                    transform: IdleBob { phase: index; amp: 3; active: root.visible }
+                    transform: IdleBob { phase: index; amp: 3; turn: bob.p }
 
                     // the seat of the earlier scene: crystal tile, glow, icon, name under it
                     Loader {
@@ -870,12 +889,8 @@ PanelWindow {
                         else if (e.key === Qt.Key_Backspace && input.text === "" && root.cmdMode) { root.mode = 0; root.route(); e.accepted = true }
                         else if (e.key === Qt.Key_Tab)     { root.cycleMode(1);  e.accepted = true }
                         else if (e.key === Qt.Key_Backtab) { root.cycleMode(-1); e.accepted = true }
-                        else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { root.execResult(shift); e.accepted = true }
-                        else if (ctrl && e.key === Qt.Key_C) {
-                            var r = root.cmdMode || root.rsel >= 0 ? root.results[root.rsel] : null
-                            Quickshell.execDetached(["wl-copy", r ? (r.copy || r.path || r.primary) : ((root.houses[root.selIdx]||{}).name || "")])
-                            e.accepted = true
-                        }
+                        else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { root.press(shift ? 2 : 1); e.accepted = true }
+                        else if (ctrl && e.key === Qt.Key_C) { root.press(3); e.accepted = true }
                         else if (!root.cmdMode && root.drawerOn && (e.key === Qt.Key_Down || (e.key === Qt.Key_Up && root.rsel >= 0))) {
                             if (e.key === Qt.Key_Down) root.rsel = Math.min(root.rsel + 1, root.results.length - 1)
                             else root.rsel = Math.max(root.rsel - 1, root.lowest)

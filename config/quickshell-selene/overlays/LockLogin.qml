@@ -13,15 +13,18 @@ Item {
     id: root
     property bool lean: false        // the scene behind is in its light drawing: move with its time only
     property real beat: 0
+    property bool awake: true        // false: the screen is dark
     property int letters: 0
     property string name: ""
     property url faceSource
     property string status: ""
     property bool failed: false
     property bool caps: false
+    property string layout: ""       // the keyboard layout that is on ("be", "us intl"), when there is more than one
 
     readonly property color soft: Qt.alpha(Painted.tones[2], 0.85)
-    width: 430; height: 156
+    readonly property int below: 26  // room for the tag of the layout: what hangs out of the item is missing in the picture of the farewell
+    width: 430; height: 156 + below
 
     // one loose petal
     readonly property string petal: "M0,0 C-3,-1.8 -5.6,-5.6 -4.2,-9 C-3.2,-11.2 -1.3,-11.3 0,-9.7 C1.3,-11.3 3.2,-11.2 4.2,-9 C5.6,-5.6 3,-1.8 0,0 Z"
@@ -66,7 +69,7 @@ Item {
         readonly property real d: 88
         width: d; height: d
         x: root.width - 78 - d / 2
-        y: (root.height - d) / 2
+        y: (root.height - root.below - d) / 2
         // without a picture: the first letter of the name on the night
         Rectangle { anchors.fill: parent; radius: width / 2; color: Painted.sky[1]
             Text { textFormat: Text.PlainText; anchors.centerIn: parent; visible: face.status !== Image.Ready; text: root.name.charAt(0).toUpperCase()
@@ -114,7 +117,7 @@ Item {
         // a light wind, stronger towards the tip; the blossoms ride on it
         // the light drawing (PaintedNight.lean): about the same wind, read from the time of the scene
         readonly property real swing: root.lean ? 2.3 * Math.sin(root.beat * 1.32) + 0.7 * Math.sin(root.beat * 0.66 + 0.6) : sway
-        SequentialAnimation on sway { running: root.visible && Motion.on && !root.lean; loops: Animation.Infinite
+        SequentialAnimation on sway { running: root.visible && Motion.on && !root.lean && root.awake; loops: Animation.Infinite
             NumberAnimation { to: 3.2; duration: 2600; easing.type: Easing.InOutSine }
             NumberAnimation { to: -1.6; duration: 2300; easing.type: Easing.InOutSine }
             NumberAnimation { to: 1.8; duration: 1900; easing.type: Easing.InOutSine }
@@ -135,6 +138,7 @@ Item {
             property color bark: branch.cBark
             fragmentShader: Quickshell.shellPath("shaders/lock-hollow.frag.qsb")
         }
+        LockLayout { x: branch.cx; y: branch.cy; want: root.layout; there: branch.wound > 0.6; light: branch.cLight }
         // the wreath is nothing but these twigs: each starts somewhere else, one after the other, half of them the other
         // way round, and each first throws its shadow on the ones below
         Repeater { model: 18
@@ -160,6 +164,7 @@ Item {
         Repeater { model: 9
             ShaderEffect {
                 required property int index
+                visible: index !== 4 || root.layout === ""       // there hangs the tag
                 anchors.fill: parent
                 mesh: GridMesh { resolution: Qt.size(24, 2) }
                 property var source: [twigC, twigPicture][index % 2]
@@ -288,7 +293,7 @@ Item {
                 id: mote
                 required property int index
                 property real p: 0
-                NumberAnimation on p { running: root.visible && !root.lean; from: 0; to: 1; duration: 5200 + mote.index * 730; loops: Animation.Infinite }
+                NumberAnimation on p { running: root.visible && !root.lean && root.awake; from: 0; to: 1; duration: 5200 + mote.index * 730; loops: Animation.Infinite }
                 readonly property real q: ((root.lean ? root.beat / (5.2 + index * 0.73) : p) + index * 0.37) % 1
                 x: branch.cx + 40 - 330 * ((index * 0.618) % 1) + 12 * Math.sin(q * 6.283 + index); y: 122 - 62 * q + (index * 17) % 22
                 opacity: 0.75 * Math.sin(q * Math.PI)

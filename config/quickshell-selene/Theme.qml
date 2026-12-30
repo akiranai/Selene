@@ -12,7 +12,7 @@ QtObject {
     // --- core palette ---
     // Each token falls back to its built-in hex unless an imported palette (theme mode)
     // overrides it via Config.paletteTokens — see SeleneControl ▸ Apparence ▸ Palettes.
-    function _ovr(key, def) { var m = Config.paletteTokens; return (m && m[key]) ? m[key] : def }
+    function _ovr(key, def) { var m = Config.paletteTokens; try { return m && m[key] ? Qt.color(m[key]) : def } catch (e) { return def } }      // written wrongly it would be black: black words on black
     property color void_:       _ovr("void",      "#060818")  // deepest background
     property color midnight:    _ovr("midnight",  "#0c1230")  // base panel surfaces
     property color indigo:      _ovr("indigo",    "#141d44")  // raised surfaces
@@ -77,7 +77,6 @@ QtObject {
     // (ignore_alpha ~0.5). Alpha must stay ABOVE that ignore_alpha for a surface to frost,
     // and the launcher scrim must stay BELOW it so the desktop reads sharp at the edges.
     property color barFrost:        tint(midnight, Math.max(0.1, Math.min(1, Config.barAlpha)))  // top-bar strip tint
-    readonly property real  discFrostAlpha:  0.62                                // launcher disc translucency (frost)
 
     // --- typography (settings-driven via Config ▸ Apparence ▸ Police) ---
     readonly property string fontSerif: Config.fontSerif
@@ -134,6 +133,5 @@ QtObject {
     readonly property int durFast:   Math.round(140 / _spd)
     readonly property int durMed:    Math.round(260 / _spd)
     readonly property int durSlow:   Math.round(420 / _spd)
-    readonly property int breath:    3600
     readonly property var ease:      Easing.OutCubic
 }

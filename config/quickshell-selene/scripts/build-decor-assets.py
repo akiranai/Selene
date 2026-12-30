@@ -9,7 +9,6 @@ Slots & display contexts (PNGs are 2x assets; canvas = display*2, SS=4 inside):
   disc-frame.png       867   DiscDecor frame, shown at discSize*1.12 (578) so the
                              rim lands on the 520-family radius 258 with margin
                              for outward glow/knobs/finial
-  divider.png          640x56  DecorDivider, PreserveAspectFit in a w x 14 box
   moon-cradle.png      248   bar moon pendant ring, shown at 62, rotating
 
 Run once: python3 scripts/build-decor-assets.py   (replaces build-decor.sh)
@@ -17,7 +16,7 @@ Run once: python3 scripts/build-decor-assets.py   (replaces build-decor.sh)
 import math
 import os
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFilter, ImageChops
+from PIL import Image, ImageDraw
 import artkit as ak
 from palette import load_palette
 
@@ -167,34 +166,6 @@ def build_disc_frame():
     return img
 
 
-# ── divider: tapering filaments meeting at a tiny faceted gem ────────────
-def build_divider():
-    png_w, png_h = 640, 56
-    W, H = png_w * SS, png_h * SS
-    scale = H / 14                   # shown in a w x 14 strip
-    cx, cy = W / 2, H / 2
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-
-    for sgn in (-1, 1):
-        x0 = cx + sgn * 9 * scale
-        x1 = cx + sgn * (W / 2 / scale - 4) * scale
-        taper_line(img, (x0, cy), (x1, cy), GOLD, int(1.3 * scale), 1, 220, 0)
-        # faint glow under the filament near the gem
-        img.alpha_composite(ak.glow_line((W, H), [(x0, cy), (x0 + sgn * 60 * scale, cy)],
-                                         GOLD, int(2 * scale), [(2 * scale, 60)], closed=False))
-        d = ImageDraw.Draw(img)
-        diamond(d, cx + sgn * 22 * scale, cy, 1.6 * scale, GOLD + (200,))
-
-    # centre gem - small upright facet diamond
-    r = 5.5 * scale
-    outline = [(cx, cy - r), (cx + r * 0.78, cy), (cx, cy + r), (cx - r * 0.78, cy)]
-    table = [(cx + (p[0] - cx) * 0.42, cy + (p[1] - cy) * 0.42) for p in outline]
-    img.alpha_composite(ak.facet_gem((W, H), outline, table, light_deg=225,
-                                     base=FACET_BASE, seed=5, ss=max(1, SS // 2)))
-    img.alpha_composite(ak.point_flare((W, H), (cx, cy), 7 * scale, IVORY, 120))
-    return img
-
-
 # ── moon-cradle: crescent arcs hugging the bar pendant ───────────────────
 def build_moon_cradle():
     png = 248                        # shown at 62, ring hugs radius ~27
@@ -255,7 +226,6 @@ def build_sky():
 
 
 ak.save(build_disc_frame(), OUT / "disc-frame.png", SS)
-ak.save(build_divider(), OUT / "divider.png", SS)
 ak.save(build_moon_cradle(), OUT / "moon-cradle.png", SS)
 _sky, _sky_ss, _sky_layers = build_sky()
 ak.save(_sky, OUT / "sky.png", _sky_ss)

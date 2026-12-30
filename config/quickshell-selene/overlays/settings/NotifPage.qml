@@ -15,7 +15,7 @@ Column {
 
     Head { text: Config.t("control.dndTitle") }
     ToggleRow { label: Config.t("control.dnd"); hint: s.dndUntilActive ? page.until(Config.hm(Config.dndUntil)) : s.dndScheduled ? page.until(Config.hm(Config.dndEnd)) : ""; value: s.dnd || s.dndUntilActive; onChanged: s.toggleDnd() }
-    PickRow { label: Config.t("control.dndUntil"); options: [{ key: "30", label: "30 min" }, { key: "60", label: "1 h" }, { key: "0", label: Config.t("control.dndUntilMorning").replace("%1", Config.hm(Config.dndEnd)) }]; onPicked: function(k) { s.dndFor(+k || page.toMorning()) } }
+    PickRow { holds: true; label: Config.t("control.dndUntil"); options: [{ key: "30", label: "30 min" }, { key: "60", label: "1 h" }, { key: "0", label: Config.t("control.dndUntilMorning").replace("%1", Config.hm(Config.dndEnd)) }]; onPicked: function(k) { s.dndFor(+k || page.toMorning()) } }
     ToggleRow { key: "dndSchedule"; label: Config.t("control.dndScheduleLabel"); hint: Config.t("control.dndScheduleHint") }
     TimeRow { keys: ["dndStart", "dndEnd"]; live: Config.dndSchedule; label: Config.t("control.dndScheduleTimes") }
 

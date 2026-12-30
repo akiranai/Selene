@@ -22,7 +22,7 @@ compile() {
     f="$(ls "$x.qml" "overlays/$x.qml" "bar/$x.qml" 2>/dev/null | head -1)"; [ -n "$f" ] || continue
     grep -qE "^(singleton )?$x " qmldir || [ -f "$x.qml" ] || { echo "shell.qml uses $x, which is missing from qmldir"; return 1; }
   done
-  SELENE_FILES="$(ls *.qml bar/*.qml overlays/*.qml overlays/settings/*.qml | grep -v '^dev-\|^shell.qml')" \
+  SELENE_FILES="$(ls *.qml bar/*.qml overlays/*.qml overlays/*/*.qml | grep -v '^dev-\|^shell.qml')" \
     qs -p dev-compilecheck.qml -n > "$out" 2>&1 < /dev/null & p=$!
   # quickshell ignores Qt.exit(), so stop it ourselves once it has answered
   for _ in $(seq 300); do
@@ -43,6 +43,7 @@ echo "══ Files and scripts ══"
 names=(); run() { local n="$1"; shift; names+=("$n"); { "$@" > "$t/$n" 2>&1; echo $? > "$t/$n.rc"; } & }
 run compile    compile
 run recording  bash scripts/check-record.sh
+run is-game    bash scripts/check-is-game.sh
 run brightness bash scripts/check-brightness.sh
 run laptop     bash scripts/check-laptop.sh
 run notifications bash scripts/check-notif.sh
@@ -50,6 +51,7 @@ run sun bash scripts/check-sun.sh
 run almanac bash scripts/check-almanac.sh
 run orbit bash scripts/check-orbit.sh
 run watch bash scripts/check-watch.sh
+run start bash scripts/check-run.sh
 run install bash scripts/check-install.sh
 run plugins bash scripts/check-plugins.sh
 run shortcuts bash scripts/check-rebind.sh
@@ -87,7 +89,8 @@ for n in "${names[@]}"; do
   if [ "$(cat "$t/$n.rc")" = 0 ]; then pass "$n"; else fail "$n"; plain < "$t/$n" | grep -iE 'fail|error|✗|caused|COMPILE' | head -6 | sed 's/^/      /'; fi
 done
 
-pid="$(pgrep -xo qs)"
+shell() { timeout 3 qs -c selene list -j 2>/dev/null | jq -r '.[0].pid // empty'; }      # by name it is not found after a crash: it goes on as "quickshell"
+pid="$(shell)"
 if [ -z "$pid" ] || ! timeout 3 qs ipc -c selene call sleeptimer state >/dev/null 2>&1; then
   echo "  ○ Selene is not running - skipped the running-shell checks"
   [ $fails = 0 ]; exit
@@ -113,7 +116,7 @@ if [ "${1:-}" = "--live" ]; then
         ipc $p toggle || fail "$p does not answer"; sleep 0.9; ipc $p toggle; sleep 0.6; done; }
     round; sleep 1; m1=$(rss)          # the first round loads pictures; only growth after it counts
     round; sleep 1; m2=$(rss)
-    if [ "$(pgrep -xo qs)" = "$pid" ]; then pass "no crash"; else fail "the shell restarted during the pass"; fi
+    if [ "$(shell)" = "$pid" ]; then pass "no crash"; else fail "the shell restarted during the pass"; fi
     errs="$(tail -n +$((lines + 1)) "$log" 2>/dev/null | plain | grep -E 'ERROR|TypeError|ReferenceError|Binding loop' | sort | uniq -c | head -8)"
     if [ -z "$errs" ]; then pass "no errors in the log"; else fail "errors in the log:"; echo "$errs"; fi
     if [ $((m2 - m1)) -le 40 ]; then pass "memory steady (${m1} → ${m2} MB)"; else fail "memory grew ${m1} → ${m2} MB"; fi

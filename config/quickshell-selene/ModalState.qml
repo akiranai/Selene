@@ -1,5 +1,7 @@
 pragma Singleton
 import QtQuick
+import Quickshell
+import Quickshell.Hyprland
 import "."
 
 // Tracks which single fullscreen/exclusive modal is open (launcher, switcher, console),
@@ -19,10 +21,14 @@ QtObject {
         if (was === name) { if (late) Motion.clockStory = 0 }                     // called back while it closes
         else if (both && CarouselManager.lake) { if (late) Motion.clockStory = 0; CarouselManager.across(was, name) }      // its clock stays, or is still there: it goes on (before `active` changes: the open menu closes on that)
         else if (clocks && !CarouselManager.transitioning && name !== "settings") Motion.pickStory()
-        active = name
+        _on = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""; if (name !== "bar") torn = false; active = name
     }
     function released(name) { if (active !== name) return; CarouselManager.halt(); active = ""; _left = name; _leftAt = Date.now(); Sounds.play("close") }
     function leave() { if (active === "") return; requestOpen("bar"); released("bar") }      // a window of the bar was called while a menu is open: the menu goes
+    // its screen is unplugged or switched off: the window is gone with it and tells nobody. (Later: the wallpaper of that screen is still going)
+    property string _on: ""
+    property bool torn: false            // it goes at once: what is shown as long as something fades (the lake, the arrows) would come up on another screen to do so
+    property Connections _plugs: Connections { target: Quickshell; function onScreensChanged() { if (!Quickshell.screens.some(function(s) { return s.name === _on })) { torn = true; Qt.callLater(leave) } } }
     signal typed(string text)            // typed after a menu was called and before its window had the keyboard (bar/EarlyKeys.qml)
     signal darkened()                    // a small window that follows another one is on the screen (overlays/Dusk.qml)
     signal call(string name)             // open this menu (the carousel; everybody else uses its own ipc handler)

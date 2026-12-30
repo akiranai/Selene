@@ -2,55 +2,31 @@
 import Quickshell
 import Quickshell.Io
 import QtQuick
+// Only Later.qml needs these three. But the library of a module is woken on the main thread, and whoever reads Later.qml would have to wait for that
+// until the bar is built.
+import QtQuick.Window
+import Qt5Compat.GraphicalEffects
+import Qt5Compat.GraphicalEffects.private
 
+// The shell starts in two steps. First what one sees of it: the wallpaper and the bar. Everything that waits for a call (menus, lock,
+// settings ...) stands in Later.qml. A thread of its own reads that while the bar is built, about half a second, and then it is built too.
 ShellRoot {
-    // §4.14 idle screensaver — hypridle calls these after the idle timeout / on resume.
-    IpcHandler {
-        target: "idle"
-        function enter(): void { IdleState.enter() }
-        function exit(): void { IdleState.exit() }
-        // preview: like enter, but mouse motion doesn't wake — click/wheel does
-        // (the Settings test pill uses the same mode)
-        function preview(): void { IdleState.enterPreview() }
-    }
-
-    QtObject { readonly property string filter: ScreenFilter.now }      // wakes it: the filter in use comes back at login
-
-    // (Screen-recording + keep-awake IPC live inside the LunarConsoleState singleton — that's
-    //  where their state/functions are, and it isn't in shell.qml's root scope.)
-
-    // SeleneSync (RGB controller) — scriptable mirror of the bar pill's actions.
-    // e.g. qs ipc -c selene call selenesync togglePlay
-    IpcHandler {
-        target: "selenesync"
-        function togglePlay(): void { SeleneSyncState.togglePlay() }
-        function setEffect(key: string): void { SeleneSyncState.setEffect(key) }
-        function setBrightness(v: int): void { SeleneSyncState.setBrightness(v) }
-        function loadProfile(i: int): void { SeleneSyncState.loadProfile(i) }
-        function state(): string {
-            return JSON.stringify({ available: SeleneSyncState.available, effect: SeleneSyncState.effect,
-                                    effectName: SeleneSyncState.effectName, playing: SeleneSyncState.playing,
-                                    rgbConnected: SeleneSyncState.rgbConnected, brightness: SeleneSyncState.brightness })
+    id: root
+    Variants {
+        model: Quickshell.screens
+        delegate: Component {
+            Item {
+                required property var modelData
+                // BarBackdrop before Bar → same Top layer, stacks behind the Bar content.
+                BarBackdrop { screen: modelData; bar: topBar }
+                Bar         { id: topBar; screen: modelData }
+            }
         }
     }
 
-    // Power-saver: suspend the Wallpaper Engine renderers (SIGSTOP) whenever the live
-    // wallpaper is hidden anyway — the idle screensaver is up or the session is locked —
-    // and resume (SIGCONT) on wake. Idle fires at 180s (also covers the later DPMS-off);
-    // SUPER+L is covered by the lock flag. No-ops when there are no renderers / the feature
-    // is off; CONT on a running process is harmless. Handler only fires on a state change,
-    // so renderers start normally at login.
-    QtObject {
-        readonly property bool suspend: IdleState.active || lockScreen.engaged
-        onSuspendChanged: {
-            Motion.covered = suspend   // the bar's ambient loops rest too
-        }
-        // on battery the live wallpaper holds its frame and the bar's slow motion takes longer steps
-        readonly property bool light: Laptop.onBattery && Config.batteryLight
-        onLightChanged: { Motion.ambientMs = light ? 50 : 27; Motion.light = light }
-        readonly property bool freezeWallpaper: suspend || light
-        onFreezeWallpaperChanged: Quickshell.execDetached(["pkill", freezeWallpaper ? "-STOP" : "-CONT", "-f", "^[^ ]*linux-wallpaperengine "])
-    }
+    property Component panes: Component { BarPanes {} }      // never built here: a Loader in Bar.qml fetches it. Named, it is read along with the bar and need not wait behind Later.qml
+    PaintedWallpapers {}     // the ones Selene paints itself
+    NotificationLayer {}     // from the first moment: what is sent while nobody takes it is lost, or it wakes another program (mako), which then keeps getting all of them
 
     // ── live-wallpaper lifecycle: hotplug re-apply + crash/orphan watchdog ──────────────────
     readonly property string wpScriptsDir: Quickshell.env("HOME") + "/.config/hypr/scripts/"
@@ -70,82 +46,59 @@ ShellRoot {
     // (A power-saver-stopped renderer is still a live process, so the watchdog won't fight it.)
     Timer {
         interval: 20000; repeat: true
-        running: Config.liveWallpaperEnabled && !Effects.gamesActive
+        running: Config.liveWallpaperEnabled && !Effects.gamesActive && Object.values(Config.wallpapersByScreen || {}).some(WallpaperState.live)      // no screen wears one: nothing to look after
         onTriggered: Quickshell.execDetached([wpScriptsDir +"live-wallpaper-watchdog.sh"])
     }
 
-    // Periodic JS garbage collection — the shell's recurring timers (clock, status
-    // polls) accrue ~5MB/min of uncollected heap at idle; the engine only collects
-    // under allocation pressure, so RSS climbs for hours. A 4-min sweep keeps the
-    // heap flat (measured: docs/audit/ram-hunt.log). Pause is sub-ms at this size.
-    Timer { interval: 240000; running: true; repeat: true; onTriggered: gc() }
-
-    Variants {
-        model: Quickshell.screens
-        delegate: Component {
-            Item {
-                required property var modelData
-                // BarBackdrop before Bar → same Top layer, stacks behind the Bar content.
-                BarBackdrop { screen: modelData }
-                Bar         { screen: modelData }
-                IdleScreensaver { screen: modelData }
-            }
-        }
-    }
-
-    PaintedWallpapers {}     // the ones Selene paints itself
-    Moonrise {}              // wallpaper change, behind the windows
-    CosmicBackdropWindow {}  // shared continuous nebula behind all carousel surfaces (Top layer)
-    ArcanumSwitcher {}
-    ConstellationLauncher {}
-    LunarConsole {}
-    ExtensionDisc {}    // a disc brought by an extension
-    Connections { target: lockScreen; function onEngagedChanged() { OrbitState.emit(lockScreen.engaged ? "locked" : "unlocked", "") } }
-    Connections { target: LunarConsoleState; function onRecordingChanged() { OrbitState.emit(LunarConsoleState.recording ? "recording-start" : "recording-end", "") } }
-    Welcome {}          // first evening: language, screens, colours, wallpaper
-    PowerMenu {}        // §4.12 radial power menu — reachable via `power toggle` IPC (bar power icon, console Éteindre)
-    StatusPopovers {}   // Wi-Fi/Bluetooth/Audio dropdowns — single focusable surface, anchored under the bar pip
-    BarFlyout {}        // hover slider flyouts (volume/mic/brightness) below the bar icons
-    NotificationLayer {}
-    Journal {}          // §4.11 notification history (slide-from-right), toggled by the bar bell
-    LunarCalendar {}
-    WorkspaceOverview {} // §4.7 zoom-out workspace star-map (SUPER+W)
-    TrayMenu {}         // system-tray apps' DBus context menus
-    SeleneControl {}    // §4.15 settings GUI — `settings toggle` IPC (SUPER+,)
-    ShortcutsVisualizer {} // shortcuts cheat sheet — `shortcuts toggle` IPC (SUPER+H)
-    Vision {} // quick palette picker — `vision toggle` IPC (SUPER+G)
-    Clipboard {} // clipboard history — `clipboard toggle` IPC (SUPER+SHIFT+V)
-    Notebook {} // to-dos and notes — `notebook toggle` IPC (SUPER+B)
-    Sigils {} // glyph/emoji picker — `sigils toggle` IPC (SUPER+.)
-    Prisme {} // colour eyedropper — `prisme pick` IPC (SUPER+SHIFT+C)
-    Capture {}       // one selector for pictures, films, text, QR codes and colours — `capture open <mode>` IPC (Print)
-    CaptureCard {}   // …its result, bottom right
-    CaptureEditor {} // …arrows, blur, text on a picture (SUPER+SHIFT+A)
-    Lunaison {} // moon-phase auto-accent controller — `lunaison toggle` IPC
     // bundled title face (OFL, assets/fonts/OFL.txt) — Theme.fontSerif "DM Serif Display"
     // otherwise falls back silently on systems without it installed
     FontLoader { source: Qt.resolvedUrl("assets/fonts/DMSerifDisplay-Regular.ttf") }
     FontLoader { source: Qt.resolvedUrl("assets/fonts/DMSerifDisplay-Italic.ttf") }
     FontLoader { source: Qt.resolvedUrl("assets/fonts/DMSans.ttf") }
     FontLoader { source: Qt.resolvedUrl("assets/fonts/SpaceGrotesk.ttf") }
-    Astrolabe {}        // system monitor as celestial orbits — `astrolabe toggle` IPC (SUPER+M)
-    SkyChart {}         // live astronomical sky dome — `skychart toggle` IPC
-    Meteore {}          // weather as a time-disc — `meteore toggle` IPC
-    CarouselNav {}        // clickable ◂ ▸ side arrows when a carousel surface is open
-    // the cursor's trail, one window per screen; hyprland.lua keeps it above the menus (layer rule "selene-trail")
+
+    // A call that comes before the rest is built (a menu, or the lock) would be lost. It waits here and is made once more then. The last one
+    // counts, but none takes the place of the lock.
     Variants {
-        model: Quickshell.screens
-        Item {
-            required property var modelData
-            PointerTrail { screen: modelData }
+        model: ["lock", "launcher", "switcher", "console", "calendar", "overview", "settings", "shortcuts", "astrolabe", "skychart", "meteore",
+                "vision", "sigils", "prisme", "clipboard", "notebook", "power"]
+        Scope {
+            id: door
+            required property string modelData
+            IpcHandler {
+                target: door.modelData; enabled: !later.there
+                function toggle(): void { later.keep(target, "toggle") }
+                function pick(): void { later.keep(target, "pick") }
+                function lock(): void { later.keep(target, "lock") }
+                function now(): void { later.keep(target, "now") }
+            }
         }
     }
-    CarouselTransition {} // smoke-dissolve curtain for Ctrl+◂/▸ surface navigation (last = on top)
-    OSD {}
-    PolkitDialog {} // polkit authentication agent (Quickshell 0.3) — privilege prompts as a Selene panel
-    LockScreen { id: lockScreen } // §lock — Direction-E ext-session-lock surface (nebula/chibi/clock/login).
-                  // Engaged via `lock lock` IPC (hypridle lock_cmd → SUPER+L / idle / before-sleep);
-                  // releases ONLY on PAM success — no unlock IPC (the old bypass is gone).
-    LockPreview {} // safe non-locking preview of the lock visuals — `lockpreview toggle` IPC.
-    LockDawn {}    // after unlocking: the painted night parts above the desktop
+
+    PersistentProperties { id: kept; reloadableId: "later"; property bool again: false; onReloaded: again = true }      // there was a shell before this one, and only its files have changed
+
+    // Last in here: Qt works out the last object first, so the thread is at work before the bar is built.
+    QtObject {
+        id: later
+        readonly property bool start: Date.now() - Quickshell.launchTime < 10000      // else files of the shell have changed while it runs
+        property bool there: false
+        property var call: null
+        function keep(name, what) { if (!call || call[0] !== "lock" || what === "now") call = [name, what] }
+        property Component all: start ? Qt.createComponent("Later.qml", Component.Asynchronous) : null
+        onAllChanged: if (all && all.status === Component.Loading) all.statusChanged.connect(build); else if (all) Qt.callLater(build)
+        function build() {
+            there = all.status === Component.Ready
+            if (!there || !all.createObject(root)) {
+                console.error("Failed to load configuration\n" + all.errorString())
+                if (start && !kept.again) { Qt.exit(-1); return }      // as with a fault in this file
+                Quickshell.execDetached(["notify-send", "-u", "critical", "-a", "Selene", "Later.qml", all.errorString()])      // Quickshell has only looked at this file and says that all went well
+                var lock = Qt.createComponent("overlays/LockScreen.qml")      // no menu until the file is whole again, but the screen can be locked
+                there = lock.status === Component.Ready; if (there) lock.createObject(root)
+            }
+            if (start) ModalState.dawn++      // building holds all movements for a moment, so the bar awakens only now
+            if (there && call) Quickshell.execDetached(["timeout", "3", "qs", "ipc", "-c", "selene", "call"].concat(call))
+        }
+    }
+    // an update writes its files one after the other: not before it is through
+    Timer { running: !later.start; interval: 1500; onRunningChanged: if (running) ModalState.dawn++; onTriggered: later.all = Qt.createComponent("Later.qml", Component.Asynchronous) }
 }

@@ -8,7 +8,7 @@ layout(binding = 2) uniform sampler2D win;
 layout(std140, binding = 0) uniform buf {
     mat4  qt_Matrix; float qt_Opacity; float high; vec4 spot; vec4 turn; vec2 org; vec2 span;
     float hh; float go; float seed; float time; float px; float power; vec4 box;
-    vec4  deep; vec4 glow; vec4 hot; vec4 glass; vec4 haze;
+    vec4  glow; vec4 hot; vec4 glass; vec4 haze;
 };
 float h1(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }

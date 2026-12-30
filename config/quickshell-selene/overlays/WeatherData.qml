@@ -1,5 +1,4 @@
 pragma Singleton
-import Quickshell
 import Quickshell.Io
 import QtQuick
 import "."
@@ -17,6 +16,8 @@ QtObject {
     readonly property real lon: Config.weatherLon
     readonly property string unit: Config.weatherUnit
     readonly property string place: Config.weatherPlace
+    // the login screen has no place: its settings say so with an empty name. A name left out by hand does not count, there are coordinates
+    readonly property bool asks: Config.has("curl") && (place !== "" || lat !== Config.plain.weatherLat || lon !== Config.plain.weatherLon)
 
     // The last answer is kept as it came, in °C. All below is worked out of it and of the hour that is running: so the unit and the
     // words are right at once when they are changed, and after some hours without an answer the rings still begin with now.
@@ -38,7 +39,7 @@ QtObject {
     readonly property real feels: _deg(_now.apparent_temperature)
     readonly property int humidity: Math.round(_now.relativehumidity_2m)
     readonly property real pressure: Math.round(_now.surface_pressure)
-    readonly property string pressureTrend: { var d = _first < 3 ? 0 : pressure - _raw.hourly.surface_pressure[_first - 3]; return d > 1 ? "↗" : d < -1 ? "↘" : "↔" }      // against three hours ago
+    readonly property string pressureTrend: { var d = _first < 3 || !_raw ? 0 : pressure - _raw.hourly.surface_pressure[_first - 3]; return d > 1 ? "↗" : d < -1 ? "↘" : "↔" }      // against three hours ago
     readonly property real windSpeed: Math.round(_now.windspeed_10m)
     readonly property int windDir: _now.winddirection_10m
     readonly property int code: live ? _now.weathercode : -1        // -1 = nothing is known
@@ -47,6 +48,7 @@ QtObject {
     readonly property bool live: readAt > 0 && !old
     property double readAt: 0
     property bool old: false
+    onOldChanged: if (old && readAt > 0) feed.running = true      // the PC has slept, and the timers with it: ask now, not at the next quarter of an hour
     readonly property string asOf: { var c = _clock(readAt); return dowFr[new Date(c.slice(0, 10) + "T12:00:00").getDay()] + " " + Config.hm(c.slice(11, 16)) }      // when the last answer came
     property Timer ageCheck: Timer { interval: 60000; repeat: true; running: w.readAt > 0; onTriggered: w.tick() }
 
@@ -135,15 +137,15 @@ QtObject {
 
     // for the bar, the lake, the lock and the wallpapers: every 15 min, again a minute after a failure, at once for a new place
     property Timer barTick: Timer {
-        interval: 900000; running: Config.has("curl"); repeat: true; triggeredOnStart: true
+        interval: 900000; running: w.asks; repeat: true; triggeredOnStart: true
         onTriggered: w.feed.running = true
     }
     property Timer retry: Timer { interval: 60000; onTriggered: w.feed.running = true }
     readonly property string where: lat + " " + lon
     onWhereChanged: { _raw = null; readAt = 0; barChange.restart() }      // nothing of the old place under the name of the new one
-    property Timer barChange: Timer { interval: 200; onTriggered: if (Config.has("curl")) w.feed.running = true }
+    property Timer barChange: Timer { interval: 200; onTriggered: if (w.asks) w.feed.running = true }
 
-    function fetch() { tick(); if (!Config.has("curl")) return; feed.running = true; kpFeed.running = true; kpForecastFeed.running = true }
+    function fetch() { tick(); if (!asks) return; feed.running = true; kpFeed.running = true; kpForecastFeed.running = true }
 
     // ── NOAA 3-day Kp outlook — the forecast product is an array of objects
     // {time_tag, kp, observed: "observed"|"estimated"|"predicted", noaa_scale},

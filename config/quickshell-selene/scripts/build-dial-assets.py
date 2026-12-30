@@ -77,9 +77,6 @@ class Canvas:
         ca, sa = math.cos(ang), math.sin(ang)
         return (self.c + self.k * (r * ca - t * sa), self.c + self.k * (r * sa + t * ca))
 
-    def XY(self, x, y):
-        return (self.c + self.k * x, self.c + self.k * y)
-
     def w(self, w):
         return max(1, int(round(w * self.k)))
 

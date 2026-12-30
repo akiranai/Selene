@@ -38,7 +38,7 @@ Singleton {
         if (painted(path) && paintedOnes.indexOf(path) < 0) return
         if (live(path) && !(Config.has("linux-wallpaperengine") && Config.liveWallpaperEnabled)) return
         var m = Object.assign({}, Config.wallpapersByScreen || ({})), r = Object.assign({}, rising), c = Object.assign({}, risen)
-        if (!Object.keys(rising).length) way = Config.wallTransition === "surprise" ? ways[Math.floor(Math.random() * ways.length)] : Config.wallTransition
+        if (!screensFor("*").some(function(s) { return rising[s] })) way = Config.wallTransition === "surprise" ? ways[Math.floor(Math.random() * ways.length)] : Config.wallTransition
         ss.forEach(function(s) {
             delete c[s]
             if (live(path)) { delete r[s]; Quickshell.execDetached([wp.scripts + "apply-live-wallpaper.sh", s, path.slice(3)]) }
@@ -62,7 +62,6 @@ Singleton {
 
     // ── favourites: [{path, palette}] ──
     readonly property var favourites: Config.wallFavs || []
-    function favourite(path) { return favourites.find(function(f) { return f.path === path }) || null }
     // remembers the palette in use now; doing it again updates the palette
     function keep(path) { if (!path) return; Config.wallFavs = favourites.filter(function(f) { return f.path !== path }).concat([{ path: path, palette: Config.activePalette || "" }]); save() }
     function drop(path) { Config.wallFavs = favourites.filter(function(f) { return f.path !== path }); save() }

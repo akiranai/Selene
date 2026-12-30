@@ -10,7 +10,7 @@ wallpaper path). It targets Arch/CachyOS package names; adapt for your distro.
 
 > **Design note — graceful degradation.** Selene detects its optional tools at startup
 > (`command -v`). A missing tool **silently disables just its feature** — the shell still runs.
-> Settings → **Integrations → System tools** shows what was found (gold ●) vs missing (rose ○).
+> Settings → **Profiles and about → Programs Selene uses** shows what was found (gold ●) vs missing (rose ○).
 > So you can start minimal and add tools later.
 
 ---
@@ -61,6 +61,7 @@ Each maps to a visible feature. Missing ones auto-disable (see the note above).
 | `linux-wallpaperengine-git` | live Wallpaper Engine wallpapers |
 | `gammastep` | night-light |
 | `xembed-sni-proxy-standalone-git` (AUR, `xembedsniproxy`) | legacy XEmbed tray icons (Wine/Proton apps) — standalone build, no Plasma needed |
+| `headsetcontrol` | battery of a wireless headset with its own USB dongle, beside the mouse |
 | `7zip` | archive preview / extract in Yazi |
 | `fcitx5` + `fcitx5-mozc` | Japanese input — `Super+Alt+Space` cycles the layouts in `kb_layout` and then 日本語 |
 
@@ -72,15 +73,16 @@ The repo keeps everything under `config/`. Symlink the three trees into place:
 
 ```bash
 REPO=~/Selene/config     # wherever you cloned it
+mkdir -p ~/.config/quickshell
 ln -s "$REPO/quickshell-selene" ~/.config/quickshell/selene
 ln -s "$REPO/selene"            ~/.config/selene
 # Hyprland config — merge or symlink; back up your own first
-ln -s "$REPO/hypr"             ~/.config/hypr
+ln -s "$REPO/hypr"             ~/.config/hypr   # only when ~/.config/hypr is not there (move yours away first)
 ```
 
 `~/.config/selene/selene.json` is created with defaults on first run (and mirrored to `.bak`).
 
-Launch is handled by `hyprland.lua`'s startup block (`qs -c selene -n`, plus hypridle, the
+Launch is handled by `hyprland.lua`'s startup block (`scripts/selene-run.sh`, plus hypridle, the
 wallpaper daemon, clipboard watchers, etc.). To restart the shell safely at any time:
 
 ```bash
@@ -148,7 +150,7 @@ sleeps, or with a monitor plugged in only switches the panel off (`hypr/scripts/
 unlock install `fprintd`, run `fprintd-enroll`; the password keeps working.
 
 **Wallpaper directory** — defaults to `~/Pictures/Wallpapers/Selene/`. Drop images there, or set
-per-monitor wallpapers in Settings → Wallpapers. The directory is auto-created.
+per-monitor wallpapers in Settings → Wallpaper. The directory is auto-created.
 
 **Optional personal touches** (all degrade gracefully if absent):
 - `~/.face` — lock-screen / dashboard avatar image
@@ -162,7 +164,7 @@ per-monitor wallpapers in Settings → Wallpapers. The directory is auto-created
 
 1. `selene-reload.sh` → a bar should appear on each monitor.
 2. `Super+Space` → the launcher opens. `Super+,` → Settings.
-3. Settings → **Integrations → System tools**: verify the tools you installed show gold ●.
+3. Settings → **Profiles and about → Programs Selene uses**: verify the tools you installed show gold ●.
    Anything rose ○ just means that feature is off until you install it.
 4. `Super+G` → Vision → pick a palette to confirm the live re-theme works.
 
@@ -175,10 +177,12 @@ If the bar doesn't appear, check the log: `cat $XDG_RUNTIME_DIR/selene-reload.lo
 The repo's history is linear — updating is a plain pull:
 
 1. `git pull` in your clone.
-2. `./install.sh` again. It's idempotent: it reports newly-required packages, re-wires any
-   config that moved, draws the mouse pointer again if it changed, and offers the optional builds (the
-   hyprimate window-effects plugin). Since the config trees are symlinked into `~/.config`, most changes are live the
-   moment you pull.
+2. `./install.sh` again. It reports newly-required packages and brings the new Hyprland files into `~/.config/hypr`: a file you
+   never changed is replaced, one you changed is merged, and where you and the release changed the same lines yours stay and the
+   installer names them. A copy of how it was is kept beside it. Pull in the clone you already have: it knows which version
+   you had. A new download (a zip, or cloning again) does not, and there the installer asks you instead.
+   It also draws the mouse pointer again if it changed and offers the optional builds. The other config trees are linked, so
+   they are live the moment you pull.
 3. Rebuild hyprimate if you use it: the installer offers it, or manually
    `config/quickshell-selene/scripts/build-hyprimate.sh`.
    (Also required after every Hyprland upgrade — a stale `.so` refuses to load and the shell
@@ -189,6 +193,6 @@ The repo's history is linear — updating is a plain pull:
    apply). Releases can add new generated art, and your themed copies in
    `~/.config/selene/themed-assets/` only pick them up on a regen — until then the new pieces
    would render blank. (Equivalent manual command, from `config/quickshell-selene/`:
-   `O="$HOME/.config/selene/themed-assets" ; for s in build-ui-assets build-decor-assets build-switcher-assets; do SELENE_ASSET_OUT="$O" python3 "scripts/$s.py"; done`)
+   `O="$HOME/.config/selene/themed-assets" ; for s in build-ui-assets build-decor-assets build-switcher-assets build-dial-assets; do SELENE_ASSET_OUT="$O" python3 "scripts/$s.py"; done`)
 6. Sanity-check any time with `~/.config/quickshell/selene/scripts/selene-doctor.sh`
    (headless — verifies tools, shaders, config wiring).

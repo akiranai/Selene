@@ -3,6 +3,7 @@
   - a shader was changed and not baked again (its .qsb asks for other values than its source),
   - the two halves of a pair (X.vert, X.frag) list their values differently: each then reads the other's numbers,
   - a ShaderEffect does not give a value its shader asks for: it is 0 then.
+  - a comment in the middle of a line hides the code behind it: "x = 1.0;   // so and so   fragColor = ..." never writes fragColor.
 Baking: qsb --glsl "100es,120,150" --hlsl 50 --msl 12 -O -o X.qsb X   (cosmic-backdrop and others: see docs/MODULES/shaders.md)"""
 import json, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -49,7 +50,10 @@ if Path(QSB).exists():
             if own != has[0] or set(has[1]) - set(want[n][1]):
                 diff = [m for _, m in own if m not in [x for _, x in has[0]]] or [x for _, x in has[0] if x not in [m for _, m in own]] or ["another order or another kind"]
                 bad.append(f"shaders/{n}: changed but not baked again ({', '.join(diff[:4])})")
-for f in sorted([*root.glob("*.qml"), *root.glob("overlays/*.qml"), *root.glob("bar/*.qml")]):
+for f in sorted((root / "shaders").glob("*.*")):
+    if f.suffix in (".frag", ".vert", ".glsl"):
+        bad += [f"shaders/{f.name}:{i}: there is code behind the comment" for i, l in enumerate(f.read_text().splitlines(), 1) if re.search(r"//.*\w\s*[-+*/]?=[^=].*;\s*$", l)]
+for f in sorted([*root.glob("*.qml"), *root.glob("overlays/**/*.qml"), *root.glob("bar/*.qml")]):
     if f.name.startswith("dev-"):
         continue
     text = f.read_text()

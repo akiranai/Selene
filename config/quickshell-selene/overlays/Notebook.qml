@@ -11,6 +11,7 @@ PanelWindow {
     id: root
     visible: panel.there
     onVisibleChanged: if (!visible) NotebookState.tidy()
+    Component.onDestruction: NotebookState.leave()
     property bool shown: false
     property bool gave: false        // made room for another window: its card goes at once
     color: "transparent"
@@ -64,7 +65,8 @@ PanelWindow {
         said = null
         if (g.list === "notes") { pick(g.items[0][1].id); page.forceActiveFocus() } else { field.take(); mark(g.items[0][0], true) }
     }
-    Connections { target: NotebookState; function onSorted() { var i = todo.currentIndex; if (i >= 0) todo.currentIndex = i } }      // the light stays, the row goes
+    Connections { target: NotebookState; function onSorted() { var i = todo.currentIndex; if (i >= 0) todo.currentIndex = i }      // the light stays, the row goes
+        function onRenewed() { if (panel.there) root.renew() } }
 
     // ── notes ──
     readonly property int at: NotebookState.notes.findIndex(function(n) { return n.id === root.note })
@@ -78,6 +80,12 @@ PanelWindow {
     function step(d) { var n = NotebookState.notes[at + d]; if (n) pick(n.id) }
     function load() { read = ""; var n = NotebookState.find("notes", note); page.text = n ? n.text : ""; read = n ? note : ""; page.cursorPosition = page.length; flick.contentY = 0 }
     PageTurn { id: turn; onSwap: root.load() }
+    // the page shows what the file says now: else the next key would write the words from before over the new ones
+    function renew() {
+        var c = page.cursorPosition, here = page.activeFocus; turn.now(); if (at < 0) note = NotebookState.notes.length ? NotebookState.notes[0].id : ""
+        var n = NotebookState.find("notes", note), same = read === note; if (same && (!n || n.text === page.text)) return
+        load(); if (same) page.cursorPosition = Math.min(c, page.length); if (here && !note) field.take()
+    }
     function fresh() {
         finish(); page.forceActiveFocus(); turn.now()
         if (read !== "" && !page.text.trim()) return           // there is an empty one already

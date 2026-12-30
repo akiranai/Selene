@@ -10,7 +10,7 @@ angular distance, for SkyChart's faint Canvas layer.
 Usage: python3 scripts/gen-star-catalog.py
 Source: http://tdc-www.harvard.edu/catalogs/bsc5.dat.gz
 """
-import gzip, io, math, re, sys, urllib.request, pathlib
+import gzip, math, re, urllib.request, pathlib
 
 LIMIT = 4.5
 DEDUPE_DEG = 0.3

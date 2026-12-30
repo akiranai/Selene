@@ -51,7 +51,6 @@ PanelFrame 1.0 PanelFrame.qml
 ArcanumPreview 1.0 ArcanumPreview.qml
 CardGlint 1.0 CardGlint.qml
 DiscSurge 1.0 DiscSurge.qml
-DecorDivider 1.0 DecorDivider.qml
 GlowBloom 1.0 GlowBloom.qml
 singleton HistoryStore 1.0 HistoryStore.qml
 BatteryCard 1.0 BatteryCard.qml
@@ -60,12 +59,10 @@ Cascade 1.0 Cascade.qml
 IdleBob 1.0 IdleBob.qml
 HoverLift 1.0 HoverLift.qml
 Stardust 1.0 Stardust.qml
-WeatherFX 1.0 WeatherFX.qml
 singleton NetState 1.0 ../NetState.qml
 singleton Ornaments 1.0 ../Ornaments.qml
 Engraved 1.0 Engraved.qml
 Glint 1.0 Glint.qml
-MoonMark 1.0 MoonMark.qml
 EngravedTitle 1.0 EngravedTitle.qml
 singleton CaptureState 1.0 CaptureState.qml
 Capture 1.0 Capture.qml
@@ -89,6 +86,7 @@ HintLine 1.0 HintLine.qml
 LockFarewell 1.0 LockFarewell.qml
 LockLogin 1.0 LockLogin.qml
 LockSlips 1.0 LockSlips.qml
+LockLayout 1.0 LockLayout.qml
 LockLife 1.0 LockLife.qml
 singleton LockNature 1.0 LockNature.qml
 Moonrise 1.0 Moonrise.qml
@@ -118,6 +116,8 @@ singleton ScreenFilter 1.0 ../ScreenFilter.qml
 PointerSense 1.0 PointerSense.qml
 LightTurn 1.0 LightTurn.qml
 Lighter 1.0 Lighter.qml
+StepOnly 1.0 StepOnly.qml
+Watched 1.0 Watched.qml
 PaintedLake 1.0 PaintedLake.qml
 VisionNight 1.0 VisionNight.qml
 Sheet 1.0 Sheet.qml

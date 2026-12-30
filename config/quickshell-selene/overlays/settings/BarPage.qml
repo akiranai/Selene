@@ -22,13 +22,14 @@ Column {
     ToggleRow { key: "barClockSeconds"; label: Config.t("control.barClockSeconds") }
 
     Head { text: Config.t("control.barLook") }
+    PickRow { key: "barShape"; shown: Ornaments.engraved; label: Config.t("control.barShape"); hint: Config.t("control.barShapeHint"); options: [{ key: "line", label: Config.t("control.barShapeLine") }, { key: "panes", label: Config.t("control.barShapePanes") }] }
     SliderRow { key: "barAlpha"; label: Config.t("hypr.bar"); hint: Config.t("control.solidHint"); from: 0.1; to: 1; step: 0.01; shows: 100; suffix: " %" }
     SliderRow { key: "barSheen"; label: Config.t("control.barSheen"); shows: 100; suffix: " %" }
     SliderRow { key: "barSheenSpeed"; live: Config.barSheen > 0; label: Config.t("control.barSheenSpeed"); to: 2; suffix: "×" }
 
     Head { text: Config.t("control.moonTitle") }
     SliderRow { key: "moonGlow"; label: Config.t("control.moonGlow"); shows: 100; suffix: " %" }
-    SliderRow { key: "moonHaloSpeed"; label: Config.t("control.moonHaloSpeed"); from: 0.5; to: 2; suffix: "×" }
+    SliderRow { key: "moonHaloSpeed"; live: Config.moonGlow > 0; label: Config.t("control.moonHaloSpeed"); from: 0.5; to: 2; suffix: "×" }
     ToggleRow { key: "barPulse"; live: Config.has("cava"); label: Config.t("control.barPulse"); hint: Config.t("control.barPulseHint") }
     SliderRow { key: "moonPulse"; live: Config.barPulse && Config.has("cava"); label: Config.t("control.moonPulse"); to: 2; suffix: "×" }
     ColorPick { key: "moonGlowColor"; label: Config.t("control.moonGlowColor") }

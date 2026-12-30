@@ -13,7 +13,7 @@ All `pragma Singleton`, registered in the qmldirs. Root directory unless noted.
 | `SkyHours.qml` | The sky's nine hours: each surface's colour, stars and aurora | — |
 | `SeleneSyncState.qml` | Bridge to the SeleneSync lights app | its socket, only with `Config.barSync` |
 | `Laptop.qml` | Battery, warnings, power profile, charge limit, keyboard light; `present` is false on a desktop. `SELENE_FAKE_BATTERY=37` pretends | UPower events; `laptop` IPC |
-| `Devices.qml` | Microphone and camera in use, wireless device batteries | PipeWire, UPower |
+| `Devices.qml` | Microphone and camera in use, batteries of wireless mouse, keyboard and headset | PipeWire, `scripts/devices.sh`, BlueZ |
 | `ClaudeState.qml` | Claude sessions on this PC: working, waiting, done | `scripts/claude-sessions.sh` (status files only, never the keys) |
 | `HiddenState.qml` | Windows tucked away on special workspaces | Hyprland |
 | `DriveState.qml` | USB drives and cards: notice, open, remove | `scripts/drives.sh` (udisks) |
@@ -28,7 +28,7 @@ All `pragma Singleton`, registered in the qmldirs. Root directory unless noted.
 | `SlowPhase.qml` (a type, not a singleton) | A phase stepped by `Motion.ambientTick`: `p` 0→1, `wave` 0→1→0. Use it for anything on the bar that never ends | — |
 | `ModalState.qml` | Exclusive-modal tracker (`active`), ambience channels `parX/parY/pulse/dawn`, open/close chimes | — |
 | `CarouselManager.qml` | Carousel order + signature colors, swap choreography (progress / sweep / settle clocks) | `qs ipc` toggle at 32% of swap |
-| `Effects.qml` | Cursor position (`cx/cy`), `gamesActive` quiet-mode, `windowOpened` signal | 20Hz `hyprctl cursorpos` loop (trail-gated, exits on hyprctl failure); one-shot `hyprctl -j clients` per window-open |
+| `Effects.qml` | Cursor position (`cx/cy`), `gamesActive` quiet-mode, `windowOpened` signal | `scripts/cursor-poll.py`, up to 144 times a second, only while a trail is on; one-shot `hyprctl -j clients` per window-open |
 | `Workspaces.qml` | Live Hyprland workspace state, focus dispatch | Instantiator observers (reactive) |
 | `Sounds.qml` | UI chimes via `pw-play` (90ms tick rate-limit) | startup sound-dir scan |
 | `SleepTimerState.qml` | Power-menu countdown → `systemctl suspend/poweroff` (tick re-checks `armed`) | 1s tick while armed |

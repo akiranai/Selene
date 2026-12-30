@@ -21,11 +21,10 @@ Item {
     // a photograph fills the glass, an icon stands in it
     readonly property bool face: picture !== "" && !/^image:\/\/icon\/|\/(icons|pixmaps)\/|\.svg$/i.test(picture) && photo.status !== Image.Error
     readonly property string name: {
-        var m = /^image:\/\/icon\/([^?]+)/.exec(picture); if (m && !face) return decodeURIComponent(m[1])
-        if (picture !== "" && !m) return picture
+        var own = picture.replace(/^image:\/\/icon\//, ""); if (own !== "") return own        // as the sender wrote it
         var who = desk || app, e = who === "" ? null : DesktopEntries.heuristicLookup(who); return e && e.icon ? "" + e.icon : icon      // (it finds something for "" too)
     }
-    readonly property string url: name === "" ? "" : /^(file:|image:)/.test(name) ? name : name[0] === "/" ? "file://" + name : Config.iconUrl(name)
+    readonly property string url: name === "" ? "" : /^(file:|image:)/.test(name) ? name : name[0] === "/" ? Config.fileUrl(name) : Config.iconUrl(name)
     readonly property bool finding: name !== "" && url === "" && !(name in Config.iconCache)      // the finder is still looking: no sign that is replaced a moment later
     width: 84 * radius / 26; height: width
     readonly property alias ink: moon.defaultInk
@@ -41,7 +40,7 @@ Item {
     ClippingRectangle {
         anchors.centerIn: parent; width: 2 * seat.radius - 3; height: width; radius: width / 2
         color: "transparent"; visible: seat.face
-        Image { id: photo; anchors.fill: parent; source: /^image:\/\/icon\//.test(seat.picture) ? "" : seat.picture[0] === "/" ? "file://" + seat.picture : seat.picture
+        Image { id: photo; anchors.fill: parent; source: /^image:\/\/icon\//.test(seat.picture) ? "" : seat.picture[0] === "/" ? Config.fileUrl(seat.picture) : seat.picture
                 sourceSize: Qt.size(96, 96); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true; mipmap: true }
     }
 }

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # check-screens.sh - screens.py with a stand-in Hyprland and a stand-in timer: no real screen is touched.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT; bad=0
-mkdir -p "$t/bin" "$t/run" "$t/conf"; export T="$t" PATH="$t/bin:$PATH" XDG_RUNTIME_DIR="$t/run" SELENE_SCREENS_DIR="$t/conf" SELENE_SCREENS_WAIT=0
+mkdir -p "$t/bin" "$t/run" "$t/conf"; export T="$t" PATH="$t/bin:$PATH" XDG_RUNTIME_DIR="$t/run" SELENE_SCREENS_DIR="$t/conf" SELENE_SCREENS_WAIT=0 HYPRLAND_INSTANCE_SIGNATURE=here
 cat > "$t/bin/hyprctl" <<'F'
 #!/usr/bin/env python3
-# keeps a list of screens and obeys hl.monitor
+# keeps a list of screens and obeys hl.monitor; like the real one it still tells the old state right after an eval, to the program that sent it
 import json, os, re, sys
-p = os.environ["T"] + "/mons"; l = json.load(open(p))
-if sys.argv[1] == "monitors": print(json.dumps(l)); sys.exit()
+p = os.environ["T"] + "/mons"; l = json.load(open(p)); late = os.environ["T"] + "/late-%d" % os.getppid()
+if sys.argv[1] == "monitors": print(open(late).read() if os.path.exists(late) else json.dumps(l)); sys.exit()
 def rules():
     try: o = open(os.environ["SELENE_SCREENS_DIR"] + "/screen-order").read().split()
     except OSError: o = ["DP-1", "eDP-1"]
@@ -16,6 +16,7 @@ if sys.argv[1] == "workspacerules": print(json.dumps(rules())); sys.exit()
 if sys.argv[1] == "workspaces": print('[{"id":1,"monitor":"DP-1"},{"id":12,"monitor":"eDP-1"},{"id":3,"monitor":"eDP-1"},{"id":-98,"monitor":"DP-1"}]'); sys.exit()
 if sys.argv[1] in ("reload", "dispatch"): open(os.environ["T"] + "/did", "a").write(" ".join(sys.argv[1:]) + "\n"); sys.exit()
 open(os.environ["T"] + "/did", "a").write(sys.argv[2] + "\n")
+open(late, "w").write(json.dumps(l))
 for b in re.findall(r"hl\.monitor\(\{(.*?)\}\)", sys.argv[2]):
     v = {k: s or n for k, s, n in re.findall(r'(\w+) = (?:"([^"]*)"|([^,\s]+))', b)}
     m = next(m for m in l if m["name"] == v["output"]); m["disabled"] = v.get("disabled") == "true"
@@ -83,9 +84,27 @@ F
 ok "its own is empty: the key finds the guest" "$(W 5 1; W 21 1)" $'"21"\n"1"'
 ok "its own has windows: that first, then on"  "$(W 5 2; W 2 2; W 22 2; W 32 2)" $'"2"\n"22"\n"32"\n"2"'
 ok "no guest there, or moving a window: as before" "$(W 5 3; W 5 1 move)" $'"3"\n"1"'
-echo x > "$t/run/selene-lid-panel"; hyprctl eval 'hl.monitor({ output = "eDP-1", disabled = true })'
+echo x > "$t/run/selene-lid-panel-here"; hyprctl eval 'hl.monitor({ output = "eDP-1", disabled = true })'
 ok "the lid is shut: the panel stays off"      "$(s apply; now .on)" "[false,true]"
-rm "$t/run/selene-lid-panel"
+ok "the lid of a Hyprland that is gone"        "$(HYPRLAND_INSTANCE_SIGNATURE=next s apply; now .on)" "[true,true]"
+rm "$t/run/selene-lid-panel-here"
+# a screen comes or goes while something is tried
+fresh() { rm -f "$t"/conf/screens.* "$t/run/selene-screens-trial.json" "$t/timer"; }
+A=$(M DP-1 Big 1 3440 1440 0); P=$(M eDP-1 Panel 0 1920 1080 0); B=$(M DP-2 Small 2 1920 1080 3440 | jq -c '.disabled=true')
+fresh; plug "$A" "$B"; change '.[1].on=true' > /dev/null; plug "$(jq -c '.[1]' "$t/mons")"
+ok "the only screen left was off before: it stays on" "$(s apply; now .on; s revert; now .on)" $'[true]\n[true]'
+fresh; plug "$P" "$BIG"; change '.[0].scale=1.5|.[1].x=1280' > /dev/null; s keep; plug "$P"; s apply; change '.[0].scale=1.5' > /dev/null
+plug "$(jq -c '.[0]' "$t/mons")" "$BIG"; s apply; cp "$t/mons" "$t/tried"; cp "$t/run/selene-screens-trial.json" "$t/open"
+ok "one plugged in: refused, and it goes back"  "$(s keep 2>&1; ls "$t/run/selene-screens-trial.json" "$t/timer" 2>/dev/null)" "the screens have changed, look again"
+ok "then the layout kept for both is used"     "$(now '[.scale+0,.x]')" '[[1.5,0],[1,1280]]'
+cp "$t/tried" "$t/mons"; cp "$t/open" "$t/run/selene-screens-trial.json"
+ok "the same when it goes back by itself"      "$(s revert; now '[.scale+0,.x]')" '[[1.5,0],[1,1280]]'
+C=$(M DP-3 Other 3 2560 1440 1280); plug "$P"; s apply; change '.[0].scale=1.5' > /dev/null; plug "$(jq -c '.[0]' "$t/mons")" "$C"; s apply
+ok "never seen together: what was tried goes"  "$(s revert; now '[.on,.scale+0]')" '[[true,1],[true,1]]'
+fresh; plug "$P" "$A"; change '.[0].on=false' > /dev/null; s keep; HYPRLAND_INSTANCE_SIGNATURE=ended change '.[1].scale=1.5' > /dev/null
+plug "$(jq -c '.[0]' "$t/mons")"
+ok "Hyprland ended during a try: that try is over" "$(HYPRLAND_INSTANCE_SIGNATURE=next s apply; now .on)" "[true]"
+fresh; plug "$PANEL" "$BIG"; change '.[1].y=10' > /dev/null; s keep
 echo '{broken' > "$t/conf/screens.json"
 ok "an unreadable file is put aside"           "$(s apply; ls "$t/conf" | paste -sd' ')" "screens.json.unreadable screens.lua"
 bash "$here/js-check.sh" "$here/../screens-logic.js" <<'J' || bad=1

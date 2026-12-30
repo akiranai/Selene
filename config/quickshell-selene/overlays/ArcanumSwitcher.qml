@@ -105,6 +105,7 @@ PanelWindow {
         var at = stay ? list.indexOf(wins[selected]) : list.length > 1 && list[0] === ToplevelManager.activeToplevel ? 1 : 0
         wins = list
         selected = at >= 0 ? at : Math.max(0, Math.min(selected, list.length - 1))
+        selWin = wins[selected] || null
         deal()
     }
     // shared phase clock for the card-life shader (traveling rim light + haze).
@@ -226,15 +227,16 @@ PanelWindow {
     // beside all windows none would have it: the last used one of the same space gets it (that may be a scratch space).
     property var from: null
     function lastOn(space) { return space ? mruOrdered().find(function(w) { var h = _handle(w); return !!h && h.workspace === space }) : undefined }
-    // called again before the choice is handed over: that first
+    PointerSense { id: ptr }
+    // called again before the choice is handed over: that first. Closed after that call: it stays closed
     property bool recall: false
-    Timer { id: recallTimer; interval: 80; onTriggered: { root.recall = false; root.open() } }
+    Timer { id: recallTimer; interval: 80; onTriggered: if (root.recall) { root.recall = false; root.open() } }
     // exit choreography: cards sink/fade staggered under the eclipse (set before closeAnim)
     property bool closingCards: false
     function open() {
         if (!mruOrdered().length) return
         var back = closeAnim.running          // called back while leaving: on from what is seen
-        closeAnim.stop(); eclipseGlow = 0; leaving = false; scope = "all"; held = true; heldTimer.stop(); bye = []
+        closeAnim.stop(); eclipseGlow = 0; leaving = false; ptr.reset(); scope = "all"; held = true; heldTimer.stop(); bye = []
         ModalState.requestOpen("switcher")
         var h = _handle(ToplevelManager.activeToplevel); from = h ? h.workspace : null
         refresh(false)
@@ -248,6 +250,7 @@ PanelWindow {
         focusItem.forceActiveFocus()
     }
     function close() {
+        recall = false
         if (closeAnim.running) return
         confirmHold.stop(); confirmPending = false
         ModalState.released("switcher")
@@ -256,7 +259,7 @@ PanelWindow {
         if (Motion.on) { closingCards = true; closeAnim.restart() }
         else { prog = 0; gone() }
     }
-    function gone() { visible = false; deck = []; wins = []; winOf = ({}) }
+    function gone() { visible = false; deck = []; wins = []; selWin = null; winOf = ({}) }
     // The shortcut is also the key that goes on: with logo still held from the opening, Tab means "next".
     // Once logo was let go, the shortcut closes, and while the switcher leaves it calls it back.
     property bool held: false
@@ -268,19 +271,24 @@ PanelWindow {
         else close()
     }
     property int way: 1            // the side the choice went to: 1 right, -1 left
-    function choose(i) { way = rel(i) < 0 ? -1 : 1; selected = i }
-    function step(d) { if (wins.length < 2) return; way = d; selected = (selected + d + wins.length) % wins.length }
+    readonly property bool decided: confirmPending || leaving      // from here on neither wheel nor mouse changes the choice
+    function choose(i) { if (decided) return; way = rel(i) < 0 ? -1 : 1; selected = i }
+    function step(d) { if (decided || wins.length < 2) return; way = d; selected = (selected + d + wins.length) % wins.length }
     property real wheel: 0
     function roll(y) { wheel += y; while (Math.abs(wheel) >= 120) { var d = wheel > 0 ? -1 : 1; wheel += d * 120; step(d) } }
     // Wayland activate() does NOT cross workspaces on Hyprland (focus_on_activate off) — dispatch a real focus on the
     // window's address so the view follows the selection; activate() is the fallback.
     function goTo(w) {
-        var h = w ? _handle(w) : null, address = h && h.address ? h.address.replace(/^0x/, "") : ""
-        _goto = !w ? null : address ? function() { Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({window=\"address:0x" + address + "\"})"]) }
+        var h = w ? _handle(w) : null, address = h && h.address ? h.address : ""
+        _goto = !w ? null : address ? function() { Workspaces.goWindow(address) }
                                     : function() { w.activate() }
         gotoTimer.restart()
     }
-    function handOver() { goTo(wins[selected]); close() }
+    function handOver() {
+        var w = wins[selected], again = recall
+        goTo(ToplevelManager.toplevels.values.indexOf(w) < 0 ? null : w); close()      // it may have ended meanwhile: then as if nothing was chosen
+        recall = again
+    }
     // confirm ceremony: the chosen crystal ERUPTS (rim flare + tall plume + spark
     // shower via the shader's flash path) for a beat before the focus lands
     signal confirmErupt()
@@ -288,7 +296,7 @@ PanelWindow {
     property bool confirmPending: false
     Timer { id: confirmHold; interval: !root.painted ? 180 : 330; onTriggered: root.handOver() }
     function confirm() {
-        if (confirmPending || leaving) return
+        if (decided) return
         if (Motion.on && wins.length) { confirmPending = true; confirmErupt(); confirmHold.restart() } else handOver()
     }
 
@@ -301,7 +309,9 @@ PanelWindow {
         }
     }
 
-    readonly property var selWin: wins.length && wins[selected] ? wins[selected] : null
+    // the chosen window, set when list and choice both have changed: in between a neighbour would light up and the title turn
+    property var selWin: null
+    onSelectedChanged: selWin = wins[selected] || null
 
     // shared ambience: pointer parallax (read by CosmicBackdropWindow for the deep-sky drift)
     readonly property real parNX: parHover.hovered ? (parHover.point.position.x / width - 0.5) * 2 : 0
@@ -315,6 +325,7 @@ PanelWindow {
         opacity: root.prog
         HoverHandler { id: parHover; enabled: root.visible && Motion.on }
         Keys.onReleased: function(e) { if (logo(e.key)) heldTimer.restart() }
+        function digit(e) { var at = e.nativeScanCode - 9; return e.key >= Qt.Key_0 && e.key <= Qt.Key_9 ? e.key - Qt.Key_0 : at >= 1 && at <= 10 ? at % 10 : -1 }      // the number row by its place: & é " on a Belgian keyboard
         function logo(k) { return k === Qt.Key_Super_L || k === Qt.Key_Super_R || k === Qt.Key_Meta }
         Keys.onPressed: function (e) {
             if (logo(e.key)) root.held = false
@@ -327,8 +338,8 @@ PanelWindow {
             else if (e.key === Qt.Key_W) { root.setScope("workspace"); e.accepted = true }
             else if (e.key === Qt.Key_Backtab || e.key === Qt.Key_Left || e.key === Qt.Key_Tab && (e.modifiers & Qt.ShiftModifier)) { root.step(-1); e.accepted = true }
             else if (e.key === Qt.Key_Tab || e.key === Qt.Key_Right) { root.step(1); e.accepted = true }
-            else if (e.key >= Qt.Key_1 && e.key <= Qt.Key_9) {
-                var k = e.key - Qt.Key_1
+            else if (digit(e) > 0) {
+                var k = digit(e) - 1
                 if (k < root.wins.length) { root.choose(k); root.confirm() }
                 e.accepted = true
             }
@@ -352,7 +363,7 @@ PanelWindow {
             layer.enabled: Config.skyBlur("switcher") > 0.005
             layer.effect: MultiEffect { blurEnabled: true; blur: Config.skyBlur("switcher"); blurMax: 48 }
             Loader {
-                anchors.fill: parent
+                anchors.fill: parent; active: !root.painted
                 sourceComponent: /\.gif(\?|$)/i.test(parent.skyUrl) ? swSkyGif : swSkyStill
             }
             Component {
@@ -370,7 +381,7 @@ PanelWindow {
             Image {
                 id: galaxyArms
                 visible: !root.painted && Config.skyImage("switcher").toString().indexOf("switcher-sky.png") >= 0
-                source: Config.assetUrl("switcher/galaxy-arms.png")
+                source: root.painted ? "" : Config.assetUrl("switcher/galaxy-arms.png")
                 width: parent.width * 0.34; height: width
                 sourceSize: Qt.size(550, 550)
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -383,7 +394,7 @@ PanelWindow {
                     Scale    { origin.x: galaxyArms.width / 2; origin.y: galaxyArms.height / 2; yScale: 0.34 }
                 ]
                 NumberAnimation on spin { from: 0; to: 360; duration: 120000
-                    loops: Animation.Infinite; running: root.visible && Motion.on }
+                    loops: Animation.Infinite; running: root.visible && Motion.on && !root.painted }
             }
         }
         // user-adjustable tint over the panorama (Settings ▸ Surfaces ▸ Ciels) — uniform
@@ -465,11 +476,11 @@ PanelWindow {
                 property color hot: root.fire[1]
             }
             Repeater {      // solid planets, each turning; the far ones sink into the sky
-                // d = globe size, k = kind, t = turn time (s), far = 0..1
-                model: [ {x: 0.205, y: 0.93, d: 250, v: 1.0, k: 1, ring: 0, far: 0.0, t: 260, tilt: 0.35},
-                         {x: 0.845, y: 0.77, d: 124, v: 0.6, k: 1, ring: 0, far: 0.1, t: 200, tilt: -0.42},
-                         {x: 0.735, y: 0.875, d: 40, v: 0.4, k: 1, ring: 0, far: 0.0, t: 190, tilt: 0.2},
-                         {x: 0.115, y: 0.32, d: 46, v: 0.3, k: 1, ring: 0, far: 0.45, t: 220, tilt: 0.1} ]
+                // d = globe size, t = turn time (s), far = 0..1
+                model: [ {x: 0.205, y: 0.93, d: 250, v: 1.0, far: 0.0, t: 260, tilt: 0.35},
+                         {x: 0.845, y: 0.77, d: 124, v: 0.6, far: 0.1, t: 200, tilt: -0.42},
+                         {x: 0.735, y: 0.875, d: 40, v: 0.4, far: 0.0, t: 190, tilt: 0.2},
+                         {x: 0.115, y: 0.32, d: 46, v: 0.3, far: 0.45, t: 220, tilt: 0.1} ]
                 ShaderEffect {
                     required property var modelData
                     required property int index
@@ -479,11 +490,9 @@ PanelWindow {
                     y: root.height * modelData.y - width / 2 - ModalState.parY * 10 * modelData.v + Math.cos(root.sceneTime * 0.06 + index * 2.3) * 14 * modelData.v
                     fragmentShader: Qt.resolvedUrl("../shaders/dark-world.frag.qsb")
                     property real sz: width
-                    property real ext: modelData.ring > 0 ? 2.1 : 1.3
+                    property real ext: 1.3
                     property real turn: root.sceneTime * 6.2831853 / modelData.t
                     property real seed: 3.7 + index * 5.3
-                    property real kind: modelData.k
-                    property real ring: modelData.ring
                     property real tilt: modelData.tilt
                     property real dist: modelData.far
                     property color deep: root.skyc[0]
@@ -512,7 +521,7 @@ PanelWindow {
             anchors.bottom: parent.bottom
             width: root.width * 1.1; height: width * 0.3
             visible: !root.painted
-            source: Config.assetUrl("switcher/horizon.png")
+            source: root.painted ? "" : Config.assetUrl("switcher/horizon.png")
             fillMode: Image.Stretch
             smooth: true; asynchronous: true
             opacity: 0.7
@@ -533,7 +542,7 @@ PanelWindow {
                 width: modelData.w; height: width * 0.615
                 x: root.width * modelData.fx - width / 2
                 y: root.height * modelData.fy - height / 2
-                source: Config.assetUrl("switcher/" + modelData.src)
+                source: root.painted ? "" : Config.assetUrl("switcher/" + modelData.src)
                 opacity: modelData.o
                 smooth: true; asynchronous: true
                 transform: Translate {
@@ -542,7 +551,7 @@ PanelWindow {
                     y: Math.sin(p + index * 2.6) * 6 - ModalState.parY * 5
                     Behavior on x { enabled: Motion.on; NumberAnimation { duration: 140 } }
                     NumberAnimation on p { from: 0; to: 6.2831853; duration: 18000 + index * 5000
-                        loops: Animation.Infinite; running: root.visible && Config.animations }
+                        loops: Animation.Infinite; running: root.visible && Config.animations && !root.painted }
                 }
             }
         }
@@ -556,7 +565,7 @@ PanelWindow {
                 width: modelData.r; height: width
                 x: root.width * modelData.fx - width / 2
                 y: root.height * modelData.fy - width / 2
-                source: Config.assetUrl("switcher/world.png")
+                source: root.painted ? "" : Config.assetUrl("switcher/world.png")
                 rotation: index * 20 - 30   // vary the lit limb a little, but keep it skyward
                 opacity: modelData.o
                 smooth: true; mipmap: true
@@ -569,7 +578,7 @@ PanelWindow {
                     y: Math.sin(p + index * 2.1) * 7 - ModalState.parY * pf * 0.6
                     Behavior on x { enabled: Motion.on; NumberAnimation { duration: 140 } }
                     NumberAnimation on p { from: 0; to: 6.2831853; duration: 14000 + index * 4000
-                        loops: Animation.Infinite; running: root.visible && Config.animations }
+                        loops: Animation.Infinite; running: root.visible && Config.animations && !root.painted }
                 }
             }
         }
@@ -635,7 +644,7 @@ PanelWindow {
                 y: root.height * ((index * 0.381966 + 0.07) % 0.85) + Math.cos(ph + index) * 16
                 opacity: 0.25 + 0.5 * Math.abs(Math.sin(ph + index * 1.3))
                 NumberAnimation on ph { from: 0; to: 6.2831853; duration: 12000 + (index % 5) * 2600
-                    loops: Animation.Infinite; running: root.visible && Motion.on }
+                    loops: Animation.Infinite; running: root.visible && Motion.on && !root.painted }
             }
         }
 
@@ -714,7 +723,7 @@ PanelWindow {
                     }
                     NumberAnimation { id: arcFlight; target: arcPulse; property: "p"; from: 0; to: 1; duration: 2600 }
                     Timer {
-                        running: root.visible && Motion.on
+                        running: root.visible && Motion.on && !root.painted
                         repeat: true
                         interval: 6000 + Math.random() * 8000
                         onTriggered: { interval = 6000 + Math.random() * 8000; arcFlight.restart() }
@@ -862,7 +871,7 @@ PanelWindow {
                         Connections { target: card.gone ? null : card.win; function onTitleChanged() { card.look() } function onAppIdChanged() { card.look() } }
                         onGoneChanged: if (gone) { keep(); appear.stop(); burstAnim.restart() } else { burstAnim.stop(); mend.restart() }
                         NumberAnimation { id: mend; target: card; property: "burstP"; to: 0; duration: 200; easing.type: Easing.OutCubic }
-                        readonly property bool sel: !gone && at === root.selected
+                        readonly property bool sel: !gone && win === root.selWin
                         readonly property bool bye: root.bye.indexOf(win) >= 0      // asked to close
                         onByeChanged: if (bye) cardShot.scheduleUpdate()
                         property bool still: false                                  // the last picture stays, and becomes dust with the card
@@ -1092,7 +1101,7 @@ PanelWindow {
                             Image {
                                 anchors.fill: parent
                                 anchors.margins: -Math.round(parent.width * 0.26)
-                                source: Config.assetUrl("switcher/crystal-card.png")
+                                source: root.painted ? "" : Config.assetUrl("switcher/crystal-card.png")
                                 fillMode: Image.Stretch
                                 sourceSize: Qt.size(237, 456)
                                 smooth: true; mipmap: true; asynchronous: true
@@ -1102,7 +1111,7 @@ PanelWindow {
                             Image {
                                 anchors.fill: parent
                                 anchors.margins: -Math.round(parent.width * 0.26)
-                                source: Config.assetUrl("switcher/crystal-card-focused.png")
+                                source: root.painted ? "" : Config.assetUrl("switcher/crystal-card-focused.png")
                                 fillMode: Image.Stretch
                                 sourceSize: Qt.size(237, 456)
                                 smooth: true; mipmap: true; asynchronous: true
@@ -1368,7 +1377,6 @@ PanelWindow {
                             property real birth: card.birthP
                             property real burst: card.burstP
                             property real seed: 3.1 + card.seed * 2.7
-                            property real time: root.skyTime
                             property real hh: frameArea.height / Math.max(1, frameArea.width) / 2
                             property point org: Qt.point(1.0, 1.2 + hh)
                             property point span: Qt.point(2.0, 2 * hh + 1.55)
@@ -1397,8 +1405,10 @@ PanelWindow {
                             anchors.fill: parent; hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             enabled: !card.gone
-                            onEntered: if (!root.painted) root.selected = card.at      // cards move to the middle: hovering must not turn them
-                            onClicked: if (!root.confirmPending) { root.choose(card.at); root.confirm() }
+                            function hover(x, y) { if (!root.painted && !root.decided && ptr.moved(this, x, y)) root.selected = card.at }      // painted cards move to the middle: hovering must not turn them
+                            onEntered: hover(mouseX, mouseY)
+                            onPositionChanged: function(e) { hover(e.x, e.y) }
+                            onClicked: { root.choose(card.at); root.confirm() }
                         }
                     }
                 }
@@ -1421,7 +1431,7 @@ PanelWindow {
                 Image { anchors.fill: parent; source: Config.assetUrl("switcher/sparkle.png"); sourceSize: Qt.size(22, 22); smooth: true }
                 NumberAnimation { id: filFlight; target: filamentPulse; property: "p" }
                 Timer {
-                    running: root.visible && Motion.on && root.wins.length > 1
+                    running: root.visible && Motion.on && !root.painted && root.wins.length > 1
                     repeat: true
                     interval: 8000 + Math.random() * 8000
                     onTriggered: {
@@ -1453,7 +1463,6 @@ PanelWindow {
                     property real by: root.midY - rowWrap.y + to.y
                     Behavior on bx { enabled: comet.flies; NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }      // another card is chosen while they fly
                     Behavior on by { enabled: comet.flies; NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }
-                    readonly property real side: rel === 0 ? 1.0 : Math.sign(to.x)
                     readonly property real cx: ax + (bx - ax) * 0.06
                     readonly property real cy: by - 90 * root.sizeK
                     x: Math.min(ax, bx, cx) - 90; y: Math.min(ay, by, cy) - 90
@@ -1574,7 +1583,7 @@ PanelWindow {
                 HoverHandler { id: chipH }
                 MouseArea {
                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                    onClicked: root.selected = Math.max(0, Math.min(root.wins.length - 1, root.selected + parent.parent.modelData * 5))
+                    onClicked: if (!root.decided) root.selected = Math.max(0, Math.min(root.wins.length - 1, root.selected + modelData * 5))
                 }
             }
         }

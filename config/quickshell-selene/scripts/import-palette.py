@@ -14,7 +14,7 @@ Output shape:
 Selene's 15 theme tokens (see Theme.qml): void, midnight, indigo, nebula, astral,
 magenta, crystal, cyan, starlight, gold, deepgold, moonstone, rose, teal, aurora.
 """
-import sys, os, json, colorsys
+import sys, os, re, json, colorsys
 
 # Selene built-in defaults - used as fallbacks so an imported theme is always complete.
 DEFAULTS = {
@@ -88,6 +88,7 @@ def from_base16(path):
         try: data = json.loads(text)
         except Exception: data = None
     if isinstance(data, dict):
+        if isinstance(data.get("palette"), dict): data = {**data, **data["palette"]}      # the newer schemes
         for k, v in data.items():
             kl = str(k).lower()
             if kl in ("scheme", "name"): name = str(v) or name
@@ -96,7 +97,7 @@ def from_base16(path):
                 if rgb: bases[kl] = to_hex(*rgb)
     else:  # lightweight YAML/key:val line parse (no pyyaml dependency)
         for line in text.splitlines():
-            line = line.split("#", 1)[0].strip()
+            line = re.sub(r"(^|\s)#.*", "", line).strip()      # a comment; "#181818" in quotes is a colour
             if ":" not in line: continue
             k, v = line.split(":", 1)
             k, v = k.strip().lower(), v.strip().strip('"').strip("'")

@@ -8,12 +8,12 @@ J="$HOME/.config/selene/selene.json"
 B="$J.bak"
 
 # already valid → nothing to do
-if [ -s "$J" ] && jq empty "$J" >/dev/null 2>&1; then
+if [ -s "$J" ] && jq -e 'type == "object"' "$J" >/dev/null 2>&1; then
     exit 0
 fi
 
 # corrupt or missing → restore from a valid backup if we have one
-if [ -s "$B" ] && jq empty "$B" >/dev/null 2>&1; then
+if [ -s "$B" ] && jq -e 'type == "object"' "$B" >/dev/null 2>&1; then
     cp -f "$B" "$J"
     echo "[selene-config-guard] selene.json was invalid/missing - restored from backup"
 else

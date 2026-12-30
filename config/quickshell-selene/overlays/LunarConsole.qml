@@ -3,7 +3,6 @@ import ".."   // shell-root module — resolves HoverHalo / EclipseFlash from an
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
-import Quickshell.Services.Mpris
 import QtQuick
 import QtQuick.Shapes
 
@@ -89,8 +88,6 @@ PanelWindow {
     readonly property bool playing: player && player.isPlaying
     // run cava only while the console is open AND something is playing AND the visualizer is enabled
     Binding { target: LunarConsoleState; property: "cavaActive"; value: root.visible && root.playing && Config.consoleCava }
-    // gate the console-only pollers (ssid / uptime) on the disc being open
-    Binding { target: LunarConsoleState; property: "consoleOpen"; value: root.visible }
 
     // window-selector style backdrop + click-away
     MouseArea { anchors.fill: parent; onClicked: root.close() }
@@ -137,7 +134,7 @@ PanelWindow {
         { deg: 135, accent: "rose",      cp: 0xe8ac, label: Config.t("carousel.power"),       to: "power" },
         { deg: 225, accent: "aurora",    cp: 0xe8b8, label: Config.t("control.headerTitle"),  to: "settings" }
     ]
-    function leave(m) { if (m.to) ModalState.call(m.to); else { root.close(); Quickshell.execDetached(m.cmd) } }
+    function leave(m) { if (closeAnim.running) return; if (m.to) ModalState.call(m.to); else { root.close(); Quickshell.execDetached(m.cmd) } }
     // what this PC has not got (or no program for it) stands dim
     function canToggle(key) {
         return key === "wifi" ? NetState.wifiDevice !== null : key === "bt" ? !!LunarConsoleState.btAdapter : key === "night" ? LunarConsoleState.nightAvailable
@@ -215,7 +212,7 @@ PanelWindow {
     property color artAccent: artColor ?? Theme.cyan
     Behavior on artAccent { enabled: Motion.on; ColorAnimation { duration: Theme.durSlow } }
     readonly property string artUrl: (Config.consoleAlbumArt && root.player) ? (root.player.trackArtUrl || "") : ""
-    onArtUrlChanged: { if (artUrl === "") artColor = null; else artCanvas.src = artUrl }
+    onArtUrlChanged: { if (artUrl === "") artColor = null; artCanvas.src = artUrl }
     Canvas {
         id: artCanvas
         width: 16; height: 16; opacity: 0       // offscreen sampler — paints but never shown
@@ -228,10 +225,12 @@ PanelWindow {
         onSrcChanged: {
             if (_prev !== "" && _prev !== src) unloadImage(_prev)
             _prev = src
-            if (src !== "") loadImage(src)
+            if (src === "") return
+            loadImage(src); if (!isImageLoading(src)) requestPaint()        // seen before, or no picture at all: no word comes
         }
         onImageLoaded: requestPaint()
         onPaint: {
+            if (src !== "" && isImageError(src)) root.artColor = null
             if (src === "" || !isImageLoaded(src)) return
             var ctx = getContext("2d"); ctx.reset()
             ctx.drawImage(src, 0, 0, width, height)
@@ -352,11 +351,11 @@ PanelWindow {
         // span 120°) and nudge it ±5% — the quick volume/brightness/mic gesture.
         WheelHandler {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            property int rolled: 0          // a notch of a mouse is 120, a touchpad sends many small steps
             onWheel: function(ev) {
                 var i = orrery.arcAt(ev.x, ev.y); if (i < 0) return
-                var c = root.ctrlArcs[i]
-                c.set(Math.max(0, Math.min(1, c.get() + (ev.angleDelta.y > 0 ? 0.05 : -0.05))))
-                root.showCtrl(c)
+                rolled += ev.angleDelta.y; var n = Math.trunc(rolled / 24); rolled -= n * 24
+                if (n) root.bumpCtrl(i, n / 100)
             }
         }
         opacity: root.discScale
@@ -444,7 +443,7 @@ PanelWindow {
             anchors.centerIn: parent; width: 516; height: 516
             opacity: orrery.riseP(5)
             visible: !crown.lake
-            RotationAnimation on rotation { running: root.visible; loops: Animation.Infinite; from: 0; to: 360; duration: 60000 }
+            RotationAnimation on rotation { running: root.visible && Motion.on; loops: Animation.Infinite; from: 0; to: 360; duration: 60000 }
             Repeater {
                 model: 72
                 Rectangle {
@@ -817,7 +816,7 @@ PanelWindow {
             id: comet
             readonly property real orbitR: crown.lake ? 217 : 168      // between the sliders and the rim: free of seats and words
             anchors.fill: parent
-            readonly property bool has: root.player !== null && root.player.length > 0
+            readonly property bool has: root.player !== null && root.player.lengthSupported && root.player.length > 0      // a live stream has none: what is told as its length is the place
             property real here: has ? 1 : 0
             Behavior on here { enabled: Motion.on && root.prog >= 1; NumberAnimation { duration: 200 } }
             property real seen: 1
@@ -926,7 +925,7 @@ PanelWindow {
         opacity: root.last * veil.clear(180)
         enabled: root.songKeys > 0
         Text { id: words; textFormat: Text.PlainText
-            text: root.player ? [LunarConsoleState.playerCount > 1 ? LunarConsoleState.playerName : "", root.player.trackTitle, root.player.trackArtist].filter(Boolean).join("  —  ") : ""
+            text: root.player ? [LunarConsoleState.playerCount > 1 ? LunarConsoleState.playerName : "", root.player.trackTitle, root.player.trackArtist].filter(Boolean).join("  —  ").replace(/\s*[\r\n]+\s*/g, " ") : ""
             Behavior on text { enabled: Motion.on && root.prog >= 1; SequentialAnimation {
                 NumberAnimation { target: words; property: "opacity"; to: 0; duration: 90 }
                 PropertyAction {}

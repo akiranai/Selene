@@ -69,7 +69,7 @@ void main() {
     float breath = 0.35 + 0.30 * sin(t * 1.2);
     vec3  headC  = mix(goldC.rgb, starC.rgb, 0.35);
     // the rim itself wavers in the heat of the fire below
-    float waver  = 0.8 + 0.4 * noise(uvT * vec2(7.0, 12.0) + dOff + vec2(0.0, t * 1.1));
+    float waver  = rimA > 0.0 ? 0.8 + 0.4 * noise(uvT * vec2(7.0, 12.0) + dOff + vec2(0.0, t * 1.1)) : 0.0;
     float rimLit = rimA * (breath * 0.45 + head * 1.30) * waver * boost;
     rimLit      += rimA * flash * 2.0;              // landing flare: the whole rim surges
     // selection surge: a one-shot flare laps the rim once, starting at the crown
@@ -84,8 +84,9 @@ void main() {
     // (inside the mask) is the band the fire lives in. Vertically-stretched fbm
     // scrolled upward, sharpened into tongues, cyan-bright at the tips. ──
     float fireBand = smoothstep(0.03, 0.5, rimA) * mask;
-    float fn    = fbm(uvT * vec2(8.0, 15.0) + dOff + vec2(0.0, t * 1.4))
-                + 0.35 * noise(uvT * vec2(16.0, 30.0) + dOff + vec2(0.0, t * 2.3));
+    // (here and below: no noise where its light would be 0 anyway, which is most of the card)
+    float fn    = fireBand * fireAmp > 0.0 ? fbm(uvT * vec2(8.0, 15.0) + dOff + vec2(0.0, t * 1.4))
+                + 0.35 * noise(uvT * vec2(16.0, 30.0) + dOff + vec2(0.0, t * 2.3)) : 0.0;
     float flame = pow(clamp(fn * 1.9 - 0.55, 0.0, 1.0), 1.6) * fireBand;
     vec3  flameC = mix(crystalC.rgb, starC.rgb, flame * 0.75);
     float fireAmt = flame * (0.55 + 0.45 * boost) * fireAmp;
@@ -100,7 +101,7 @@ void main() {
     // gives it sky to bloom into — the gaussian dies naturally before the edge,
     // with a thin guard at the very border as belt-and-suspenders
     float env   = exp(-dot(pc, pc)) * smoothstep(0.0, 0.02, uv.y) * (1.0 - smoothstep(0.06, 0.30, uvT.y));
-    float pn    = fbm(uvT * vec2(4.5, 7.0) + dOff + vec2(0.0, t * 1.9));
+    float pn    = env * plumeAmp > 0.0 ? fbm(uvT * vec2(4.5, 7.0) + dOff + vec2(0.0, t * 1.9)) : 0.0;
     float plume = env * pn * pn * (0.5 + 0.5 * boost) * (1.0 + 1.5 * flash) * plumeAmp;
     col += mix(crystalC.rgb, starC.rgb, pn * 0.6) * plume * 1.8;
 
@@ -132,10 +133,10 @@ void main() {
     // the 0→200π clock wrap causes one subtle pattern jump per ~12 min — inaudible
     // at this alpha) ──
     vec2  drift = vec2(0.06 * sin(t * 0.35), t * 0.35) + dOff;
-    float n     = fbm(uvT * vec2(3.0, 5.6) + drift + 7.0);
     // thin out with height so rising tendrils dissolve well before the crown
     // instead of being chopped by the hex mask's upper edge
     float hazeEnv = smoothstep(0.12, 0.45, uvT.y);
+    float n     = mask * hazeEnv * smokeAmp > 0.0 ? fbm(uvT * vec2(3.0, 5.6) + drift + 7.0) : 0.0;
     float haze  = smoothstep(0.42, 0.85, n) * mask * hazeEnv * smokeAmp * 0.20;
     vec3  hazeC = mix(astralC.rgb * 1.3, starC.rgb, n * n * 0.5);
     col += hazeC * haze;

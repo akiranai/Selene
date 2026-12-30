@@ -2,7 +2,6 @@ import "."
 import ".."   // shell-root module — resolves HoverHalo / EclipseFlash from any subdir
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import Quickshell.Io
 import QtQuick
 import QtQuick.Effects
@@ -91,6 +90,7 @@ PanelWindow {
     }
     function close()  { if (closeAnim.running) return; openAnim.stop(); armTimer.stop(); ModalState.released("power"); closeAnim.restart() }      // the words stay as they are until it is gone
     function toggle() { (visible && !closeAnim.running) ? close() : open() }   // mid-eclipse counts as closed
+    function choose(i) { if (!closeAnim.running) selected = i }
     function step(d)  { selected = (selected + d + ringModel.length) % ringModel.length; arming = false; firmware = false }
     function selectKey(k) { for (var i=0;i<ringModel.length;i++) if (ringModel[i].key === k) { selected = i; arming = false; firmware = false; return true } return false }
     function confirm() {
@@ -156,7 +156,7 @@ PanelWindow {
             else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { root.confirm(); e.accepted = true }
             else if (e.key === Qt.Key_Right || e.key === Qt.Key_Down) { root.step(1); e.accepted = true }
             else if (e.key === Qt.Key_Left  || e.key === Qt.Key_Up)   { root.step(-1); e.accepted = true }
-            else if (root.selectKey(e.key)) { e.accepted = true }
+            else if (root.selectKey(e.nativeScanCode >= 10 && e.nativeScanCode <= 19 && !(e.key >= Qt.Key_A && e.key <= Qt.Key_Z) ? Qt.Key_0 + (e.nativeScanCode - 9) % 10 : e.key)) { e.accepted = true }      // the number row by its place: & é " on a Belgian keyboard
         }
 
         // backdrop is the shared CosmicBackdropWindow (continuous across carousel swaps)
@@ -230,7 +230,7 @@ PanelWindow {
             Item {
                 anchors.centerIn: parent; width: 516; height: 516
                 visible: !crown.lake
-                RotationAnimation on rotation { running: root.visible; loops: Animation.Infinite; from: 0; to: 360; duration: 60000 }
+                RotationAnimation on rotation { running: root.visible && Motion.on; loops: Animation.Infinite; from: 0; to: 360; duration: 60000 }
                 Repeater {
                     model: 72
                     Rectangle { width: 1; height: index%6===0 ? 7 : 3
@@ -464,9 +464,9 @@ PanelWindow {
                     MouseArea {
                         anchors.fill: body
                         hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onEntered: if (ptr.moved(this, mouseX, mouseY)) root.selected = index
-                        onPositionChanged: function(e) { if (ptr.moved(this, e.x, e.y)) root.selected = index }
-                        onClicked: { root.selected = index; root.confirm() }
+                        onEntered: if (ptr.moved(this, mouseX, mouseY)) root.choose(index)
+                        onPositionChanged: function(e) { if (ptr.moved(this, e.x, e.y)) root.choose(index) }
+                        onClicked: { root.choose(index); root.confirm() }
                         onDoubleClicked: {}          // a double click is one press: it must not confirm
                     }
                 }

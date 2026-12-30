@@ -13,7 +13,7 @@
 # Prints a JSON line: {"ok": true} or {"ok": false, "error": "..."}.
 # Every change is noted in ~/.local/state/selene/binds.json (the line as it was, the line as it is),
 # so --reset puts back those lines only: the rest of the file is the user's.
-import re, os, sys, json, argparse, subprocess, tempfile, time
+import re, os, sys, json, argparse, subprocess, tempfile, time, shutil
 
 LUA  = os.path.expanduser("~/.config/hypr/hyprland.lua")
 BAK  = LUA + ".rebind-bak"
@@ -63,9 +63,11 @@ def note(was, now):   # was None = a line we added
 def write_lines(lines):
     # one-slot backup + atomic replace
     with open(BAK, "w", encoding="utf-8") as f: f.writelines(read_lines())
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(LUA), prefix=".rebind-", text=True)
+    real = os.path.realpath(LUA)      # a link stays a link, and the file keeps who may read it
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(real), prefix=".rebind-", text=True)
     with os.fdopen(fd, "w", encoding="utf-8") as f: f.writelines(lines)
-    os.replace(tmp, LUA)
+    shutil.copymode(real, tmp)
+    os.replace(tmp, real)
 
 def hypr(*a):
     try: return subprocess.run(["hyprctl", *a], timeout=8, capture_output=True, text=True).stdout

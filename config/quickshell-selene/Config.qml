@@ -55,9 +55,33 @@ QtObject {
     property alias cursorOutlineColor: data.cursorOutlineColor // golden: its outline ("" = the palette's midnight)
     property alias cursorTrail:   data.cursorTrail     // braided cursor trail overlay
     property alias cursorTrailStyle: data.cursorTrailStyle // "season", or one of kinds.cursorTrailStyle (overlays/trails)
-    property alias cursorTrailColor: data.cursorTrailColor // the older trails: their colour (hex, default gold)
-    property alias cursorTrailColor2: data.cursorTrailColor2 // where they end in another one ("" = one colour)
-    property alias cursorSmoke:   data.cursorSmoke     // how much smoke (braid), dust (comet) or petals 0..1
+    property alias cursorTrailYear: data.cursorTrailYear // which trail a season has, where it is not the usual one { spring|summer|autumn|winter: kind }
+    property alias cursorTrailTint: data.cursorTrailTint // its colours: "palette", "own" (the two below), "sky" (northern light: as the real one). Braid and comet always have the two below
+    property alias cursorTrailColor: data.cursorTrailColor // the first of one's own (hex)
+    property alias cursorTrailColor2: data.cursorTrailColor2 // and the second ("" = only one)
+    property alias cursorTrailSize: data.cursorTrailSize   // 1 = as it was drawn
+    property alias cursorTrailStay: data.cursorTrailStay   // how long it stays, 1 = as it was made
+    property alias cursorTrailLight: data.cursorTrailLight // how strong it is 0..1
+    property alias cursorTrailQuick: data.cursorTrailQuick // only behind quick movements
+    property alias trailPetalsMany:  data.trailPetalsMany  // petals: how many, 1 = as they were made
+    property alias trailPetalsWind:  data.trailPetalsWind  // "none" | "light" | "real" (the wind outside)
+    property alias trailPetalsShape: data.trailPetalsShape // "petal" | "flower" | "leaf"
+    property alias trailFliesMany:   data.trailFliesMany   // fireflies: 3..8
+    property alias trailFliesFar:    data.trailFliesFar    // how far from the pointer they fly, 1 = as they were made
+    property alias trailFliesStay:   data.trailFliesStay   // how long the last one stays when it rests (s)
+    property alias trailMistThick:   data.trailMistThick   // mist: from a thin veil to thick smoke, 1 = as it was made
+    property alias trailMistCurls:   data.trailMistCurls   // 0 calm .. 1 full of curls
+    property alias trailMistRise:    data.trailMistRise    // "still" | "breath" | "rises"
+    property alias trailNorthHigh:   data.trailNorthHigh   // northern light: how high it stands, 1 = as it was made
+    property alias trailNorthLively: data.trailNorthLively // how lively it is
+    property alias trailNorthStars:  data.trailNorthStars  // stars in it
+    property alias trailTwigFlowers: data.trailTwigFlowers // twig: how many blossoms (leaves), 1 = as it was made
+    property alias trailTwigSide:    data.trailTwigSide    // how many side twigs
+    property alias trailTwigYear:    data.trailTwigYear    // blossom, green leaves, red leaves, bare with frost: by the calendar
+    property alias cursorClick:      data.cursorClick      // what a click leaves: "none" | "petals" | "sparks" | "ring"
+    property alias cursorDustMany:   data.cursorDustMany   // shaken: how much falls from it, 1 = as it was made
+    property alias cursorDustKind:   data.cursorDustKind   // "stars" | "season"
+    property alias cursorSmoke:   data.cursorSmoke     // braid: how much smoke, comet: how much dust 0..1
     property alias cursorShake:   data.cursorShake     // plugin shake-to-magnify
     property alias cursorStrands: data.cursorStrands   // braid strand count (3 | 4)
     property alias cursorDynMode:      data.cursorDynMode      // dynamic-cursors mode: rotate|tilt|stretch|none
@@ -169,6 +193,7 @@ QtObject {
     property alias astrolabeLinks:       data.astrolabeLinks       // constellation connector lines
     property alias astrolabeHideBattery: data.astrolabeHideBattery // hide the BAT card when no battery present
     property alias screensaver:   data.screensaver     // idle screensaver enabled
+    property alias idleGameHold:  data.idleGameHold    // no screensaver, lock or screen off while a game is in front
     property alias saverScene:    data.saverScene      // what it shows: "windows" (the open ones orbit the moon) | "night" (the painted night of the lock screen)
     property alias idleScreensaverMin: data.idleScreensaverMin
     property alias idleLockMin:        data.idleLockMin
@@ -219,6 +244,7 @@ QtObject {
     property alias lockBackdropBright: data.lockBackdropBright  // lock-screen nebula/backdrop brightness 0.4–1.6 (Direction-E "darker/default/lighter")
     property alias decorPack:        data.decorPack        // active decor pack name ("" = procedural drawing only)
     property alias ornaments:        data.ornaments        // "engraved" (default) | "classic" — panel/bar/toast ornament set
+    property alias barShape:         data.barShape         // "line" (default) | "panes": the bar on three panes of glass
     property alias barNet:           data.barNet           // bar net-rate pill (↓/↑ + IP on hover)
     property alias barClaude:        data.barClaude        // bar marks for the Claude sessions on this PC
     property alias barHidden:        data.barHidden        // bar mark while windows are tucked away
@@ -275,9 +301,33 @@ QtObject {
         property string cursorOutlineColor: ""       // golden: its outline ("" = the palette's midnight)
         property bool   cursorTrail: true
         property string cursorTrailStyle: "season"   // which trail (kinds.cursorTrailStyle)
-        property string cursorTrailColor: "#e2b96a"  // the older trails: their colour
-        property string cursorTrailColor2: ""        // and where they end in another one
-        property real   cursorSmoke: 0.6             // how much smoke, dust or petals 0..1
+        property var    cursorTrailYear: ({})        // seasons with another trail than the usual one
+        property string cursorTrailTint: "palette"   // palette | own | sky
+        property string cursorTrailColor: "#e2b96a"  // the first of one's own
+        property string cursorTrailColor2: ""        // and the second
+        property real   cursorTrailSize: 1
+        property real   cursorTrailStay: 1
+        property real   cursorTrailLight: 1
+        property bool   cursorTrailQuick: false      // only behind quick movements
+        property real   trailPetalsMany: 1
+        property string trailPetalsWind: "light"     // none | light | real
+        property string trailPetalsShape: "petal"    // petal | flower | leaf
+        property int    trailFliesMany: 8
+        property real   trailFliesFar: 1
+        property real   trailFliesStay: 5.5          // s
+        property real   trailMistThick: 1
+        property real   trailMistCurls: 0.5
+        property string trailMistRise: "breath"      // still | breath | rises
+        property real   trailNorthHigh: 1
+        property real   trailNorthLively: 1
+        property bool   trailNorthStars: true
+        property real   trailTwigFlowers: 1
+        property real   trailTwigSide: 1
+        property bool   trailTwigYear: false         // it follows the calendar
+        property string cursorClick: "none"          // none | petals | sparks | ring
+        property real   cursorDustMany: 1
+        property string cursorDustKind: "stars"      // stars | season
+        property real   cursorSmoke: 0.6             // how much smoke or dust 0..1
         property bool   cursorShake: true            // plugin shake-to-magnify
         property int    cursorStrands: 4             // braid strands (3 | 4)
         property string cursorDynMode: "rotate"      // dynamic-cursors mode
@@ -397,6 +447,7 @@ QtObject {
         property bool   astrolabeLinks: true
         property bool   astrolabeHideBattery: true
         property bool   screensaver: true
+        property bool   idleGameHold: true
         property string saverScene: "windows"       // windows | night
         property int    idleScreensaverMin: 3
         property int    idleLockMin: 7
@@ -440,6 +491,7 @@ QtObject {
         property real   lockBackdropBright: 1.0      // lock nebula/backdrop brightness 0.4–1.6
         property string decorPack: ""               // decor pack name ("" = none/procedural)
         property string ornaments: "engraved"       // ornament set: "engraved" | "classic"
+        property string barShape: "line"            // the bar: "line" | "panes"
         property bool   barNet: false               // bar net-rate pill
         property bool   barClaude: true             // marks for Claude sessions (nothing shows without any)
         property bool   barHidden: true             // mark while windows are tucked away
@@ -454,16 +506,18 @@ QtObject {
 
     // Once after all the changes of a moment, and one write at a time. At the end of a write the library puts what it wrote
     // back into the settings, which undid a change made meanwhile: so they are taken off the file until it is done.
+    // When nothing was different it writes nothing and says nothing: so it is asked to read as well. That it only does when
+    // no write is going on, and one word comes in any case, however slow the disk is.
     property bool _busy: false
     property bool _more: false
     function save() { Qt.callLater(_write) }
     function _write() {
         if (file.lost) return
         if (_busy) { _more = true; return }
-        _busy = true; file.writeAdapter(); file.adapter = null; written.restart()
+        _busy = true; file.writeAdapter(); file.adapter = null; file.reload()
     }
-    function _saved() { written.stop(); file.adapter = data; _busy = false; if (_more) { _more = false; save() } }
-    property Timer _written: Timer { id: written; interval: 600; onTriggered: root._saved() }      // when nothing was different, no word comes
+    function _saved() { rest.stop(); file.adapter = data; _busy = false; if (_more) { _more = false; save() } }
+    property Timer _rest: Timer { id: rest; interval: 100; onTriggered: root._saved() }      // after a write: a slider that is drawn would write a hundred times a second
     // one setting by its name, as the rows of the Settings window use it
     property Store plain: Store {}            // a fresh install
     function put(key, v) { if (data[key] === v) return; data[key] = v; save() }
@@ -471,16 +525,24 @@ QtObject {
     function putBack(keys) { keys.forEach(function(k) { data[k] = plain[k] }); save() }
     // written by hand, these could leave a shell one cannot use (words of size 0, menus as big as a house)
     readonly property var safe: ({ fontScale: [0.5, 3], animSpeed: [0.1, 5], animFps: [12, 360], carouselDuration: [100, 5000], motionFeel: [0, 1],
-                                   panelAlpha: [0.2, 1], barAlpha: [0, 1], cursorSize: [8, 128], notifScale: [0.1, 20], uiScrollSpeed: [0.1, 20] })
-    readonly property var kinds: ({ cursorLook: ["aurora", "golden"], cursorTrailStyle: ["season", "blossom", "fireflies", "mist", "aurora", "twig", "braid", "comet", "stars", "ink", "petals", "bolt"] })
+                                   panelAlpha: [0.2, 1], barAlpha: [0, 1], cursorSize: [8, 128], notifScale: [0.1, 20], uiScrollSpeed: [0.1, 20], cursorStrands: [1, 12], astrolabeTopCount: [1, 20],
+                                   cursorTrailSize: [0.5, 2], cursorTrailStay: [0.4, 2.5], cursorTrailLight: [0.1, 1], trailPetalsMany: [0.2, 2], trailFliesMany: [3, 8], trailFliesFar: [0.3, 2.5], trailFliesStay: [1, 30],
+                                   trailMistThick: [0.2, 2], trailMistCurls: [0, 1], trailNorthHigh: [0.3, 2], trailNorthLively: [0, 2], trailTwigFlowers: [0, 2], trailTwigSide: [0, 2], cursorDustMany: [0.2, 2] })
+    readonly property var kinds: ({ cursorLook: ["aurora", "golden"], cursorTrailStyle: ["season", "blossom", "fireflies", "mist", "aurora", "twig", "braid", "comet"],
+                                    cursorTrailTint: ["palette", "own", "sky"], trailPetalsWind: ["none", "light", "real"], trailPetalsShape: ["petal", "flower", "leaf"], trailMistRise: ["still", "breath", "rises"],
+                                    cursorClick: ["none", "petals", "sparks", "ring"], cursorDustKind: ["stars", "season"], barShape: ["line", "panes"],
+                                    blurStyle: ["kawase", "frost", "acrylic", "prism", "water", "aurora", "haze", "drops", "ripple", "heat_shimmer", "fluid_jar"], cursorDynMode: ["rotate", "tilt", "stretch", "none"] })      // these two go on to Hyprland, which lays its complaint over the bar
     readonly property var colours: ["accent", "cursorLightColor", "cursorLightColor2", "cursorBodyColor", "cursorOutlineColor", "cursorTrailColor", "cursorTrailColor2", "cosmicAuroraColor", "moonMaria", "moonEarthshine", "moonGlowColor", "discSkyTint", "switcherSkyTint", "lockSkyTint"]
     function guard() {
-        for (var k in safe) { var v = data[k], r = safe[k]; if (!(v >= r[0] && v <= r[1])) data[k] = v > r[1] ? r[1] : v < r[0] ? r[0] : plain[k] }
-        for (k in kinds) if (kinds[k].indexOf(data[k]) < 0) data[k] = plain[k]
-        for (k in plain) { var a = plain[k], b = data[k]; if (a && typeof a === "object" && b && (typeof b !== "object" || !a.slice !== !b.slice)) data[k] = a }      // a list where a list belongs
-        colours.forEach(function(k) { if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(data[k]) && (data[k] !== "" || plain[k] !== "")) data[k] = plain[k] })
+        var off = false      // put right in the file too: hyprland.lua and the scripts read it by themselves
+        function set(k, v) { data[k] = v; off = true }
+        for (var k in safe) { var v = data[k], r = safe[k]; if (!(v >= r[0] && v <= r[1])) set(k, v > r[1] ? r[1] : v < r[0] ? r[0] : plain[k]) }
+        for (k in kinds) if (kinds[k].indexOf(data[k]) < 0) set(k, plain[k])
+        for (k in plain) { var a = plain[k], b = data[k]; if (a && typeof a === "object" && (!b || typeof b !== "object" || !a.slice !== !b.slice)) set(k, a) }      // a list where a list belongs
+        colours.forEach(function(k) { if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(data[k]) && (data[k] !== "" || plain[k] !== "")) set(k, plain[k]) })
         var m = data.menuScales || ({}), n = Object.keys(m).filter(function(k) { return !(m[k] >= 0.3 && m[k] <= 3) })
-        if (n.length) { m = Object.assign({}, m); n.forEach(function(k) { delete m[k] }); data.menuScales = m }
+        if (n.length) { m = Object.assign({}, m); n.forEach(function(k) { delete m[k] }); set("menuScales", m) }
+        if (off) save()
     }
 
     // ── launcher favorites / recents ────────────────────────────────────────
@@ -616,7 +678,7 @@ QtObject {
     }
 
     // ── decor pack resolver ────────────────────────────────────────────────
-    // Resolve an ornament NAME ("rune-ring", "moon-cradle", "divider",
+    // Resolve an ornament NAME ("rune-ring", "moon-cradle",
     // "disc-frame"…) to a file:// URL from the active pack (decorPack), or ""
     // when the pack is off / that file is absent — hosts then fall back to
     // their procedural drawing. Packs are folders of optional PNGs: the
@@ -648,7 +710,7 @@ QtObject {
     function skyImage(kind) {
         var k = skyEffKind(kind)
         var p = data[k + "Sky"] || ""
-        if (p) return "file://" + p + "?v=" + assetVersion
+        if (p) return fileUrl(p) + "?v=" + assetVersion
         return k === "switcher" ? assetUrl("switcher/switcher-sky.png") : decorUrl("sky")
     }
     function skyTintColor(kind)  { return data[skyEffKind(kind) + "SkyTint"] }
@@ -728,7 +790,7 @@ QtObject {
                 var tab = lines[i].indexOf("\t"); if (tab < 0) continue
                 m[lines[i].substring(0, tab)] = "file://" + lines[i].substring(tab + 1)
             }
-            root.decorFiles = m
+            root.decorFiles = data.decorPack ? m : ({})        // taken away while it was looking
             decorScanProc.buf = ""
         }
     }
@@ -782,13 +844,14 @@ QtObject {
         // a moment later: a change made just now has to be in the file first
         _profile(["sh", "-c", "sleep 0.3; mkdir -p '" + _profilesDir + "' && cp -f \"$HOME/.config/selene/selene.json\" '" + _profilesDir + "/" + n + ".json'"], root.t("control.toastProfileSaved").replace("%1", n))
     }
+    function _inList(name) { return profileList.indexOf(name) >= 0 ? name : profileName(name) }      // a file somebody put there by hand keeps its name: "my own" is not "my-own"
     function loadProfile(name) {
-        var n = profileName(name); if (!n || profileOpProc.running) return
+        var n = _inList(name); if (!n || profileOpProc.running) return
         _profileLoadPending = true
         _profile(["python3", Quickshell.shellPath("scripts/profile-share.py"), "load", n], root.t("control.toastProfileLoaded").replace("%1", n))
     }
-    function deleteProfile(name) { var n = profileName(name); if (n) _profile(["rm", "-f", _profilesDir + "/" + n + ".json"], root.t("control.toastProfileGone").replace("%1", n)) }
-    function exportProfile(name) { var n = profileName(name); if (n) _profile(["python3", Quickshell.shellPath("scripts/profile-share.py"), "export", n], root.t("control.toastProfileExported").replace("%1", "selene-" + n + ".json")) }
+    function deleteProfile(name) { var n = _inList(name); if (n) _profile(["rm", "-f", _profilesDir + "/" + n + ".json"], root.t("control.toastProfileGone").replace("%1", n)) }
+    function exportProfile(name) { var n = _inList(name); if (n) _profile(["python3", Quickshell.shellPath("scripts/profile-share.py"), "export", n], root.t("control.toastProfileExported").replace("%1", "selene-" + n + ".json")) }
     // pulls every ~/Downloads/selene-*.json into the profiles dir, checked
     function importProfiles() { _profile(["python3", Quickshell.shellPath("scripts/profile-share.py"), "import"], "") }
 
@@ -797,10 +860,9 @@ QtObject {
     // external tool is missing gate themselves on Config.has("<tool>") instead of
     // error-spamming (nmcli polling, curl fetches, cliphist, playerctl, …).
     // has() is pessimistic until the scan lands (<100 ms after start) — pollers
-    // simply start on the first scan tick. Shown in Réglages → Intégrations.
+    // simply start on the first scan tick. Shown in Settings ▸ Profiles and about.
     property var toolList: []     // commands and fonts named in deps.list, in its order
     property var toolScan: ({})
-    property bool toolsScanned: false
     function has(t) { return toolScan[t] === true }
     property Process toolScanProc: Process {
         property string buf: ""
@@ -816,7 +878,6 @@ QtObject {
                 if (sp.length === 2) { m[sp[0]] = (sp[1] === "1"); names.push(sp[0]) }
             }
             root.toolScan = m; root.toolList = names
-            root.toolsScanned = true
             toolScanProc.buf = ""
         }
     }
@@ -839,16 +900,18 @@ QtObject {
         if (!(key in root._iconSeen)) { root._iconSeen[key] = true; root._iconQueue.push(key); iconDebounce.restart() }
         return ""
     }
+    // a path as the address of a picture: a name can hold # ? %, and one written by hand may begin with ~/
+    function fileUrl(path) { return path ? "file://" + String(path).replace(/^~(?=\/)/, Quickshell.env("HOME")).split("/").map(encodeURIComponent).join("/") : "" }
     // a notification's picture; an icon by name goes through the finder above, since Qt draws a
     // pink square for one it lacks ("" while looking, or when there is none)
     function pictureUrl(img) {
         var s = "" + (img || ""), m = /^image:\/\/icon\/([^\/?]+)$/.exec(s)
-        return m ? iconUrl(decodeURIComponent(m[1])) : s
+        return m ? iconUrl(m[1]) : s
     }
     property Timer iconDebounce: Timer {
         interval: 40
         onTriggered: {
-            if (root._iconQueue.length === 0) return
+            if (iconProc.running || root._iconQueue.length === 0) return        // its end asks again
             var batch = root._iconQueue.slice(); root._iconQueue = []
             iconProc.buf = ""
             iconProc.command = ["python3", Quickshell.shellPath("scripts/icon-resolve.py")].concat(batch)
@@ -860,21 +923,27 @@ QtObject {
         stdout: SplitParser { onRead: function(l){ iconProc.buf += l + "\n" } }
         onExited: {
             var c = Object.assign({}, root.iconCache)
+            iconProc.command.slice(2).forEach(function(n) { c[n] = "" })      // no answer: there is none
             var lines = iconProc.buf.split("\n")
             for (var i = 0; i < lines.length; i++) {
                 var tab = lines[i].indexOf("\t"); if (tab < 0) continue
-                c[lines[i].substring(0, tab)] = lines[i].substring(tab + 1) ? ("file://" + lines[i].substring(tab + 1)) : ""
+                c[lines[i].substring(0, tab)] = fileUrl(lines[i].substring(tab + 1))
             }
             root.iconCache = c
-            iconProc.buf = ""
+            iconProc.buf = ""; iconDebounce.restart()
         }
     }
 
     property Process _rescue: Process {
         id: rescue
-        command: ["sh", "-c", 'python3 -m json.tool "$1.bak" >/dev/null 2>&1 && cp -f "$1" "$1.broken" && cp -f "$1.bak" "$1"', "_", file.path]
+        command: ["sh", "-c", 'python3 -c "import json, sys; sys.exit(type(json.load(open(sys.argv[1]))) is not dict)" "$1.bak" 2>/dev/null && cp -f "$1" "$1.broken" && cp -f "$1.bak" "$1"', "_", file.path]
         onExited: function(code) { if (code !== 0) file.lost = false; else file.reload() }      // no good copy: start with the plain values
     }
+    property Timer _again: Timer { id: again; property bool asked: false; interval: 250; onTriggered: { asked = true; file.reload() } }
+    property FileView _copy: FileView { id: copy; path: file.path + ".bak"; preload: false; printErrors: false }
+    property Timer _keep: Timer { id: keep; property string good: ""; interval: 1000; onTriggered: copy.setText(good) }      // once after the last of several changes
+    property FileView _there: FileView { id: there; path: file.path; preload: false; blockAllReads: true; printErrors: false }
+    property Timer _full: Timer { id: full; interval: 10000; onTriggered: { if (root._busy) { restart(); return } root._busy = root._more = true; file.adapter = null; file.reload() } }      // until there is room: read it again, then save
     property FileView _file: FileView {
         id: file
         property bool read: false          // a whole file has been read
@@ -882,24 +951,31 @@ QtObject {
         path: Quickshell.env("HOME") + "/.config/selene/selene.json"
         watchChanges: true
         onFileChanged: reload()
-        // keep a last-known-good backup — fires on initial load, after each save (writeAdapter →
-        // reload), and on external edits. selene-config-guard.sh restores from this if the live file
+        // keep a last-known-good backup: a second after the initial load, a save or an external edit.
+        // selene-config-guard.sh restores from this if the live file
         // is ever corrupt at startup (before qs runs), instead of losing settings to defaults.
         onLoaded: seen()
         // also for a broken file: that one must never replace the good copy, and when it is the first
         // one read (nothing known yet), the good copy takes its place
         function seen() {
+            again.asked = false; again.stop()      // there is a file, whatever is in it
+            var off = !adapter && !(rest.running && text() === keep.good); if (off) root._saved()      // not our own write
             try {
-                JSON.parse(text())
-                if (!adapter) { root._saved(); preload = false; preload = true }      // another program wrote it just now, for example a profile: this puts its values into the settings
-                if (!read) Qt.callLater(root.finishThemed); read = true; lost = false; Quickshell.execDetached(["cp", "-f", path, path + ".bak"]); Qt.callLater(root.guard)
+                var all = JSON.parse(text()); if (!all || typeof all !== "object" || all.slice) throw "no settings in it"
+                if (off && text() !== keep.good) {      // another program wrote it just now, for example a profile: this puts its values into the settings; what was changed here since the last write stays
+                    var was = JSON.parse(keep.good || "{}"), mine = Object.keys(was).filter(function(k) { return data[k] !== undefined && JSON.stringify(data[k]) !== JSON.stringify(was[k]) }).map(function(k) { return [k, data[k]] })
+                    preload = false; preload = true; mine.forEach(function(m) { data[m[0]] = m[1] })
+                }
+                if (!read) Qt.callLater(root.finishThemed); read = true; lost = false; keep.good = text(); keep.restart()
             } catch (e) { console.warn("selene.json is not valid JSON, backup left alone:", e); if (!read && !lost) { lost = true; rescue.running = true } }
+            if (read) root.guard()      // at once: the menus are built right after this
             skyMoonQueue.restart()
         }
-        // create the file with defaults on first run (any load failure → write what is there)
-        onLoadFailed: root.save()
-        onSaved: root._saved()
-        onSaveFailed: root._saved()
+        // no file: on the first run it is made. Later an editor may only be putting a new one in its place (vim does): look again before writing over that
+        onLoadFailed: { if (!adapter) root._saved(); if (read && !again.asked) again.restart(); else { again.asked = false; root.save() } }
+        // on a full disk it says "saved" as well: then something else is still there
+        onSaved: { there.reload(); if (there.text() === text()) { full.stop(); keep.good = text(); keep.restart() } else full.restart(); rest.restart() }
+        onSaveFailed: function(e) { if (e !== FileViewError.PermissionDenied) full.restart(); root._saved() }
 
         Store { id: data }
     }

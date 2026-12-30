@@ -12,21 +12,22 @@ Item {
     property bool weather: true              // rain, snow and fog as outside; false: a clear night
     property var turn: null                  // LightTurn: its colours
     property real arrived: 1                 // 0..1 how far the scene has spread from the moon over what is behind it
-    readonly property bool ready: [cloudSrc, farSrc, moonSrc, leftSrc, rightSrc, lotusSrc, treeSrc].every(function(p) { return p.source.toString() === "" || p.status === Image.Ready || p.status === Image.Error })
+    readonly property bool ready: [cloudSrc, formSrc, farSrc, moonSrc, leftSrc, rightSrc, lotusSrc, treeSrc].every(function(p) { return p.source.toString() === "" || p.status === Image.Ready || p.status === Image.Error })
     readonly property alias moonAt: scene.moonAt
 
     component Piece: Image { visible: false; mipmap: true; asynchronous: true }
     readonly property bool gate: place === "gate"
     readonly property bool vision: place === "vision"
     readonly property string corner: gate ? "gate" : "lake"
-    Piece { id: cloudSrc; source: Quickshell.shellPath("assets/painted/lake-clouds.png") }
+    Piece { id: cloudSrc; source: Quickshell.shellPath("assets/painted/cloud-banks.png") }
+    Piece { id: formSrc;  source: Quickshell.shellPath("assets/painted/cloud-forms.png"); mipmap: false }
     Piece { id: farSrc;   source: Quickshell.shellPath("assets/painted/lake-hills-far.png") }
     Piece { id: moonSrc;  source: Quickshell.shellPath("assets/painted/lake-moon.png") }
     Piece { id: leftSrc;  source: Quickshell.shellPath("assets/painted/lilies-" + lake.corner + "-left.png") }
     Piece { id: rightSrc; source: Quickshell.shellPath("assets/painted/lilies-" + lake.corner + "-right.png") }
     Piece { id: lotusSrc; source: lake.gate ? Quickshell.shellPath("assets/painted/lotus-gate.png") : "" }
     Piece { id: treeSrc;  source: lake.vision ? "" : Quickshell.shellPath(lake.gate ? "assets/painted/gate-tree.png" : "assets/painted/menu-branch-a.png") }
-    // mist, northern light, drift of the clouds: soft and slow, so they are drawn small and the scene only looks them up (half the cost, same picture).
+    // mist, northern light, how the clouds change and what they leave of the moonlight: soft and slow, so they are drawn small and the scene only looks them up (half the cost, same picture).
     // Eight times a second is enough for them. Whenever this small picture changes, Qt draws the whole window a second time: at every step of the scene that would be double the work.
     ShaderEffect {
         id: airsIn
@@ -34,11 +35,14 @@ Item {
         width: Math.max(1, Math.round(lake.width * fine)); height: 3 * Math.max(1, Math.round(lake.height * 0.79 * fine))
         fragmentShader: Quickshell.shellPath("shaders/moon-gate-air.frag.qsb")
         property var hills: treeSrc
+        property var clouds: cloudSrc
         property real time: Math.floor(lake.time * 8) / 8
         property size res: scene.res
         property point moonAt: scene.moonAt
         property real gx: scene.gx
         property vector4d spray: scene.spray
+        property real moonR: scene.moonR
+        property real phase: scene.phase
     }
     ShaderEffectSource { id: airsSrc; visible: false; sourceItem: airsIn; hideSource: true; smooth: true; format: ShaderEffectSource.RGBA16F; width: airsIn.width; height: airsIn.height; textureSize: Qt.size(width, height) }
     Lighter {
@@ -54,6 +58,7 @@ Item {
             readonly property var all: lake.turn ? lake.turn.nights : []
             fragmentShader: Quickshell.shellPath("shaders/moon-gate.frag.qsb")
             property var clouds: cloudSrc
+            property var forms: formSrc
             property var hills: treeSrc
             property var farHills: farSrc
             property var moonTex: moonSrc

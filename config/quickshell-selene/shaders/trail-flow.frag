@@ -11,6 +11,9 @@ layout(std140, binding = 0) uniform buf {
     float dt;
     float time;
     float wide;        // cells
+    float curl;        // how much its eddies are kept alive
+    float air;         // a breath of wind
+    float rise;
     vec2  size;        // cells
     vec2  from; vec2 to; vec2 push;
 };
@@ -21,9 +24,9 @@ void main() {
     vec2 uv = qt_TexCoord0, e = 1.0 / size, p = uv * size; vec4 c = texture(last, uv), l = texture(last, uv - vec2(e.x, 0.0)), r = texture(last, uv + vec2(e.x, 0.0)), b = texture(last, uv - vec2(0.0, e.y)), t = texture(last, uv + vec2(0.0, e.y));
     float div = 0.5 * (r.x - l.x + t.y - b.y), turn = 0.5 * (r.y - l.y - t.x + b.x); vec2 dense = 0.5 * vec2(r.z - l.z, t.z - b.z); vec4 was = texture(last, uv - c.xy * e);
     vec2 v = was.xy - 0.34 * dense + 0.06 * (l.xy + r.xy + b.xy + t.xy - 4.0 * c.xy); float z = was.z - 0.34 * div * (1.0 + 0.3 * was.z);
-    vec2 g = vec2(abs(r.w) - abs(l.w), abs(t.w) - abs(b.w)); v += 0.46 * turn * vec2(g.y, -g.x) / (length(g) + 0.02);                                          // eddies stay alive
+    vec2 g = vec2(abs(r.w) - abs(l.w), abs(t.w) - abs(b.w)); v += curl * turn * vec2(g.y, -g.x) / (length(g) + 0.02);                                          // eddies stay alive
     float k = exp(-pow(off(p, from, to) / wide, 2.0)); v = mix(v, push, k * 0.55 * step(0.0001, dot(push, push)));
-    float a = 6.2831853 * wave(vec2(p.x * 0.050 + time * 0.10, p.y * 0.050 - time * 0.07)) * 2.0; v += 0.0060 * vec2(cos(a), sin(a)) - vec2(0.0, 0.0022);              // a breath of wind, and mist rises
+    float a = 6.2831853 * wave(vec2(p.x * 0.050 + time * 0.10, p.y * 0.050 - time * 0.07)) * 2.0; v += air * vec2(cos(a), sin(a)) - vec2(0.0, rise);
     float rim = smoothstep(0.0, 3.0, min(min(p.x, p.y), min(size.x - p.x, size.y - p.y))); v *= exp(-dt * 0.42) * rim; z *= exp(-dt * 0.9);
     fragColor = vec4(clamp(v, -6.0, 6.0), clamp(z, -0.8, 2.0), turn);
 }

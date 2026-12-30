@@ -40,9 +40,9 @@ Singleton {
     Timer { id: written; interval: 600; onTriggered: orbit._saved() }      // when nothing was different, no word comes
 
     // ── events ──
-    readonly property var eventNames: ["locked", "unlocked", "palette", "sky", "game-start", "game-end", "recording-start", "recording-end"]
     readonly property var events: data.events || ({})
-    function setEvent(name, cmd) { var e = Object.assign({}, data.events || {}); if (cmd.trim()) e[name] = cmd.trim(); else delete e[name]; data.events = e; save() }
+    function setEvent(name, cmd) { if (name === "sky" && !events.sky) part = Sun.part(new Date(), Config.weatherLat, Config.weatherLon)       // from now on, not since the last look
+        var e = Object.assign({}, data.events || {}); if (cmd.trim()) e[name] = cmd.trim(); else delete e[name]; data.events = e; save() }
     function emit(name, value) {
         var cmd = (data.events || {})[name]; if (!cmd) return
         Quickshell.execDetached(["env", "SELENE_EVENT=" + name, "SELENE_VALUE=" + (value || ""), "sh", "-c", cmd])
@@ -59,6 +59,11 @@ Singleton {
     property bool game: false
     readonly property bool gameNow: ModalState.active === "" ? Effects.gamesActive : game
     onGameNowChanged: gameSoon.restart()
+    // the same for a game that is surely one (Effects.gameForSure): the idle times wait only then
+    property bool sureGame: false
+    readonly property bool sureNow: ModalState.active === "" ? Effects.gameForSure : sureGame
+    onSureNowChanged: sureSoon.restart()
+    Timer { id: sureSoon; interval: 5000; onTriggered: orbit.sureGame = orbit.sureNow }
     Timer { id: gameSoon; interval: 5000; onTriggered: if (orbit.game !== orbit.gameNow) { orbit.game = orbit.gameNow; orbit.emit(orbit.game ? "game-start" : "game-end", "") } }
 
     // ── chips set by scripts ──
@@ -130,7 +135,7 @@ Singleton {
     }
     Timer { id: step; interval: 1500; repeat: true
         onTriggered: { if (trying.text()) trying.setText(""); if (!orbit.queue.length) { stop(); return } var n = orbit.queue[0]; orbit.queue = orbit.queue.slice(1); orbit.start(n) } }
-    Component.onDestruction: if (trying.text()) trying.setText("")
+    function farewell() { if (trying.text()) trying.setText("") }          // the shell is stopped, nothing crashed (SeleneControl.qml calls it: in a singleton onDestruction never runs)
     function problem(n, why) { var p = Object.assign({}, problems); if (why) p[n] = why; else delete p[n]; problems = p }
     function start(n) {
         if (loaded.some(function(x) { return x.name === n })) return

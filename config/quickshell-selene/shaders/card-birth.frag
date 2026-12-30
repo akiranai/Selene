@@ -4,7 +4,7 @@ layout(location = 0) out vec4 fragColor;
 // card-birth.frag — arrival: a star, liquid light gathering into the card's shape, then the picture melting
 // free from the top behind a hot edge. Leaving: a wave sweeps the card and carries it off as dust.
 layout(binding = 1) uniform sampler2D source;
-layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; float birth; float burst; float seed; float time; float hh; vec2 org; vec2 span; vec2 dir; vec4 deep; vec4 glow; vec4 hot; };
+layout(std140, binding = 0) uniform buf { mat4 qt_Matrix; float qt_Opacity; float birth; float burst; float seed; float hh; vec2 org; vec2 span; vec2 dir; vec4 deep; vec4 glow; vec4 hot; };
 float h1(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 vec2 h2(vec2 p) { float n = h1(p); return vec2(n, h1(p + n + 7.1)); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -28,7 +28,7 @@ void main() {
             vec2 cu = vec2(vn(p * 1.5 + seed + float(k) * 3.0), vn(p * 1.5 + 21.0 + seed)) - 0.5;
             vec2 s = p - (dir * 0.85 + vec2(0.0, -0.30)) * ag * ag * sp - cu * ag * 0.55; vec2 id = floor(s / cs); vec2 mid = (id + 0.5) * cs;
             float r = h1(id + seed + float(k) * 13.0), in1 = step(hexa(mid, hh), 0.0); vec2 o = (h2(id + 4.0) - 0.5) * 0.5 * cs;
-            float sz = cs * mix(0.46, 0.26, smoothstep(0.0, 0.12, ag)) * (1.0 - smoothstep(0.10 + 0.4 * r, 0.40 + 0.7 * r, ag));
+            float sz = max(cs * mix(0.46, 0.26, smoothstep(0.0, 0.12, ag)) * (1.0 - smoothstep(0.10 + 0.4 * r, 0.40 + 0.7 * r, ag)), 1e-5);      // never 0: a grain that was gone filled its whole square
             float g = in1 * step(mix(0.10, 0.62, smoothstep(0.0, 0.30, ag)), h1(id * 1.7 + 5.0)) * smoothstep(sz, sz * 0.35, length(s - mid - o));
             vec3 pc = texture(source, (mid + org) / span).rgb; vec3 gc = mix(pc * 1.3 + glow.rgb * 0.25, mix(glow.rgb, hot.rgb, r), smoothstep(0.0, 0.35, ag));
             col += gc * g * 0.85; a = max(a, g * 0.85); }

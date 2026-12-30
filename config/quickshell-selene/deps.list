@@ -1,5 +1,5 @@
 # What Selene uses: group|command|package|repo or aur|what for
-# Read by install.sh, scripts/selene-doctor.sh and Settings ▸ Integrations. An empty command means
+# Read by install.sh, scripts/selene-doctor.sh and Settings ▸ Profiles and about. An empty command means
 # "look for the package"; font:NAME means "look for that font".
 core|hyprctl|hyprland|repo|Hyprland compositor
 core|qs|quickshell|repo|Quickshell runtime (qs)
@@ -52,6 +52,7 @@ opt|awww|awww|repo|Static wallpapers
 opt|linux-wallpaperengine|linux-wallpaperengine-git|aur|Live wallpapers
 opt|gammastep|gammastep|repo|Night light
 opt|xembedsniproxy|xembed-sni-proxy-standalone-git|aur|Legacy tray icons (Wine/Proton apps)
+opt|headsetcontrol|headsetcontrol|repo|Battery of a wireless headset with its own USB dongle
 opt|7z|7zip|repo|Archive preview/extract in Yazi
 opt|fcitx5|fcitx5|repo|Japanese input (Super+Alt+Space)
 opt||fcitx5-mozc|repo|Japanese converter (Mozc)

@@ -196,9 +196,9 @@ PanelWindow {
         x: parent.width/2 + 180; y: parent.height/2 - 337; spacing: 5; opacity: root.prog * root.part(0.40, 0.54) * on; visible: on > 0
         property real on: WeatherData.live ? 1 : 0
         Behavior on on { enabled: Motion.on; NumberAnimation { duration: Theme.durMed } }
-        Rectangle { width: 7; height: 7; radius: 3.5; anchors.verticalCenter: parent.verticalCenter; color: Theme.aurora
-            SequentialAnimation on opacity { running: root.visible && Motion.on; loops: Animation.Infinite
-                NumberAnimation { to: 0.35; duration: 900; easing.type: Easing.InOutSine } NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine } } }
+        // by the shared slow clock: endless animations have the whole window drawn at the screen's full rate. 0.864: at 144 Hz Qt ran them that much faster than written
+        SlowPhase { id: pulse; period: 1800 * 0.864; running: root.visible && Motion.on }
+        Rectangle { width: 7; height: 7; radius: 3.5; anchors.verticalCenter: parent.verticalCenter; color: Theme.aurora; opacity: Motion.on ? 1 - 0.65 * pulse.wave : 1 }
         Text { text: Config.t("meteore.live"); color: Theme.aurora; font.family: Theme.fontSans; font.pixelSize: Theme.textXS; font.letterSpacing: 1; SoftShade {} }
     }
 
@@ -303,15 +303,7 @@ PanelWindow {
             model: root.sevRuns
             Shape {
                 anchors.fill: parent; antialiasing: true; preferredRendererType: Shape.CurveRenderer
-                opacity: modelData.sev === 2 ? sevPulse.p : 0.8
-                property var sevPulse: QtObject {
-                    property real p: 1
-                    SequentialAnimation on p {
-                        running: modelData.sev === 2 && root.visible && Motion.on; loops: Animation.Infinite
-                        NumberAnimation { to: 0.45; duration: 900; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 1.0;  duration: 900; easing.type: Easing.InOutSine }
-                    }
-                }
+                opacity: modelData.sev !== 2 ? 0.8 : Motion.on ? 1 - 0.55 * pulse.wave : 1
                 ShapePath {
                     strokeColor: modelData.sev === 2 ? WeatherData.severeAlertCol : WeatherData.severeWatchCol
                     strokeWidth: 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
@@ -342,8 +334,8 @@ PanelWindow {
                         color: northlight.ink
                     }
                 }
-                SequentialAnimation on opacity { running: northlight.visible && root.visible && Motion.on; loops: Animation.Infinite
-                    NumberAnimation { to: 0.5; duration: 1500; easing.type: Easing.InOutSine } NumberAnimation { to: 1; duration: 1700; easing.type: Easing.InOutSine } }
+                SlowPhase { id: breath; period: 3200 * 0.864; running: northlight.visible && root.visible && Motion.on }
+                opacity: Motion.on ? 0.75 + 0.25 * Math.cos(Math.PI * (breath.p < 15 / 32 ? breath.p * 32 / 15 : 1 + (breath.p * 32 - 15) / 17)) : 1      // out in 1.5 s, in again in 1.7
             }
         }
 
@@ -429,13 +421,11 @@ PanelWindow {
                 readonly property real sz: hd.precip <= 0 ? 3 : hd.precip <= 1 ? 4 : hd.precip <= 2 ? 5 : 6
                 readonly property int sev: hd.sev
                 x: disc.px(94, ang); y: disc.py(94, ang)
-                // severe-weather band behind the hour marker (amber watch · pulsing magenta severe)
+                // severe-weather band behind the hour marker (amber watch · magenta severe); only the arc beside it breathes
                 Rectangle { visible: parent.sev > 0; anchors.centerIn: dot
                     width: dot.width + 9; height: width; radius: width/2; color: "transparent"
                     border.color: parent.sev === 2 ? WeatherData.severeAlertCol : WeatherData.severeWatchCol
-                    border.width: parent.sev === 2 ? 2 : 1.5
-                    SequentialAnimation on opacity { running: parent.sev === 2 && root.visible && Motion.on; loops: Animation.Infinite
-                        NumberAnimation { to: 0.3; duration: 700; easing.type: Easing.InOutSine } NumberAnimation { to: 0.9; duration: 700; easing.type: Easing.InOutSine } } }
+                    border.width: parent.sev === 2 ? 2 : 1.5 }
                 Rectangle { visible: index === 0; anchors.centerIn: dot; width: dot.width+8; height: width; radius: width/2; color: "transparent"; border.color: Theme.gold; border.width: 1.5 }
                 Rectangle { id: dot; anchors.centerIn: parent; width: parent.sz*2; height: width; radius: parent.sz; color: parent.de.col }
             }

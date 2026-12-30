@@ -1,5 +1,6 @@
 import ".."
 import "../.."
+import Quickshell
 import QtQuick
 
 // a picture of your own: its path, a way to look for it, ✕; `shows` is the picture seen now
@@ -7,11 +8,11 @@ SetRow {
     id: pa
     property var ctl
     property string kind: key                      // for ctl.pickSky
-    property string shows: value ? "file://" + value : ""
+    property string shows: Config.fileUrl(value)
     property string value: "" + (now || "")
     property string place: Config.t("control.none")
     signal given(string t)
-    function put(t) { given(t) }
+    function put(t) { given(t.replace(/^~(?=\/)/, Quickshell.env("HOME"))) }
     onGiven: function(t) { if (key) give(t) }
     holds: true
     implicitHeight: line.y + line.height + (lost.visible ? lost.height + 4 : 0) + 6

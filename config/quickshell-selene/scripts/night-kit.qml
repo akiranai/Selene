@@ -26,7 +26,7 @@ Item {
         var a = asp, w = spW, sx = a + 0.05 - w, sy = -0.05, o = []
         o.push({ n: "sky", k: 0, part: [0, 0], at: [0, 0, 2.4, 1], px: 640, t: 40, moon: [-60, 0], asp: 2.4 })
         o.push({ n: "moon", k: 1, part: [0.62, 0.55], at: [moonX - 0.34, moonY - 0.34, moonX + 0.34, moonY + 0.34], px: 1000, t: 0, r: 0.085 })
-        o.push({ n: "clouds-high", k: 2, part: [0, 0], at: [0, 0.36, 4.6, 0.60], px: 440, t: 10, asp: 4.6, moon: [0.5, 0.2] })
+        o.push({ n: "clouds-high", k: 2, part: [0, 0], at: [0, 0.36, 4.6, 0.60], px: 440, t: 0, asp: 4.6, moon: [0.5, 0.2] })
         o.push({ n: "shore-left", k: 3, part: [0, 0], at: [-0.10, 0.48, 1.05, 0.86], px: 900, t: 12 })
         o.push({ n: "shore-right", k: 3, part: [1, 0], at: [a - 0.76, 0.53, a + 0.16, 0.86], px: 900, t: 12 })
         for (var i = 0; i < 3; i++) o.push({ n: "path-" + (i + 1), k: 4, part: [0.85, 0], at: [moonX - 0.42, hz, moonX + 0.42, 1], px: 900, t: 20 + i * 1.7 })
@@ -38,7 +38,8 @@ Item {
         return o
     }
     component Piece: Image { visible: false; mipmap: true; asynchronous: false }
-    Piece { id: cloudSrc; source: kit.pics + "/lake-clouds.png" }
+    Piece { id: cloudSrc; source: kit.pics + "/cloud-banks.png" }
+    Piece { id: formSrc;  source: kit.pics + "/cloud-forms.png"; mipmap: false }
     Piece { id: farSrc;   source: kit.pics + "/lake-hills-far.png" }
     Piece { id: moonSrc;  source: kit.pics + "/lake-moon.png" }
     Piece { id: leftSrc;  source: kit.pics + "/lilies-lake-left.png" }
@@ -53,11 +54,14 @@ Item {
         id: airsIn; width: Math.max(1, Math.round(kit.res.width * 0.6)); height: 3 * Math.max(1, Math.round(kit.res.height * 0.79 * 0.6))
         fragmentShader: Qt.resolvedUrl("../shaders/moon-gate-air.frag.qsb")
         property var hills: treeSrc
+        property var clouds: cloudSrc
         property real time: kit.now ? kit.now.t : 0
         property size res: kit.res
         property point moonAt: kit.moonAt
         property real gx: -0.6
         property vector4d spray: kit.spray
+        property real moonR: one.moonR
+        property real phase: one.phase
     }
     ShaderEffectSource { id: airsSrc; visible: false; sourceItem: airsIn; hideSource: true; smooth: true; format: ShaderEffectSource.RGBA16F; width: airsIn.width; height: airsIn.height; textureSize: Qt.size(width, height) }
     ShaderEffect {
@@ -65,6 +69,7 @@ Item {
         width: kit.now ? Math.round((kit.now.at[2] - kit.now.at[0]) * kit.now.px) : 4; height: kit.now ? Math.round((kit.now.at[3] - kit.now.at[1]) * kit.now.px) : 4
         fragmentShader: Qt.resolvedUrl("../shaders/night-pieces.frag.qsb")
         property var clouds: cloudSrc
+        property var forms: formSrc
         property var hills: treeSrc
         property var farHills: farSrc
         property var moonTex: moonSrc

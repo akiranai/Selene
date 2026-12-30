@@ -182,10 +182,26 @@ build_quickshell() {
 
 # ── telling the user ────────────────────────────────────────────────────────
 have_notifier() { busctl --user status org.freedesktop.Notifications >/dev/null 2>&1; }
+# When the service ends, systemd ends all it has started. What has to stay gets a unit of its own, with the display
+# of whoever runs this (systemd may not know it); and a shell started from the terminal outlives the terminal.
+alone() {
+    command -v systemd-run >/dev/null 2>&1 || return 1
+    local v env=()
+    for v in PATH HOME XDG_STATE_HOME XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP WAYLAND_DISPLAY DISPLAY HYPRLAND_INSTANCE_SIGNATURE; do
+        [ -z "${!v:-}" ] || env+=("--setenv=$v")
+    done
+    systemd-run --user --collect --quiet -p KillMode=process "${env[@]}" -- "$@" >/dev/null 2>&1 9>&-
+}
 open_install_terminal() {
-    command -v kitty >/dev/null 2>&1 || return 1
-    setsid -f kitty --class selene-upgrade-fixer --title "Selene upgrade fixer" \
-        "$ME" install-quickshell >/dev/null 2>&1 9>&-
+    local kitty; kitty="$(command -v kitty)" || return 1
+    set -- "$kitty" --class selene-upgrade-fixer --title "Selene upgrade fixer" "$ME" install-quickshell
+    alone "$@" || setsid -f "$@" >/dev/null 2>&1 9>&-
+}
+ask_install() {   # ask_install <title> <body>: the notification with the "Install" button, and waits for it
+    local choice
+    choice="$(timeout 900 notify-send -a "Selene" -u critical -i system-software-update \
+          --wait -A install="Install" "$1" "$2" 2>/dev/null)"
+    [ "$choice" = install ] && open_install_terminal
 }
 
 report() {   # report <title> <body> <want-install-button: 0|1>
@@ -197,9 +213,8 @@ report() {   # report <title> <body> <want-install-button: 0|1>
         return
     fi
     if [ "$install" = 1 ]; then
-        ( choice="$(timeout 900 notify-send -a "Selene" -u critical -i system-software-update \
-              --wait -A install="Install" "$title" "$body" 2>/dev/null)"
-          [ "$choice" = install ] && open_install_terminal ) 9>&- &   # 9>&-: don't hold the run lock while waiting
+        alone "$ME" ask-install "$title" "$body" && return
+        ( ask_install "$title" "$body" ) 9>&- &   # 9>&-: don't hold the run lock while waiting
         disown
     else
         notify-send -a "Selene" -i system-software-update "$title" "$body" 2>/dev/null
@@ -275,8 +290,9 @@ cmd_run() {
 }
 
 cmd_install_quickshell() {
-    if ! qs_pending_ok && [ ! -f "$(cat "$PENDING" 2>/dev/null)" ]; then
-        echo "No rebuilt quickshell package is waiting. Run: $ME"; read -rp "Enter to close… " _; exit 1
+    # a newer recipe does not matter here; a package made for a Qt that is gone does: the shell would not start
+    if [ ! -f "$(cat "$PENDING" 2>/dev/null)" ] || [ "$(cat "$PENDING.qt" 2>/dev/null)" != "$(qt_version)" ]; then
+        echo "No rebuilt quickshell package for this Qt is waiting. Run: $ME"; read -rp "Enter to close… " _; exit 1
     fi
     local pkg; pkg="$(cat "$PENDING")"
     echo "Installing the rebuilt quickshell:"; echo "  $pkg"; echo
@@ -300,7 +316,7 @@ Description=Selene: rebuild quickshell / Hyprland plugins after a system update
 [Service]
 Type=oneshot
 Nice=10
-ExecStart=$ME
+ExecStart="$ME"
 EOF
     cat >"$UNITS/$UNIT.path" <<EOF
 [Unit]
@@ -355,6 +371,7 @@ case "${1:-run}" in
     run) cmd_run ;;
     status) cmd_status ;;
     install-quickshell) cmd_install_quickshell ;;
+    ask-install) ask_install "${2:-}" "${3:-}" ;;
     --install) cmd_install_units ;;
     --uninstall) cmd_uninstall_units ;;
     *) sed -n '2,24p' "$ME" | sed 's/^# \{0,1\}//'; exit 2 ;;

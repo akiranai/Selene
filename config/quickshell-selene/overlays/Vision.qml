@@ -40,7 +40,7 @@ PanelWindow {
     property bool gave: false                // made room for another window: its cards go at once
     readonly property bool painted: Config.menuScene !== "nebula"
     function openVision() {
-        if (painted && shown && !leaving) return focusKeys()      // it is there already, perhaps with colours half changed
+        if (shown && !leaving && (painted || view === 1)) return focusKeys()      // it is there already, perhaps with colours half changed
         closeAnim.stop(); ptr.reset(); gave = false; leaving = false; taken = false; flareAnim.stop(); flare = 0; eclipseGlow = 0
         ModalState.requestOpen("vision"); view = 0; delArm = -1; sel = activeIdx(); shown = true
         if (painted) { patience.restart(); setOut() } else { sail.stop(); openAnim.restart() }
@@ -172,7 +172,10 @@ PanelWindow {
         for (var i = 0; i < pals.length; i++) if (pals[i].name === name) sel = i
     }
     function cancelDraft() {
-        if (_snapshot) { Config.accent = _snapshot.accent; Config.paletteTokens = _snapshot.tokens }
+        if (_snapshot && Config.activePalette !== _snapshot.active) {      // a wallpaper brought its own palette meanwhile: that one stays
+            var p = (Config.palettes || []).find(function(x) { return x && x.name === Config.activePalette })
+            if (p) Config.applyPalette(p); else Config.resetPalette()
+        } else if (_snapshot) { Config.accent = _snapshot.accent; Config.paletteTokens = _snapshot.tokens; Config.save() }      // saved: something else may have written down the colours that were only tried
         draft = null; _snapshot = null; view = 0; focusKeys()
     }
 

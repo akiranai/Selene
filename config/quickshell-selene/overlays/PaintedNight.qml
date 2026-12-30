@@ -16,8 +16,7 @@ Item {
     readonly property real seatY: 0.94 - 0.086 * Math.min(height * 0.6, 700) / Math.max(1, height)      // his feet, as LockContent sets him (chibiStage); the same on every layer, or the rings jump
     property var life: null          // LockLife: its shooting star
     // weather and season (LockNature), at the clock of this scene
-    property double _wall: 0         // the wall clock when time was _t0
-    readonly property double wall: _wall + (time / pace - _t0) * 1000
+    property double wall: 0          // the clock of the night (Painted.nightNow), ms
     readonly property real pace: 1.16  // rain, petals and clouds were chosen at this speed: the clock they had then ran a sixth too fast at 144 Hz
     readonly property var year: LockNature.season(wall)
     // music: on a beat, but not on every one, a ring runs over the water
@@ -45,22 +44,28 @@ Item {
     Ring { id: ring3; property: "b3" }
     // a picture that is gone or unreadable: the tree
     readonly property bool own: Painted.lockScene === "picture" && ownSrc.status !== Image.Error
-    property real time: 0
-    property real _t0: 0
+    property real time: 0            // seconds since Painted.nightFrom, a little faster
     // read from the wall clock at every frame: Qt's own animations run too fast (a sixth at 144 Hz), so after some minutes the layer
     // that takes this scene over stood at another moment, even in another season
-    function _step() { time = pace * (_t0 + (Painted.nightNow() - _wall) / 1000); if (lean) heard = sound }
-    FrameAnimation { running: night.running && Motion.on && !night.lean; onTriggered: night._step() }
+    function _step() { wall = Painted.nightNow(); time = pace * (wall - Painted.nightFrom) / 1000; if (lean) heard = sound }
+    FrameAnimation { running: night.running && Motion.on && !night.lean && eyes.open; onTriggered: night._step() }
+    Watched { id: eyes }
+    readonly property alias watched: eyes.open      // false: the screen is dark, and nothing here moves for nobody
     // On battery, and with "Lighter scenes": the same night drawn with less work, in thirty steps a second. What moves with it reads
     // its time, else the window would still be drawn at every picture. (The tree took a laptop from 11 to 28 W; the nebula 14 W.)
     readonly property bool lean: Motion.light || Config.lightScenes
-    Timer { interval: 33; repeat: true; running: night.running && Motion.on && night.lean && !Painted.hushed; onTriggered: night._step() }
+    Timer { interval: 33; repeat: true; running: night.running && Motion.on && night.lean && !Painted.hushed && eyes.open; onTriggered: night._step() }
     property real heard: 0           // the music as the light drawing takes it: once a step
-    function _start() { _wall = Painted.nightNow(); _t0 = (_wall / 1000) % 36000; time = pace * _t0 }
     property bool _counted: false
-    function _count(on) { if (on !== _counted) { _counted = on; Painted.nights += on ? 1 : -1 } }
-    onRunningChanged: { _start(); _count(running) }
-    Component.onCompleted: { _start(); _count(running) }
+    property bool _seen: false
+    function _count(on) {
+        if (on !== _counted) { _counted = on; Painted.nights += on ? 1 : -1 }
+        var lit = on && watched; if (lit !== _seen) { _seen = lit; Painted.seen += lit ? 1 : -1 }
+    }
+    onRunningChanged: { _step(); _count(running) }
+    onWatchedChanged: { _step(); _count(running) }      // first the hour, then "seen": the first screen to be lit may still move the start of the clock
+    Connections { target: Painted; function onNightFromChanged() { night._rung = [-9, -9, -9, -9] } }
+    Component.onCompleted: { _step(); _count(running) }
     Component.onDestruction: _count(false)
 
     // the tree is measured in heights and stands at the right edge; the moon behind it goes with it
@@ -68,12 +73,18 @@ Item {
     readonly property real fit: Math.min(1, asp / 1.5)
     readonly property point moon: own ? Qt.point(0.5, 0.42) : Qt.point((asp - 0.822 * fit) / Math.max(0.1, asp), 0.922 - 0.577 * fit)
 
-    // loaded before the first frame, not after it: else a lake without its tree shows for a moment (about 50 ms, once)
-    component Piece: Image { visible: false; mipmap: true }
+    // Loaded before the first frame, not after it: else a lake without its tree shows for a moment (about 50 ms, once). That holds up
+    // everything else for a third of a second. Whoever comes over a desktop that is still to be seen (the screensaver) is patient: then
+    // they are read beside it, and `ready` tells when all are there.
+    property bool patient: false
+    readonly property bool ready: own ? ownSrc.status !== Image.Loading : !!lake.item && lake.item.ready
+    component Piece: Image { visible: false; mipmap: true; asynchronous: night.patient }
     Loader {
+        id: lake
         anchors.fill: parent
         active: !night.own
         sourceComponent: Item {
+            readonly property bool ready: [cloudSrc, treeSrc, farSrc, greySrc, moonSrc].every(function(p) { return p.status !== Image.Loading })
             Piece { id: cloudSrc; source: Quickshell.shellPath("assets/painted/lake-clouds.png") }
             Piece { id: treeSrc;  source: Quickshell.shellPath("assets/painted/lock-tree.png") }
             Piece { id: farSrc;   source: Quickshell.shellPath("assets/painted/lake-hills-far.png") }
@@ -88,7 +99,6 @@ Item {
                 property var moonTex: moonSrc
                 property var greys: greySrc
                 property real time: night.time
-                property real horizon: 0.60
                 property real moonR: 0.150 * night.fit
                 property real moonFit: 0.985
                 property real phase: Painted.moon
@@ -113,7 +123,7 @@ Item {
             }
         }
     }
-    Image { id: ownSrc; visible: false; mipmap: true; sourceSize.width: 3840
+    Image { id: ownSrc; visible: false; mipmap: true; asynchronous: night.patient; sourceSize.width: 3840
             source: Painted.lockScene === "picture" ? Painted.lockPicture : "" }
     ShaderEffect {
         anchors.fill: parent

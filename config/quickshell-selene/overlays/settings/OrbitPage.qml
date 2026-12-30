@@ -22,8 +22,8 @@ Column {
         SelButton { label: "−"; live: adder.ws > 1; onAct: adder.ws-- }
         Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter; width: Theme.cfs(110); horizontalAlignment: Text.AlignHCenter; text: Config.t("orbit.workspace").replace("%1", adder.ws); color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12) }
         SelButton { label: "+"; live: adder.ws < 30; onAct: adder.ws++ }
-        Field { id: adder; property int ws: 1; add: true; width: Theme.cfs(210); place: Config.t("orbit.addApp"); clean: function(t) { return found.model.length ? t : null }
-                onGiven: function(t) { OrbitState.addApp(ws, found.model[0].id) } } }
+        Field { id: adder; property int ws: 1; add: true; width: Theme.cfs(210); place: Config.t("orbit.addApp"); property string first: ""; clean: function(t) { first = found.model.length ? found.model[0].id : ""; return first ? t : null }        // the list is empty again when it is handed over
+                onGiven: OrbitState.addApp(ws, first) } }
     Flow { visible: OrbitState.restore && adder.input.text !== ""; width: parent.width; spacing: 6
         Repeater { id: found
             model: { var q = adder.input.text.trim().toLowerCase(); if (!q) return []

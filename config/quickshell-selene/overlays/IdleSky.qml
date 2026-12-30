@@ -53,8 +53,6 @@ Item {
             property real ext: 1.3
             property real turn: sky.time * 6.2831853 / modelData.t
             property real seed: 3.7 + index * 5.3
-            property real kind: 1
-            property real ring: 0
             property real tilt: modelData.tilt
             property real dist: modelData.far
             property color deep: Painted.sky[0]

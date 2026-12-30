@@ -46,12 +46,16 @@ if [ ! -d "$SRC/.git" ]; then
 fi
 PATCHES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/hyprimate-patches"
 git -C "$SRC" fetch --quiet origin
-# rebuild the selene-local branch unless it already carries every patch on top of REF
+# rebuild the selene-local branch unless it already carries these very patches on top of REF
+sum="$(git -C "$SRC" rev-parse "$REF^{commit}") $(cat "$PATCHES"/*.patch | sha1sum | cut -c1-40)"
 if [ "$(git -C "$SRC" rev-parse --abbrev-ref HEAD)" != selene-local ] \
    || ! git -C "$SRC" merge-base --is-ancestor "$REF" HEAD \
-   || [ "$(git -C "$SRC" rev-list --count "$REF"..HEAD)" -ne "$(ls "$PATCHES"/*.patch | wc -l)" ]; then
+   || [ "$(cat "$SRC/.git/selene-patches" 2>/dev/null)" != "$sum" ]; then
+    git -C "$SRC" -c user.name=selene -c user.email=selene@localhost am --abort >/dev/null 2>&1 || true    # one left half done
+    rm -f "$SRC/.git/selene-patches"    # written again only when every patch is on
     git -C "$SRC" checkout --quiet -B selene-local "$REF"
     git -C "$SRC" -c user.name=selene -c user.email=selene@localhost am --quiet "$PATCHES"/*.patch
+    echo "$sum" > "$SRC/.git/selene-patches"
 fi
 
 # Refuse to install a plugin built for another Hyprland. Hyprland compares the commit hash

@@ -13,27 +13,16 @@ singleton FlyoutManager 1.0 ../FlyoutManager.qml
 singleton Effects 1.0 ../Effects.qml
 MediaComet 1.0 MediaComet.qml
 BarBloom 1.0 BarBloom.qml
+BarPanes 1.0 BarPanes.qml
 singleton Motion 1.0 ../Motion.qml
 singleton SleepTimerState 1.0 ../SleepTimerState.qml
 singleton SystemTelemetry 1.0 ../overlays/SystemTelemetry.qml
 HoverHalo 1.0 ../overlays/HoverHalo.qml
-GlowBloom 1.0 ../overlays/GlowBloom.qml
-DecorDivider 1.0 ../overlays/DecorDivider.qml
-Cascade 1.0 ../overlays/Cascade.qml
-IdleBob 1.0 ../overlays/IdleBob.qml
-HoverLift 1.0 ../overlays/HoverLift.qml
-Stardust 1.0 ../overlays/Stardust.qml
 singleton NetState 1.0 ../NetState.qml
 singleton SkyHours 1.0 ../SkyHours.qml
 singleton Ornaments 1.0 ../Ornaments.qml
-Engraved 1.0 ../overlays/Engraved.qml
-Glint 1.0 ../overlays/Glint.qml
-MoonMark 1.0 ../overlays/MoonMark.qml
-EngravedTitle 1.0 ../overlays/EngravedTitle.qml
 singleton Devices 1.0 ../Devices.qml
 singleton ClaudeState 1.0 ../ClaudeState.qml
 singleton HiddenState 1.0 ../HiddenState.qml
 singleton DriveState 1.0 ../DriveState.qml
 singleton ReplayState 1.0 ../ReplayState.qml
-singleton NotebookState 1.0 ../NotebookState.qml
-singleton AudioState 1.0 ../AudioState.qml

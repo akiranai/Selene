@@ -15,7 +15,7 @@ PanelWindow {
     // Saving the settings makes the shell stand still for a moment: it waits until the card has gone
     onVisibleChanged: {
         if (visible) return
-        if (accent) { Config.accent = accent; accent = "" ; Quickshell.execDetached(["sh", "-c", "sleep 0.3; exec \"$1\"", "_", Quickshell.shellPath("scripts/apply-palette.sh")]) }
+        if (accent) { Config.lunaison = false; Config.accent = accent; accent = "" ; Quickshell.execDetached(["sh", "-c", "sleep 0.3; exec \"$1\"", "_", Quickshell.shellPath("scripts/apply-palette.sh")]) }
         Config.save(); if (again) { again = false; CaptureState.open("colour") }
     }
     property string accent: ""

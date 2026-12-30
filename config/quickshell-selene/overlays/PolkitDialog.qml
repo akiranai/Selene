@@ -43,7 +43,7 @@ PanelWindow {
     PageTurn { id: turn; onSwap: root.read(true) }
     onFlowChanged: {
         if (!flow) return                                               // over: the window goes as it stands
-        early = false; busy = false; pass.text = ""; pickOwnIdentity()
+        hold.begin(); early = false; busy = false; pass.text = ""; pickOwnIdentity()
         if (panel.there) turn.go(1, 0); else { turn.now(); read(true) }      // the next request comes at once: its words take the place of the old ones
     }
 
@@ -68,7 +68,7 @@ PanelWindow {
     Connections {
         target: root.flow
         ignoreUnknownSignals: true
-        function onAuthenticationFailed() { root.early = false; root.busy = false; pass.text = ""; root.read(); if (Motion.on) shake.restart() }
+        function onAuthenticationFailed() { root.early = false; root.busy = false; root.read(); if (Motion.on) shake.restart() }      // the field was emptied when it was sent: what is in it now was typed since
         function onIsResponseRequiredChanged() {
             if (!root.flow || !root.flow.isResponseRequired) return
             root.busy = false; if (!turn.leaving) root.read(); pass.take()
@@ -94,6 +94,8 @@ PanelWindow {
         sent = pass.text.length; busy = true; flow.submit(pass.text); pass.text = ""; open = false
     }
     function cancel() { if (flow) flow.cancelAuthenticationRequest() }
+    // The window takes the keyboard while somebody types elsewhere: for half a second from then on Enter sends nothing, nor does one held down since
+    Pause { id: hold; interval: 550 }        // it may ring 35 ms early
 
     Rectangle {
         anchors.fill: parent
@@ -153,12 +155,13 @@ PanelWindow {
             input.echoMode: root.open ? TextInput.Normal : TextInput.Password
             input.color: root.open ? Theme.moonstone : "transparent"
             input.cursorDelegate: root.open ? null : none
+            input.onActiveFocusChanged: if (input.activeFocus) hold.begin()
             opacity: root.flow && !root.flow.isResponseRequired && !text && !root.busy ? 0.55 : 1; Behavior on opacity { enabled: panel.calm; NumberAnimation { duration: 140 } }
             Component { id: none; Item {} }
             onKeys: function(e) {
                 var k = e.key
                 e.accepted = true
-                if (k === Qt.Key_Return || k === Qt.Key_Enter) root.submit()
+                if (k === Qt.Key_Return || k === Qt.Key_Enter) { if (!hold.on && !e.isAutoRepeat) root.submit() }
                 else if (k === Qt.Key_Escape) root.cancel()
                 else if (k === Qt.Key_U && (e.modifiers & Qt.ControlModifier)) text = ""
                 else if (k === Qt.Key_Tab) root.nextIdentity(1)

@@ -22,6 +22,7 @@ PanelWindow {
     WlrLayershell.keyboardFocus: visible && !closeAnim.running ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
     mask: closeAnim.running && (prog === 0 || ModalState.active !== "") ? nowhere : null      // gone for the eye, or another menu is there: the clicks are not its own any more
     Region { id: nowhere }
+    Component.onDestruction: OrbitState.farewell()
     WlrLayershell.namespace: "selene:settings"
     exclusiveZone: -1  // the whole screen, like every menu: the clock has one place
 
@@ -369,8 +370,9 @@ PanelWindow {
     function letGo() { if (root.editingLine >= 0) root.cancelEdit(); if (root.adding) root.cancelAdd() }
     function cancelEdit() { root.editingLine = -1; root.capMods = []; root.capKey = ""; root.capConflict = ""; root.exitCapture() }
     function runRebind(args, msg) {
-        root.pendingMsg = msg
-        rebindProc.command = ["python3", Quickshell.shellPath("scripts/rebind.py")].concat(args)
+        var cmd = ["python3", Quickshell.shellPath("scripts/rebind.py")].concat(args)
+        if (rebindProc.running && "" + cmd === "" + rebindProc.command) return        // pressed twice: it is being written already
+        root.pendingMsg = msg; rebindProc.command = cmd
         rebindProc.buf = ""; rebindProc.running = true
     }
     function confirmEdit() {
@@ -437,13 +439,12 @@ PanelWindow {
     // ── the place of the weather, by its name (Open-Meteo) ──
     property var geoResults: []
     property string geoNote: ""                  // "looking…", or why there is nothing to choose
-    Process { id: geoProc; property string buf: ""
-        stdout: SplitParser { splitMarker: ""; onRead: function(t) { geoProc.buf += t } }
+    Process { id: geoProc
+        stdout: StdioCollector { id: placesOut }      // whole: a letter cut in two between pieces came out broken
         onExited: function(code) {
-            var l = null; try { l = JSON.parse(geoProc.buf).results || [] } catch (e) {}
+            var l = null; try { l = JSON.parse(placesOut.text).results || [] } catch (e) {}
             root.geoResults = (l || []).map(function(x) { return { name: x.name, country: x.country || "", admin1: x.admin1 || "", lat: x.latitude, lon: x.longitude } })
             root.geoNote = !l ? Config.t("control.weatherOffline") : l.length ? "" : Config.t("control.weatherNothing")
-            geoProc.buf = ""
         }
     }
     function searchPlace(q) {
@@ -451,7 +452,7 @@ PanelWindow {
         geoProc.command = ["curl", "-sf", "--max-time", "8", "https://geocoding-api.open-meteo.com/v1/search?name="
                            + encodeURIComponent(q.trim()) + "&count=6&language=" + encodeURIComponent(Config.uiLocale || "en")]
         root.geoResults = []; root.geoNote = Config.t("control.weatherLooking")
-        geoProc.buf = ""; geoProc.running = true
+        geoProc.running = true
     }
     function pickPlace(r) {
         Config.weatherPlace = r.name; Config.weatherLat = r.lat; Config.weatherLon = r.lon; Config.save()
@@ -503,8 +504,14 @@ PanelWindow {
     property var liveWallpapers: []   // [{ id, title, preview }]
     property Process weListProc: Process {
         property var _l: []
-        // emit one "id<TAB>title<TAB>previewPath" line per subscribed wallpaper
-        command: ["sh","-c","d=\"" + root.weWorkshopDir + "\"; [ -d \"$d\" ] || exit 0; for p in \"$d\"/*/; do id=$(basename \"$p\"); [ -f \"$p/project.json\" ] || continue; t=$(jq -r '.title // empty' \"$p/project.json\" 2>/dev/null); pv=$(ls \"$p\"preview.* 2>/dev/null | head -1); printf '%s\\t%s\\t%s\\n' \"$id\" \"$t\" \"$pv\"; done"]
+        // one line "id <tab> title <tab> picture" for each wallpaper, all of them in one go: there can be hundreds
+        command: ["sh", "-c", '[ -d "$2" ] && exec python3 -I -c "$1" "$2"', "_", `import glob, json, re, sys
+sys.stdout.reconfigure(errors="replace")
+for p in sorted(glob.glob(glob.escape(sys.argv[1]) + "/*/project.json")):
+    d, t = p[:-13], ""
+    try: t = re.sub(r"[\\t\\r\\n]+", " ", str(json.load(open(p, encoding="utf-8-sig")).get("title") or ""))
+    except (OSError, ValueError, AttributeError): pass
+    print(d.split("/")[-1], t, (sorted(glob.glob(glob.escape(d) + "/preview.*")) or [""])[0], sep="\\t")`, root.weWorkshopDir]
         stdout: SplitParser { onRead: function(l){ if (!l) return; var a = l.split("\t"); root.weListProc._l.push({ id: a[0]||"", title: a[1]||"", preview: a[2]||"" }) } }
         onExited: function(){ root.liveWallpapers = root.weListProc._l.slice(); root.weListProc._l = [] }
     }
@@ -549,21 +556,20 @@ PanelWindow {
 
     // ── fullscreen-effects exclusions (Effects.gamesActive whitelist) ──────
     property var runningApps: []
-    function loadRunningApps() { runAppsProc.buf = ""; runAppsProc.running = true }
+    function loadRunningApps() { runAppsProc.running = true }
     property Process runAppsProc: Process {
         command: ["hyprctl", "-j", "clients"]
-        property string buf: ""
-        stdout: SplitParser { splitMarker: ""; onRead: function(t){ root.runAppsProc.buf += t } }
+        stdout: StdioCollector { id: appsOut }      // whole: a letter cut in two between pieces came out broken
         onExited: {
             var out = []
             try {
-                var cs = JSON.parse(root.runAppsProc.buf)
+                var cs = JSON.parse(appsOut.text)
                 for (var i = 0; i < cs.length; i++) {
                     var c = (cs[i].class || cs[i].initialClass || "").toLowerCase()
                     if (c && out.indexOf(c) < 0) out.push(c)
                 }
             } catch(e) {}
-            out.sort(); root.runningApps = out; root.runAppsProc.buf = ""
+            out.sort(); root.runningApps = out
         }
     }
     function addExclusion(id) {
@@ -592,14 +598,12 @@ PanelWindow {
     function loadWeProps(id) {
         if (!id || wePropsLoading) return
         wePropsId = id; weProps = []; wePropsLoading = true
-        wePropsProc.buf = ""
         wePropsProc.command = ["timeout", "25", "linux-wallpaperengine", "--list-properties", id]
         wePropsProc.running = true
     }
     property Process wePropsProc: Process {
-        property string buf: ""
-        stdout: SplitParser { splitMarker: ""; onRead: function(t){ root.wePropsProc.buf += t } }
-        onExited: { root.weProps = root.parseWeProps(root.wePropsProc.buf); root.wePropsProc.buf = ""; root.wePropsLoading = false }
+        stdout: StdioCollector { id: propsOut }      // whole: a letter cut in two between pieces came out broken
+        onExited: { root.weProps = root.parseWeProps(propsOut.text); root.wePropsLoading = false }
     }
     function parseWeProps(text) {
         var out = []
@@ -686,12 +690,24 @@ PanelWindow {
         return all.length && all.every(function(p) { return p === all[0] }) ? all[0] : ""
     }
 
+    // A file window is an ordinary window: under a menu nobody sees it. So the settings go while it is open and come back to the same place
+    property bool away: false
+    function fileWindow(proc) {
+        if (!Config.has("zenity")) { showToast(Config.t("control.zenityMissing")); Config.toolScanProc.running = true; return }      // look again: it may be installed by now
+        away = visible && !closeAnim.running; if (away) close(); proc.running = true
+    }
+    function comeBack() {
+        if (wpImportProc.running || skyPickProc.running || palImportProc.running) return      // another file window is still up: not over it
+        var b = away; away = false; if (b && ModalState.active === "") open()
+    }
+
     // import an arbitrary image: pick via zenity, copy into the Selene gallery, apply to wpScreen
     property string wpImportTarget: ""
     property Process wpImportProc: Process {
         property string _name: ""
         stdout: SplitParser { onRead: function(l){ if (l) root.wpImportProc._name = l.trim() } }
         onExited: function(){
+            root.comeBack()
             var n = root.wpImportProc._name; root.wpImportProc._name = ""
             if (n !== "") { root.loadWallpapers(); WallpaperState.apply(root.wpDir + n, root.wpImportTarget) }
         }
@@ -700,6 +716,7 @@ PanelWindow {
     // localized dialog title/filter containing an apostrophe can't break out of the quoting).
     function shq(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'" }
     function importWallpaper(screen) {
+        if (wpImportProc.running) return                 // its file window is open
         wpImportTarget = screen || root.wpScreen
         wpImportProc._name = ""
         var imgFilter = Config.t("control.importImageFilter") + " | *.png *.jpg *.jpeg *.webp *.PNG *.JPG *.JPEG *.WEBP"
@@ -708,7 +725,7 @@ PanelWindow {
             "--file-filter=" + root.shq(imgFilter) + " 2>/dev/null); " +
             "[ -z \"$f\" ] && exit 0; b=$(basename \"$f\"); " +
             "mkdir -p \"$HOME/Pictures/Wallpapers/Selene\"; cd \"$HOME/Pictures/Wallpapers/Selene\" || exit 1; n=1; s=\"$b\"; while [ -e \"$b\" ] && ! cmp -s \"$f\" \"$b\"; do n=$((n+1)); b=\"${s%.*}-$n.${s##*.}\"; done; cp -f \"$f\" \"$b\" && echo \"$b\""]
-        wpImportProc.running = true
+        fileWindow(wpImportProc)
     }
     // pick a sky background via zenity → store its ABSOLUTE path as an override (no copy;
     // Config.skyImage() makes it win over the generated sky). kind: "disc" | "switcher" | "lock" | "lockPicture" | "lockChibi".
@@ -717,18 +734,20 @@ PanelWindow {
         property string _path: ""
         stdout: SplitParser { onRead: function(l){ if (l) root.skyPickProc._path = l.trim() } }
         onExited: function(){
+            root.comeBack()
             var p = root.skyPickProc._path; root.skyPickProc._path = ""
             if (p !== "") root.applySkyPick(root.skyPickKind, p)
         }
     }
     function pickSky(kind) {
+        if (skyPickProc.running) return
         skyPickKind = kind; skyPickProc._path = ""
         var imgFilter = Config.t("control.importImageFilter") + " | *.png *.jpg *.jpeg *.webp *.gif *.PNG *.JPG *.JPEG *.WEBP *.GIF"
         skyPickProc.command = ["sh","-c",
             "f=$(zenity --file-selection --title=" + root.shq(Config.t("control.importImageTitle")) + " " +
             "--file-filter=" + root.shq(imgFilter) + " 2>/dev/null); " +
             "[ -z \"$f\" ] && exit 0; echo \"$f\""]
-        skyPickProc.running = true
+        fileWindow(skyPickProc)
     }
     // shared apply for every sky-pick path (zenity, gallery thumb, wallpaper chip):
     // set the override, then — if imagemagick is present — measure the image's mean
@@ -766,10 +785,10 @@ PanelWindow {
     readonly property string paletteScript: Quickshell.shellPath("scripts/import-palette.py")
     // run the importer; stdout is one line of normalized palette JSON
     property Process palImportProc: Process {
-        property string _buf: ""
-        stdout: SplitParser { splitMarker: ""; onRead: function(t){ root.palImportProc._buf += t } }
+        stdout: StdioCollector { id: paletteOut }      // whole: a letter cut in two between pieces came out broken
         onExited: function(code){
-            var raw = root.palImportProc._buf; root.palImportProc._buf = ""
+            root.comeBack()
+            var raw = paletteOut.text
             if (code === 9) return                       // nothing chosen
             try { Config.savePaletteEntry(JSON.parse(raw.trim())); root.showToast(Config.t("control.toastPaletteImported")) }
             catch (e) { root.showToast(Config.t("control.toastPaletteUnreadable")) }
@@ -777,7 +796,7 @@ PanelWindow {
     }
     // kind: "gpl" | "base16" | "wallpaper". File kinds open a zenity picker first.
     function importPalette(kind) {
-        palImportProc._buf = ""
+        if (palImportProc.running) return
         if (kind === "wallpaper") {
             var wp = root.wpFor(root.wpScreen) || WallpaperState.current("")
             if (wp.indexOf("we:") === 0) {       // a live one: its picture in the Workshop folder
@@ -796,7 +815,7 @@ PanelWindow {
                 " --file-filter=" + root.shq(filt) + " --file-filter=" + root.shq(allFilt) + " 2>/dev/null); " +
                 "[ -z \"$f\" ] && exit 9; exec " + root.paletteScript + " " + flag + " \"$f\""]
         }
-        palImportProc.running = true
+        if (kind === "wallpaper") palImportProc.running = true; else fileWindow(palImportProc)
     }
 
     // the pages; each is made when it is first shown
@@ -1102,7 +1121,7 @@ PanelWindow {
                                 }
                             }
                             SelButton { id: back; y: leaf.height + 22; quiet: true; tint: Theme.rose; label: Config.t("control.pageReset"); onAct: root.resetPage()
-                                        visible: ["Weather", "Shortcuts", "Orbit", "About"].indexOf(root.ids[root.shown]) < 0 || root.ids[root.shown] === "Weather" }
+                                        visible: ["Shortcuts", "Orbit", "About"].indexOf(root.ids[root.shown]) < 0 }
                         }
                     }
                 }

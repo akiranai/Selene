@@ -12,7 +12,7 @@ if [ -z "$SRC" ] || [ ! -f "$SRC" ]; then echo "0 40"; exit 0; fi
 M="$D/.src"
 sig="$SRC $(stat -c %Y "$SRC" 2>/dev/null)"
 if [ "$(cat "$M" 2>/dev/null)" != "$sig" ]; then
-    rm -f "$D"/f-*.png
+    rm -f "$D"/f-*.png "$M"      # the note goes with them: a failure below leaves none
     if ! (magick "$SRC" -coalesce "$D/f-%04d.png" 2>/dev/null \
           || convert "$SRC" -coalesce "$D/f-%04d.png" 2>/dev/null); then
         echo "0 40"; exit 0

@@ -16,7 +16,7 @@ layout(std140, binding = 0) uniform buf {
     float seed; float time; float px;      // px: one pixel in card widths
     float power;      // how bright it burns just now, over the ordinary
     vec4  box;        // the window: half its size, how far its middle is from the card's, its round corners
-    vec4  deep; vec4 glow; vec4 hot; vec4 glass; vec4 haze;
+    vec4  glow; vec4 hot; vec4 glass; vec4 haze;
 };
 void main() {
     vec2 p = qt_MultiTexCoord0 * span - org; float c = cos(turn.z), s = sin(turn.z); p = vec2(p.x * c - p.y * s, p.x * s + p.y * c);

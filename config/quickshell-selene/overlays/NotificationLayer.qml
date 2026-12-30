@@ -19,6 +19,7 @@ PanelWindow {
     id: root
     color: "transparent"
     screen: place
+    visible: !anew
     anchors { top: true; right: true; bottom: true }
     implicitWidth: 398
     exclusiveZone: 0
@@ -172,19 +173,21 @@ PanelWindow {
 
     // ── what the user does ─────────────────────────────────────────────────
     function newest(key) { var l = piles[key] ? piles[key].list : []; return l.length ? l[0] : null }
+    // an answer closes the message at once. That is not the sender taking it back (`lost`): the card goes as a read one
+    function act(m, f) { m.gone = true; f(); m.gone = !m.n.tracked }
     function open(key) {              // a click on the card: what the program does on a click, else its window
         var m = newest(key); if (!m) return
         var a = m.n && m.n.actions ? Array.prototype.find.call(m.n.actions, function(x) { return x.identifier === "default" }) : null
-        if (a) a.invoke(); else focusApp(m.note)
+        if (a) act(m, function() { a.invoke() }); else focusApp(m.note)
         send(key, false)
     }
     function press(key, id) {
         var m = newest(key), a = m && m.n && m.n.actions ? Array.prototype.find.call(m.n.actions, function(x) { return x.identifier === id }) : null
         var stays = m && m.n && m.n.resident        // buttons of something that goes on (a player): the card stays
-        if (a) a.invoke()
+        if (a) act(m, function() { a.invoke() })
         if (!stays) send(key, false)
     }
-    function answer(key, text) { var m = newest(key); replyTo = ""; if (m && m.n) m.n.sendInlineReply(text); send(key, false) }
+    function answer(key, text) { var m = newest(key); replyTo = ""; if (m && m.n) act(m, function() { m.n.sendInlineReply(text) }); send(key, false) }
     // the window a notification came from. Most give no "default" action: matched by name
     function focusApp(note) {
         if (!ToplevelManager.toplevels) return
@@ -196,7 +199,7 @@ PanelWindow {
             // real focus dispatch so the view follows across workspaces (activate() does not with focus_on_activate off)
             var hts = Hyprland.toplevels ? Hyprland.toplevels.values : []
             for (var j = 0; j < hts.length; j++) if (hts[j].wayland === tls[i] && hts[j].address) {
-                Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.focus({window=\"address:0x" + hts[j].address.replace(/^0x/, "") + "\"})"]); return
+                Workspaces.goWindow(hts[j].address); return
             }
             tls[i].activate(); return
         }
@@ -229,6 +232,7 @@ PanelWindow {
     property bool showing: false      // there is a card to be seen
     property bool counting: false
     property bool raised: false
+    property bool anew: false
     onTakingChanged: settle()
     onFullChanged: settle()
     onBesideChanged: if (beside) { past.stop(); menus++; bar = true; settle() } else past.restart()
@@ -262,7 +266,11 @@ PanelWindow {
             var h = holds(c.key); if (c.held !== h) cards.setProperty(i, "held", h)
             if (!h) { any = true; if (byKey[c.key].time > 0) count = true }
         }
-        if (any && under) raised = true
+        if (any && under && !raised) {
+            raised = true
+            // another layer counts from the next picture on, and behind a fullscreen window there is none: it becomes a new window
+            if (full && !showing) { anew = true; anew = false }
+        }
         if (any && !showing) now = Date.now()
         showing = any; counting = count
     }

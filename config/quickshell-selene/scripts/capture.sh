@@ -24,20 +24,20 @@ case "${1:-}" in
     id="$(date +%s%N)"; mons="$(hyprctl monitors -j)"; wins="$(hyprctl clients -j)"; pos="$(hyprctl cursorpos -j 2>/dev/null)"
     pids=()
     for o in $(jq -r '.[] | select(.disabled != true) | .name' <<<"$mons"); do timeout 5 grim -t ppm -o "$o" "$D/$o-$id.ppm" & pids+=($!); done
-    for p in "${pids[@]}"; do wait "$p" || { echo '{"error":"grim"}'; exit 1; }; done
-    # windows you can see now: on a shown workspace, front first
+    for p in "${pids[@]}"; do wait "$p" || { kill "${pids[@]}" 2>/dev/null; wait; rm -f "${D:?}"/*-"$id".ppm; echo '{"error":"grim"}'; exit 1; }; done
+    # windows you can see now: on a shown workspace (by name: a special one has no number), front first
     jq -cn --argjson m "$mons" --argjson c "$wins" --argjson p "${pos:-null}" --arg d "$D" --arg id "$id" '
-      ($m | map(.activeWorkspace.id, .specialWorkspace.id) | map(select(. != 0))) as $shown
+      ($m | map(.activeWorkspace.name, .specialWorkspace.name)) as $shown
       | { focused: ($m | map(select(.focused)) | .[0].name),
           pointer: (if ($p | type) == "object" then $p else null end),
           files: ($m | map({ key: .name, value: "\($d)/\(.name)-\($id).ppm" }) | from_entries),
-          windows: ($c | map(select(.mapped and (.hidden | not) and (.workspace.id as $w | $shown | index($w))))
-            | sort_by([(if .workspace.id < 0 then 0 else 1 end), (if .fullscreen > 0 then 0 else 1 end), (if .floating then 0 else 1 end), .focusHistoryID])
+          windows: ($c | map(select(.mapped and (.hidden | not) and (.workspace.name as $w | $shown | index($w))))
+            | sort_by([(if .workspace.name | startswith("special") then 0 else 1 end), (if .fullscreen > 0 then 0 else 1 end), (if .floating then 0 else 1 end), .focusHistoryID])
             | map(. as $w | { x: .at[0], y: .at[1], w: .size[0], h: .size[1], screen: ($m | map(select(.id == $w.monitor)) | .[0].name) })) }' ;;
   crop)
     geom "${3:-}"; mkdir -p "$SHOTS"; base="$SHOTS/$(date +%Y-%m-%d-%H%M%S)_selene"; f="$base.png"
     n=2; while [ -e "$f" ]; do f="$base-$n.png"; n=$((n+1)); done
-    magick "$2" -crop "$3" +repage -define png:compression-level=4 "$f" || exit 1
+    magick "$2" -crop "$3" +repage -define png:compression-level=4 "$f" || { rm -f "$f"; exit 1; }
     have wl-copy && wl-copy -t image/png < "$f"
     echo "$f" ;;
   text)
@@ -69,13 +69,13 @@ case "${1:-}" in
     esc() { sed 's/[\\;,:"]/\\&/g'; }
     ssid="${2:-}"; [ -n "$ssid" ] || exit 2
     id="$(nmcli -t -f UUID,TYPE connection show 2>/dev/null | sed -n 's/:802-11-wireless$//p' | while read -r u; do
-            [ "$(nmcli -g 802-11-wireless.ssid connection show "$u" 2>/dev/null)" = "$ssid" ] && { echo "$u"; break; }; done)"
+            [ "$(nmcli -e no -g 802-11-wireless.ssid connection show "$u" 2>/dev/null)" = "$ssid" ] && { echo "$u"; break; }; done)"
     [ -n "$id" ] || { echo none; exit 0; }
-    km="$(nmcli -g 802-11-wireless-security.key-mgmt connection show "$id" 2>/dev/null)"
+    km="$(nmcli -e no -g 802-11-wireless-security.key-mgmt connection show "$id" 2>/dev/null)"
     case "$km" in ""|none|owe) t=nopass ;; wpa-psk|sae) t=WPA ;; *) echo none; exit 0 ;; esac      # a company login has no key to share
     { printf 'WIFI:T:%s;S:%s;' "$t" "$(printf %s "$ssid" | esc)"
-      [ $t = WPA ] && { printf 'P:'; nmcli -s -g 802-11-wireless-security.psk connection show "$id" 2>/dev/null | tr -d '\n' | esc; printf ';'; }
-      [ "$(nmcli -g 802-11-wireless.hidden connection show "$id" 2>/dev/null)" = yes ] && printf 'H:true;'
+      [ $t = WPA ] && { printf 'P:'; nmcli -s -e no -g 802-11-wireless-security.psk connection show "$id" 2>/dev/null | tr -d '\n' | esc; printf ';'; }
+      [ "$(nmcli -e no -g 802-11-wireless.hidden connection show "$id" 2>/dev/null)" = yes ] && printf 'H:true;'
       printf ';'; } | bash "$0" qrmake ;;
   file)
     [ -f "${2:-}" ] || exit 1

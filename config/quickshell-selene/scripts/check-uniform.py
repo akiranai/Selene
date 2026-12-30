@@ -12,11 +12,11 @@ import re, sys
 from pathlib import Path
 
 # things in the sky have colours of their own (stars, planets, lightning), Painted.qml is where the painted colours come from; the earlier lock screen and the screen saver keep theirs
-OWN = {"Painted.qml", "SkyData.qml", "SkyChart.qml", "Meteore.qml", "WeatherFX.qml", "LockContent.qml", "IdleScreensaver.qml"}
+OWN = {"Painted.qml", "Tint.qml", "SkyData.qml", "SkyChart.qml", "Meteore.qml", "LockContent.qml", "IdleScreensaver.qml"}
 
 root = Path(__file__).resolve().parent.parent
 bad = []
-for f in sorted([*root.glob("*.qml"), *root.glob("overlays/*.qml"), *root.glob("overlays/settings/*.qml"), *root.glob("bar/*.qml")]):
+for f in sorted([*root.glob("*.qml"), *root.glob("overlays/**/*.qml"), *root.glob("bar/*.qml")]):
     if f.name.startswith("dev-"):
         continue
     text = f.read_text(); lines = text.split("\n")

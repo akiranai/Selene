@@ -9,6 +9,8 @@ layout(std140, binding = 0) uniform buf {
     float qt_Opacity;
     vec2  size;        // cells
     float grain;       // how large a cell is: 1 = 3 px
+    float thick;       // how much of what is behind it the same mist hides, 1 = as it was made
+    float own;         // 1: from the one into the other of two colours of one's own
     vec4  shade; vec4 middle; vec4 light; vec4 low; vec4 high; vec4 warm;
 };
 // a picture between its dots, sharp: Catmull-Rom with five looks
@@ -21,6 +23,7 @@ void main() {
     vec2 uv = qt_TexCoord0, e = 1.2 / size; vec4 c = max(sharp(smoke, uv, size), 0.0); if (c.x < 0.002) { fragColor = vec4(0.0); return; }
     float l = texture(smoke, uv - vec2(e.x, 0.0)).x, r = texture(smoke, uv + vec2(e.x, 0.0)).x, b = texture(smoke, uv - vec2(0.0, e.y)).x, t = texture(smoke, uv + vec2(0.0, e.y)).x;
     float d = 1.0 - exp(-c.x * 1.45), hue = clamp(c.y / max(c.x, 0.002), 0.0, 1.0), fresh = clamp(c.z, 0.0, 1.0); vec3 n = normalize(vec3((l - r) * 2.1 / grain, (b - t) * 2.1 / grain, 1.0)), moon = normalize(vec3(-0.50, -0.66, 0.56)); float lit = dot(n, moon);
-    vec3 thin = mix(mix(middle.rgb, high.rgb, 0.55), low.rgb, hue * 0.75), full = mix(thin, light.rgb, 0.62), body = mix(thin, full, smoothstep(0.10, 0.80, d)) * (0.62 + 0.62 * clamp(lit, 0.0, 1.0));
-    vec3 col = body + light.rgb * (pow(clamp(lit, 0.0, 1.0), 9.0) * 0.34 * d + fresh * 0.30 * d); float a = d * (0.44 + 0.30 * d); fragColor = vec4(min(col, 1.35) * a, a) * qt_Opacity;
+    vec3 thin = mix(mix(mix(middle.rgb, high.rgb, 0.55), low.rgb, hue * 0.75), mix(high.rgb, low.rgb, smoothstep(0.22, 0.78, hue)), own), pale = mix(light.rgb, mix(thin, vec3(1.0), 0.42), own), full = mix(thin, pale, 0.62), body = mix(thin, full, smoothstep(0.10, 0.80, d)) * (0.62 + 0.62 * clamp(lit, 0.0, 1.0));
+    vec3 col = body + pale * (pow(clamp(lit, 0.0, 1.0), 9.0) * 0.34 * d + fresh * 0.30 * d); float a = 1.0 - pow(1.0 - d * (0.44 + 0.30 * d), thick < 1.0 ? thick : 1.0 + (thick - 1.0) * smoothstep(0.10, 0.75, d));      // its thin ends stay thin
+    fragColor = vec4(min(col, 1.35) * a, a) * qt_Opacity;
 }

@@ -56,7 +56,6 @@ vec2 rot(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(c * p.x + 
 float fillS(float d) { return clamp(0.5 - d / px, 0.0, 1.0); }
 float lineS(float d, float w) { return clamp(0.5 + (w * 0.5 - abs(d)) / px, 0.0, 1.0) * min(1.0, w / px + 0.25); }
 float smin(float a, float b, float k) { float h = max(k - abs(a - b), 0.0) / k; return min(a, b) - h * h * k * 0.25; }
-float seg(vec2 p, vec2 a, vec2 b) { vec2 q = p - a, d = b - a; return length(q - d * clamp(dot(q, d) / dot(d, d), 0.0, 1.0)); }
 float dia(vec2 p, vec2 r) { p = abs(p); return (p.x / r.x + p.y / r.y - 1.0) * r.x * r.y / length(r); }
 float star4(vec2 p, vec2 r) { p = abs(p) / r; return (pow(pow(p.x + 1e-4, 0.72) + pow(p.y + 1e-4, 0.72), 1.3889) - 1.0) * min(r.x, r.y) * 0.85; }
 vec4 over(vec4 a, vec3 c, float k) { return vec4(mix(a.rgb, c, k), a.a + (1.0 - a.a) * k); }
@@ -103,7 +102,7 @@ void main() {
     if (r > 256.0 && outer > 0.5) {
         float quiet = smoothstep(360.0, 300.0, r); vec2 a = abs(q), m = a.x > a.y ? vec2(a.x, a.y) : vec2(a.y, a.x);
         bool top = q.y < 0.0 && a.y > a.x; float lamp = length(rot(q, lampA) - vec2(0.0, -308.0)) - 27.0; if (more > 0.001 && !top) lamp = min(lamp, length(m - vec2(308.0 - 26.0 * (1.0 - more), 0.0)) - mix(-22.0, 27.0, more)); float frame = smin(r - 286.0, lamp - 4.0, 16.0);
-        vec2 dg = rot(a, -PI * 0.25); float corner = star4(vec2(abs(length(a) - 286.0), abs(a.x - a.y) * 0.7071), vec2(11.0, 4.6));
+        float corner = star4(vec2(abs(length(a) - 286.0), abs(a.x - a.y) * 0.7071), vec2(11.0, 4.6));
         vec3 g = gold.rgb * 0.62;
         o = over(o, g, lineS(frame, 1.5) * 0.62 * sweep); o = over(o, g, lineS(frame - 4.0, 0.8) * 0.30 * sweep);
         o = over(o, g, lineS(r - 346.0, 0.8) * 0.26 * sweep * step(0.0, lamp)); o = over(o, g, lineS(r - 272.0, 0.7) * 0.34 * sweep * step(0.0, lamp));

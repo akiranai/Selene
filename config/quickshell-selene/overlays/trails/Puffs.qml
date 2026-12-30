@@ -1,6 +1,6 @@
+import "."
 import Quickshell
 import QtQuick
-import "../.."
 
 // Star dust: puffs laid along the way of the pointer, evenly however fast it goes; the grains themselves are worked out by the shader (trail-dust.vert)
 ShaderEffect {
@@ -29,12 +29,14 @@ ShaderEffect {
     property matrix4x4 a9
     property matrix4x4 a10
     property matrix4x4 a11
-    property color shade: Painted.tones[0]
-    property color middle: Painted.tones[1]
-    property color light: Painted.tones[2]
-    property color low: Painted.sky[3]
-    property color high: Painted.sky[4]
-    property color warm: Painted.warm
+    property var ink: Tint.trail
+    property color shade: ink.shade
+    property color middle: ink.middle
+    property color light: ink.light
+    property color low: ink.low
+    property color high: ink.high
+    property color warm: ink.warm
+    property color gold: ink.gold
     property var list: []                   // newest first
     property real walked: 0
     property real lastBorn: -9

@@ -17,6 +17,7 @@ PRIVATE = {"clipboardPins", "clipboardPics", "glyphRecents", "calcHistory", "col
            "lockChibi", "lockPicture", "discSky", "switcherSky", "lockSky", "discSkyMoonFor", "switcherSkyMoonFor", "lockSkyMoonFor",
            "dndUntil", "themedAssetsReady", "assetVersion", "welcomed"}
 MINE = {"clipboardPins", "clipboardPics", "glyphRecents", "calcHistory", "colourHistory", "appUsage", "appFavorites", "wallFavs", "dndUntil", "welcomed", "assetVersion"}
+NAME = r"[^/\n]+"          # as the file is called, also one somebody put there by hand
 SHELL = re.compile(r"[`$;|&<>\\\"'\n\r]")
 
 
@@ -44,11 +45,11 @@ def read(path):
     return d
 
 
-if sys.argv[1:2] == ["export"] and len(sys.argv) == 3 and re.fullmatch(r"[A-Za-z0-9_-]+", sys.argv[2]):
+if sys.argv[1:2] == ["export"] and len(sys.argv) == 3 and re.fullmatch(NAME, sys.argv[2]):
     d = read(PROFILES / f"{sys.argv[2]}.json")
     DOWN.mkdir(exist_ok=True)
     (DOWN / f"selene-{sys.argv[2]}.json").write_text(json.dumps({k: v for k, v in d.items() if k not in PRIVATE}, indent=2))
-elif sys.argv[1:2] == ["load"] and len(sys.argv) == 3 and re.fullmatch(r"[A-Za-z0-9_-]+", sys.argv[2]):
+elif sys.argv[1:2] == ["load"] and len(sys.argv) == 3 and re.fullmatch(NAME, sys.argv[2]):
     conf = HOME / ".config/selene/selene.json"
     d, now = read(PROFILES / f"{sys.argv[2]}.json"), read(conf)
     d = {k: v for k, v in d.items() if k not in MINE} | {k: v for k, v in now.items() if k in MINE}

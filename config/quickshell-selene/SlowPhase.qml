@@ -14,18 +14,25 @@ import "."
 QtObject {
     id: root
     property bool running: true
+    property bool calm: false                        // true: no quicker steps while a menu is open
     property int  period: 4000                       // ms per turn
     property real rate: 1000 / Math.max(1, period)   // turns per second
     property bool wrap: true                         // false: keep counting (a shader's clock)
     property real p: 0                               // position, 0..1 when wrapped
     readonly property real wave: 0.5 - 0.5 * Math.cos(2 * Math.PI * p)   // 0 → 1 → 0, eased like InOutSine
 
+    function _step(dt) {
+        var n = root.p + dt * root.rate
+        root.p = root.wrap ? n - Math.floor(n) : n
+    }
     property Connections _clock: Connections {
         target: Motion
-        enabled: root.running
-        function onAmbientTick(dt) {
-            var n = root.p + dt * root.rate
-            root.p = root.wrap ? n - Math.floor(n) : n
-        }
+        enabled: root.running && !root.calm
+        function onAmbientTick(dt) { root._step(dt) }
+    }
+    property Connections _slow: Connections {
+        target: Motion
+        enabled: root.running && root.calm
+        function onCalmTick(dt) { root._step(dt) }
     }
 }

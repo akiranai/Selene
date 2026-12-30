@@ -14,7 +14,7 @@ vec3 air_(vec2 p) {                                          // the sky with its
 vec3 watery(vec3 c, Wave w) { float br = dot(c, vec3(0.3, 0.5, 0.2)); c = mix(c, mix(haze.rgb, light.rgb, 0.45) * br * 1.15, 0.75 * smoothstep(0.20, 0.55, br)); return mix(mix(shade.rgb, skyTop.rgb, 0.5), c, mix(0.90, 0.52, w.d)); }
 vec3 land(vec3 c, vec2 p) {                                  // the far hills of one side
     float asp = res.x / res.y; return part.x < 0.5 ? ridge(c, p, 0.690, -0.10, 1.15, 0.205, 0.52) : ridge(c, vec2(asp - p.x, p.y), 0.695, -0.16, 0.92, 0.150, 0.30); }
-vec3 cloudy(vec3 c, vec2 p) { vec4 turn = soft(p, 1.0); return part.x < 0.5 ? bank(c, p, 0.60, 2.3, 0.24, 0.0, 0.50, turn.rg) : bank(c, p, 0.715, 1.6, 0.135, 0.0, 0.72, turn.ba); }
+vec3 cloudy(vec3 c, vec2 p) { vec4 turn = soft(p, 1.0), b = part.x < 0.5 ? bank(p, 0.60, 2.3, 0.58, 0.0050, 0.0, turn, 0.0) : shoals(p, turn); return mix(c, b.rgb, b.a); }      // the high ones smaller, so that they fit into the strip the skins know
 void main() {
     float asp = res.x / res.y; vec2 p = mix(view.xy, view.zw, qt_TexCoord0), m = vec2(moonAt.x * asp, moonAt.y); vec4 o = vec4(0.0);
     skyTop = skyLow = haze = shade = mid = light = warm = auroraA = auroraB = vec4(0.0); over(n0a, n0b, 1.0);

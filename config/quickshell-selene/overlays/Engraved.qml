@@ -13,13 +13,10 @@ Item {
     property string mode: "image"
     property int border: 0
     property real margin: 0
-    property string tile: "round"     // round: tiles rescale to fit a whole count (frames);
-                                      // repeat: tiles keep their size, crisp ticks (strips)
     readonly property color tintDeep: Ornaments.deep
     readonly property color tintGold: Ornaments.gold
     readonly property color tintHi:   Ornaments.hi
     readonly property color tintPale: Ornaments.pale
-    readonly property real artWidth: art.width
     readonly property string url: piece ? Ornaments.url(piece) : ""
 
     Item {
@@ -49,9 +46,8 @@ Item {
             border.left: root.border; border.right: root.border
             border.top: root.mode === "nine" ? root.border : 0
             border.bottom: root.mode === "nine" ? root.border : 0
-            horizontalTileMode: root.tile === "repeat" ? BorderImage.Repeat : BorderImage.Round
-            verticalTileMode: root.mode !== "nine" ? BorderImage.Stretch
-                              : (root.tile === "repeat" ? BorderImage.Repeat : BorderImage.Round)
+            horizontalTileMode: BorderImage.Round
+            verticalTileMode: root.mode !== "nine" ? BorderImage.Stretch : BorderImage.Round
         }
     }
 }

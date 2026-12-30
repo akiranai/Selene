@@ -6,7 +6,7 @@
 Hyprland (compositor)
  │  events: Hyprland.rawEvent, toplevels, workspaces      dispatch: hyprctl
  ▼
-quickshell (qs -c selene) — one process, shell.qml is the entry
+quickshell (qs -c selene) — one process, shell.qml is the entry, Later.qml the second half
  ├─ per-monitor (Variants over Quickshell.screens)
  │    BarBackdrop → Bar → PointerTrail → IdleScreensaver
  ├─ single-instance windows (eagerly created, visible:false until summoned)
@@ -21,6 +21,10 @@ quickshell (qs -c selene) — one process, shell.qml is the entry
 - Everything is **eagerly instantiated at startup** (~30 windows). This is deliberate:
   each surface owns its `IpcHandler`, and `qs ipc call <target> …` only works while
   the handler object exists. Lazy `Loader`s would unregister IPC targets.
+- The start has **two steps**: `shell.qml` builds what an empty desktop shows (wallpaper, bar) and what
+  must never be missing (the receiver of notifications).
+  Meanwhile a thread reads `Later.qml` with everything else, and that is built right after, about
+  half a second later. New surfaces go into `Later.qml`.
 
 ## Wayland layers (bottom → top)
 
@@ -37,7 +41,7 @@ quickshell (qs -c selene) — one process, shell.qml is the entry
 `ModalState.qml`. A surface calls `requestOpen(name)` on open and `released(name)` on
 close; every surface watches `active` and closes itself when another name lands there.
 This prevents two exclusive-keyboard surfaces from deadlocking focus.
-Chimes: fresh open (`""→name`) plays *summon*, full close (`name→""`) plays *eclipse*;
+Chimes: fresh open (`""→name`) plays *open*, full close (`name→""`) plays *close*;
 carousel swaps (name→name) stay silent by construction.
 
 **Ambience channels** (written by the open surface via `Binding { when: visible }`,
@@ -94,7 +98,7 @@ close animation plays (a `visible:` binding to open-state alone hard-pops).
 Long-lived: the pointer's place (`cursor-poll.py`, up to 144 times a second, only while a trail is on), cava
 (console open + playing), `telemetry.sh` (astrolabe open). Periodic: weather/Kp/TLE
 curl fetches (all `--max-time 8`), ddcutil/pw probes (Wi-Fi needs none: `NetState` listens to NetworkManager). One-shot: pw-play chimes,
-apply-palette.sh, parse-binds.py/rebind.py, cliphist, grim/grimblast, icon-resolve.py.
+apply-palette.sh, parse-binds.py/rebind.py, cliphist, grim, icon-resolve.py.
 Convention: anything calling back into `qs ipc` is wrapped in `timeout 3`.
 
 ## i18n & theming

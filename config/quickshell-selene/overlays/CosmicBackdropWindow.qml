@@ -19,7 +19,7 @@ PanelWindow {
     exclusiveZone: -1
     // Overlay (not Top): the top bar (BarBackdrop/Bar, also Top) otherwise stacks ABOVE this nebula,
     // leaving its frosted strip showing across the top of every carousel surface. On Overlay this
-    // sits above the bar; instantiated first among the Overlay surfaces (shell.qml), it stays below
+    // sits above the bar; instantiated first among the Overlay surfaces (Later.qml), it stays below
     // the disc surfaces. Only visible while a carousel surface is active, so the bar is untouched
     // otherwise; mask: Region {} keeps it click-through.
     WlrLayershell.layer: WlrLayer.Overlay
@@ -173,7 +173,7 @@ PanelWindow {
     property bool lingering: false
     onActiveChanged: if (!active) lingerTimer.restart(); else lingerTimer.stop()
     Timer { id: lingerTimer; interval: Motion.on ? Motion.shutDur + Math.max(150, Motion.tail + 20) : 1; onRunningChanged: win.lingering = running }
-    visible: active || Motion.on && (op > 0.01 || lingering || (lake && flood > 0.005))       // without animations it goes in the same moment as the menu
+    visible: !ModalState.torn && (active || Motion.on && (op > 0.01 || lingering || (lake && flood > 0.005)))       // without animations it goes in the same moment as the menu
 
     // the painted menus: the lake from above (MenuLake); Win+Tab brings its own scene or keeps the nebula
     property string sizeOf: "launcher"            // the menu whose disc it is; kept while closing
@@ -201,23 +201,28 @@ PanelWindow {
             Connections { target: ModalState; function onTouched(x, y, strength) { water.touch(x, y, strength) } }
         }
     }
-    SpaceBackdrop {
-        visible: !win.lake && !(win.sceneOf === "switcher" && Config.switcherPainted)      // the painted Win+Tab has a sky of its own
+    // where the lake and the painted Win+Tab bring skies of their own, the nebula and its large picture are not made at all
+    Loader {
         anchors.fill: parent
-        opacity: win.op                   // drives SpaceBackdrop's own drift gating
-        tintPrimary: win.tintPrimary
-        tintAccent:  win.tintAccent
-        tintPrimaryFrom: win.tintPrimaryFrom
-        tintAccentFrom:  win.tintAccentFrom
-        // carousel comet streaks across the nebula during a swap, then its wake
-        // dissipates slowly (sweepValue carries the whole lifecycle, -1 = idle)
-        sweep:    CarouselManager.sweepValue
-        sweepFlight: CarouselManager.flightSec
-        sweepDir: CarouselManager.navDir
-        sweepSeed: CarouselManager.cometSeed
-        skyOffset: Qt.vector2d(win.skyX + win.driftX, win.driftY)
-        pulse: win.heldPulse
-        hour: win.hourNow
+        active: Config.menuScene === "nebula" || !Config.cosmicBackdrop || !Config.switcherPainted
+        sourceComponent: SpaceBackdrop {
+            visible: !win.lake && !(win.sceneOf === "switcher" && Config.switcherPainted)      // the painted Win+Tab has a sky of its own
+            anchors.fill: parent
+            opacity: win.op                   // drives SpaceBackdrop's own drift gating
+            tintPrimary: win.tintPrimary
+            tintAccent:  win.tintAccent
+            tintPrimaryFrom: win.tintPrimaryFrom
+            tintAccentFrom:  win.tintAccentFrom
+            // carousel comet streaks across the nebula during a swap, then its wake
+            // dissipates slowly (sweepValue carries the whole lifecycle, -1 = idle)
+            sweep:    CarouselManager.sweepValue
+            sweepFlight: CarouselManager.flightSec
+            sweepDir: CarouselManager.navDir
+            sweepSeed: CarouselManager.cometSeed
+            skyOffset: Qt.vector2d(win.skyX + win.driftX, win.driftY)
+            pulse: win.heldPulse
+            hour: win.hourNow
+        }
     }
 
     // two faint companion moons rise with the night (glyph art, palette-tinted; pack-overridable)

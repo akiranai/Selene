@@ -28,9 +28,6 @@ PanelWindow {
     WlrLayershell.namespace: "selene:carousel"
     mask: Region {}   // purely visual → desktop/surfaces stay interactive
 
-    function v3(c) { return Qt.vector3d(c.r, c.g, c.b) }
-    readonly property var fromS: CarouselManager.surfaces[CarouselManager.fromIdx]
-    readonly property var toS:   CarouselManager.surfaces[CarouselManager.toIdx]
     readonly property string shaderDir: "file://" + Quickshell.shellDir + "/shaders/"
 
     // The transition is now: continuous shared nebula (selene:backdrop) + a comet sweeping

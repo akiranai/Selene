@@ -9,8 +9,6 @@ vec2 h2(vec2 p) { float n = h1(p); return vec2(n, h1(p + n + 7.1)); }
 float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * vn(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 17.0; a *= 0.5; } return v / 0.94; }
-// distance to the card outline, in card widths (hh = half height, bevels at 16 % of the height)
-float hexa(vec2 p, float hh) { p = abs(p); vec2 n = normalize(vec2(hh * 0.32, 0.5)); return max(p.x - 0.5, dot(p - vec2(0.0, hh), n)); }
 void main() {
     vec2 q = (qt_TexCoord0 - 0.5) * 2.0; float r = length(q), an = atan(q.y, q.x); vec2 u = q / max(r, 1e-3);
     float ex = 1.0 - pow(1.0 - p, 3.0), R = 0.10 + 0.84 * ex, f = pow(1.0 - p, 1.3); vec3 c = vec3(0.0); float a = 0.0;
@@ -20,7 +18,7 @@ void main() {
     float brush = smoothstep(0.004, -0.001, d) * exp(-max(-d, 0.0) / thick) * (0.35 + 1.0 * n2);                    // hard outside, brushed inside
     float lip = exp(-d * d / 0.000006) * sweep * sweep; float air = exp(-max(d, 0.0) * 28.0) * step(0.0, d) * 0.20 * sweep;
     c += mix(glow.rgb, hot.rgb, clamp(brush * 0.65, 0.0, 1.0)) * brush * sweep * 1.05 + hot.rgb * lip * 0.85 + glow.rgb * air; a += brush * sweep * 0.75 + lip;
-    float wake = smoothstep(Rr, Rr * 0.15, r) * 0.0 + smoothstep(0.0, 1.0, r / Rr) * smoothstep(0.0, -0.05, d);                    // light left behind, strongest near the front
+    float wake = smoothstep(0.0, 1.0, r / Rr) * smoothstep(0.0, -0.05, d);                    // light left behind, strongest near the front
     float fog = pow(wake, 3.0) * (0.35 + 0.9 * fbm(q * 4.0 / (0.5 + ex) + 3.0)); c += mix(deep.rgb, glow.rgb, 0.75) * fog * 0.26; a += fog * 0.10;
     float R2 = 0.05 + 0.50 * (1.0 - pow(1.0 - clamp(p * 1.15 - 0.10, 0.0, 1.0), 2.6)), d2 = r - R2, tn = an + p * 1.1;                       // the marked ring
     float mk = smoothstep(0.0022, 0.0008, abs(d2)) * 0.8 + smoothstep(0.0016, 0.0006, abs(d2 + 0.030)) * 0.45

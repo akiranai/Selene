@@ -41,12 +41,12 @@ PanelWindow {
     readonly property bool wantShow: curIdx >= 0 && !CarouselManager.transitioning
     // there from the first moment, not when they are to be seen: making a window holds all pictures for some 40 ms, and that was in
     // the middle of the clock's drawing. Above the menus, also a later one: layer rule "selene-arrows" in hyprland.lua
-    visible: curIdx >= 0 || show > 0 || leaving.on       // and gone with the menu's own window, not in the middle of its closing
+    visible: !ModalState.torn && (curIdx >= 0 || show > 0 || leaving.on)       // and gone with the menu's own window, not in the middle of its closing
     Pause { id: leaving; interval: Motion.shutDur + Motion.tail }
     property real show: 0
     property bool fresh: true                // no menu was open: they come last, not over the desktop before the lake and the clock are there
     onCurIdxChanged: {
-        if (curIdx < 0) { fresh = true; takes = false; spotEnd.stop(); spot.on = false; if (Motion.on) leaving.begin() }
+        if (curIdx < 0) { if (Motion.on && !fresh) leaving.begin(); fresh = true; takes = false; spotEnd.stop(); spot.on = false }      // not at the start of the shell: no menu was open
         else if (wantShow && heldIdx !== curIdx) { fade.stop(); fade.to = 0; fade.restart(); turnUp.interval = Motion.on ? 160 : 70; turnUp.restart() }      // another menu without a change between them (no animations, the old scene)
     }
     onWantShowChanged: {

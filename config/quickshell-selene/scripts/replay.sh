@@ -16,7 +16,7 @@ save)
     timeout 20 gsr-cli -ipc "$SOCK" save-replay "$(num "${2:-30}" 5 600 30)" ;;
 start)
     up && exit 0
-    command -v gpu-screen-recorder gsr-cli >/dev/null || { echo "gpu-screen-recorder is not installed" >&2; exit 1; }
+    command -v gpu-screen-recorder >/dev/null && command -v gsr-cli >/dev/null || { echo "gpu-screen-recorder is not installed" >&2; exit 1; }
     mkdir -p "$DIR"; rm -f "$SOCK"
     mon="${5:-$(hyprctl monitors -j | jq -r '.[]|select(.focused)|.name')}"; audio=(); case "${4:-1}" in 1) audio=(-a default_output) ;; 2) audio=(-a "default_output|default_input") ;; esac
     # constant bitrate: the memory it takes is known beforehand (about 5 MB a second)

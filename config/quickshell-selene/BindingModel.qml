@@ -15,13 +15,12 @@ QtObject {
 
     // the action in words: a name from the word file, or the user's own label
     function label(b) { return b && b.descKey ? Config.t("shortcuts." + b.descKey).replace("%1", b.desc) : b && b.desc || "" }
-    function reload() { parseProc.buf = ""; parseProc.running = true }
+    function reload() { parseProc.running = true }
 
     property Process parseProc: Process {
         command: ["python3", Quickshell.shellPath("scripts/parse-binds.py")]
-        property string buf: ""
-        stdout: SplitParser { splitMarker: ""; onRead: function(t) { parseProc.buf += t } }
-        onExited: { try { bm.bindings = JSON.parse(parseProc.buf) } catch (e) {} parseProc.buf = "" }
+        stdout: StdioCollector { id: bindsOut }      // whole: a letter cut in two between pieces came out broken
+        onExited: { try { bm.bindings = JSON.parse(bindsOut.text) } catch (e) {} }
     }
 
     property FileView watcher: FileView {

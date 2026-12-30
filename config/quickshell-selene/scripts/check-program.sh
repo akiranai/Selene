@@ -14,7 +14,7 @@ ok "it closes when asked"                   "$(ep end $a "$s"; for i in 1 2 3 4 
 ep end $b "$sb" > "$t/stuck" & w=$!
 ok "what the desktop needs is refused"      "$(ep look $PPID | jq -r .why)" desktop
 ok "and not ended either"                   "$(ep force $$ "$(ep look $$ | jq -r .start)"; echo $?)" $'refused\n1'
-ok "somebody else's too"                    "$(p=$(pgrep -u root -n .); ep look "$p" | jq -r .why)" other
+ok "somebody else's too"                    "$(p=$(pgrep -u root . | awk '$1>1{print; exit}'); ep look "$p" | jq -r .why)" other   # the oldest: it is still there
 ok "number 1 never"                         "$(ep force 1 0; echo $?)" 2
 wait $w; ok "one that does not answer is stuck" "$(cat "$t/stuck")" stuck
 ok "and can be forced"                      "$(ep force $b "$sb")" gone

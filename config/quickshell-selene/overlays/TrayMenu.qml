@@ -12,6 +12,11 @@ PanelWindow {
     visible: card.there
     color: "transparent"
     screen: spot
+    // its screen is gone, and the window with it
+    Connections {
+        target: Quickshell
+        function onScreensChanged() { if (!TrayMenuState.open || !root.spot || Quickshell.screens.indexOf(root.spot) >= 0) return; card.atOnce = true; TrayMenuState.close(); card.atOnce = false }
+    }
     anchors { top: true; left: true; right: true; bottom: true }
     exclusiveZone: 0
     mask: Region { item: TrayMenuState.open ? around : null }      // on its way out it is no longer in the way of a click
@@ -48,7 +53,7 @@ PanelWindow {
         if (out.length && out[out.length - 1].line) out.pop()
         return out
     }
-    onNowChanged: look()
+    onNowChanged: Qt.callLater(look)      // not at once: look() may change `depth`, and what changes `now` while it is being worked out is lost for good
 
     // ── what is shown: kept as it was from the moment the window goes ──
     property var rows: []

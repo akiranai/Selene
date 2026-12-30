@@ -9,6 +9,7 @@ Column {
     required property var ctl
     spacing: 8
     readonly property bool lake: Config.menuScene !== "nebula"
+    readonly property bool pictured: Config.cosmicBackdrop && (!Config.switcherPainted || Config.skyImage("disc") !== "" || Config.skyImage("lock") !== "")      // some sky shows a picture
     function folders() { var h = Quickshell.env("HOME"); return [{ key: h, label: Config.t("control.fileRootHome") }, { key: h + "/Documents", label: Config.t("control.fileRootDocuments") }, { key: h + "/.config", label: Config.t("control.fileRootConfig") }] }
 
     Head { text: Config.t("control.cosmicTitle") }
@@ -55,14 +56,14 @@ Column {
             model: [["cosmicIntensity", Config.t("control.cosmicIntensity"), 0, 1], ["cosmicVibrance", Config.t("control.cosmicVibrance"), 0, 2], ["cosmicDetail", Config.t("control.cosmicDetail"), 0.5, 2],
                     ["cosmicHeart", Config.t("control.cosmicHeart"), 0, 1], ["cosmicVignette", Config.t("control.cosmicVignette"), 0, 1], ["cosmicDrift", Config.t("control.cosmicDrift"), 0, 2],
                     ["cosmicAurora", Config.t("control.cosmicAurora"), 0, 2], ["cosmicAuroraSpeed", Config.t("control.cosmicAuroraSpeed"), 0, 2]]
-            SliderRow { required property var modelData; key: modelData[0]; label: modelData[1]; from: modelData[2]; to: modelData[3]; suffix: "×"; live: modelData[0] !== "cosmicAuroraSpeed" || Config.cosmicAurora > 0 }
+            SliderRow { required property var modelData; key: modelData[0]; label: modelData[1]; from: modelData[2]; to: modelData[3]; suffix: "×"; live: Config.cosmicBackdrop && (modelData[0] !== "cosmicAuroraSpeed" || Config.cosmicAurora > 0) }
         }
-        ToggleRow { key: "cosmicStars"; label: Config.t("control.cosmicStars") }
-        SliderRow { key: "cosmicStarDensity"; live: Config.cosmicStars; label: Config.t("control.cosmicStarDensity"); to: 2; suffix: "×" }
-        SliderRow { key: "cosmicMeteors"; label: Config.t("control.cosmicMeteors"); to: 2; suffix: "×" }
-        SliderRow { key: "cosmicMeteorBright"; live: Config.cosmicMeteors > 0; label: Config.t("control.cosmicMeteorBright"); to: 2; suffix: "×" }
-        SliderRow { key: "cosmicMeteorTrail"; live: Config.cosmicMeteors > 0; label: Config.t("control.cosmicMeteorTrail"); to: 2; suffix: "×" }
-        ToggleRow { key: "weatherReactive"; label: Config.t("control.weatherReactive"); hint: Config.t("control.weatherReactiveHint") }
+        ToggleRow { key: "cosmicStars"; live: Config.cosmicBackdrop; label: Config.t("control.cosmicStars") }
+        SliderRow { key: "cosmicStarDensity"; live: Config.cosmicBackdrop && Config.cosmicStars; label: Config.t("control.cosmicStarDensity"); to: 2; suffix: "×" }
+        SliderRow { key: "cosmicMeteors"; live: Config.cosmicBackdrop; label: Config.t("control.cosmicMeteors"); to: 2; suffix: "×" }
+        SliderRow { key: "cosmicMeteorBright"; live: Config.cosmicBackdrop && Config.cosmicMeteors > 0; label: Config.t("control.cosmicMeteorBright"); to: 2; suffix: "×" }
+        SliderRow { key: "cosmicMeteorTrail"; live: Config.cosmicBackdrop && Config.cosmicMeteors > 0; label: Config.t("control.cosmicMeteorTrail"); to: 2; suffix: "×" }
+        ToggleRow { key: "weatherReactive"; live: Config.cosmicBackdrop; label: Config.t("control.weatherReactive"); hint: Config.t("control.weatherReactiveHint") }
     }
     PickRow { key: "cosmicAuroraColor"; label: Config.t("control.cosmicAuroraColor"); hint: Config.t("control.cosmicAuroraColorHint")
               options: [{ key: "#7fdcb0", label: Config.t("control.hueAurora") }, { key: "#8fd0ff", label: Config.t("control.hueCyan") }, { key: "#9d5bd2", label: Config.t("control.hueMagenta") }, { key: "#d4899a", label: Config.t("control.hueRose") }, { key: "#e2b96a", label: Config.t("control.hueGold") }] }
@@ -87,8 +88,8 @@ Column {
                 SliderRow { key: sky.kind + "SkyBlur"; label: Config.t("control.skyBlur"); shows: 100; suffix: " %" }
             }
         }
-        ToggleRow { key: "skyDrift"; label: Config.t("control.skyDrift"); hint: Config.t("control.skyDriftHint") }
-        SliderRow { key: "cosmicOverlayStrength"; label: Config.t("control.cosmicOverlayStrength"); to: 2; suffix: "×" }
+        ToggleRow { key: "skyDrift"; live: page.pictured; label: Config.t("control.skyDrift"); hint: Config.t("control.skyDriftHint") }
+        SliderRow { key: "cosmicOverlayStrength"; live: page.pictured; label: Config.t("control.cosmicOverlayStrength"); to: 2; suffix: "×" }
     }
     // a pack's pictures: the person's own folder goes before the one that comes with Selene
     component Piece: Image {

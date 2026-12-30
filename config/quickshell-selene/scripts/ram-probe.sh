@@ -10,7 +10,7 @@ DIR="$(cd "$(dirname "$0")/../../.." && pwd)/docs/audit"
 mkdir -p "$DIR"
 LOG="$DIR/ram-hunt.log"
 
-QS=$(pgrep -x qs | head -1)
+QS=$(qs -c selene list -j 2>/dev/null | jq -r '.[0].pid // empty')      # not by name: after a crash it goes on as "quickshell"
 [ -z "$QS" ] && { echo "qs not running" >> "$LOG"; exit 1; }
 
 read -r rss <<< "$(ps -o rss= -p "$QS")"

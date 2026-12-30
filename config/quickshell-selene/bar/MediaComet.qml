@@ -52,11 +52,11 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 Item {
                     anchors.centerIn: parent; width: 20; height: 20
-                    SlowPhase { id: vinylSpin; period: 9000; running: root.playing && root.active && !Motion.covered }
+                    SlowPhase { id: vinylSpin; calm: true; period: 9000; running: root.playing && root.active && !Motion.covered }
                     rotation: 360 * vinylSpin.p; opacity: root.playing ? 1 : 0.6
                     Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: Motion.pace(300) } }
                     Rectangle { anchors.fill: parent; radius: 10; color: Painted.sky[0]; antialiasing: true }
-                    Repeater { model: root.artUrl === "" ? 3 : 0
+                    Repeater { model: root.artUrl === "" || art.status === Image.Error ? 3 : 0
                         Rectangle { required property int index; anchors.centerIn: parent; width: 19 - index * 4.5; height: width; radius: width / 2; color: "transparent"; border.color: Qt.alpha(root.ink, 0.30 - index * 0.06); border.width: 1; antialiasing: true } }
                     Image {
                         id: art
@@ -110,7 +110,7 @@ Item {
                     Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 140 } }
                     // seek/scrub — the comet head follows the pointer while held;
                     // the actual MPRIS seek fires once on release (no seek spam)
-                    readonly property bool seekable: !!root._p && root._p.canSeek && root._p.length > 0
+                    readonly property bool seekable: !!root._p && root._p.canSeek && root._p.lengthSupported && root._p.length > 0      // a live stream has no end to seek towards
                     readonly property real shownProg: seekMa.scrub ? seekMa.frac : root.progress
                     readonly property real lineH: seekMa.containsMouse || seekMa.scrub ? 3 : 1.5
                     Rectangle {   // track

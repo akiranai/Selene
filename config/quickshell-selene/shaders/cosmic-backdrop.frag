@@ -31,11 +31,8 @@ layout(std140, binding = 0) uniform buf {
     float meteorFreq;      // 0..2 — shooting-star frequency (0 = none, 1 = default)
     float nebulaDetail;    // 0.5..2 — cloud fineness / fBm scale (1 = default)
     float heartSat;        // 0..1 — magenta spine strength (default 0.55)
-    float auroraAmt;       // 0..2 — aurora-ribbon strength (0 = none, 1 = default)
-    vec4  auroraColor;     // aurora curtain base tint (rgb used — Theme.aurora)
     float nebulaVibrance;  // 0..2 — master saturation of the final nebula colour (1 = current)
     float vignetteAmt;     // 0..1 — centre-calm strength (1 = current 0.45 floor, 0 = none)
-    float auroraSpeed;     // 0..2 — aurora drift-speed multiplier (1 = current)
     float meteorBright;    // 0..2 — meteor brightness scale (1 = current)
     float meteorTrail;     // 0..2 — meteor tail-length scale (1 = current)
     float overlayStrength; // 0..2 — nebula opacity over a sky image in overlay mode (1 = current)
@@ -363,8 +360,8 @@ void main() {
         float gl = exp(-hz * hz) + 0.35 * smoothstep(0.62, 0.95, v) * exp(-max(v - 0.62, 0.0) * 3.0);
         night.rgb += hourGlow.rgb * gl * hourGlowAmt * on * 0.55;
         // the abyss: smoke pooled at the bottom of the sky
-        float sm = fbm(vec2(uv.x * 4.0 * ar.x / max(ar.y, 1e-3) + iTime * 0.04, v * 3.0 - iTime * 0.20));
         float pool = smoothstep(0.40, 1.0, v);
+        float sm = pool * hourSmoke > 0.0 ? fbm(vec2(uv.x * 4.0 * ar.x / max(ar.y, 1e-3) + iTime * 0.04, v * 3.0 - iTime * 0.20)) : 0.0;
         float smoke = smoothstep(0.42, 0.82, sm * (0.5 + pool)) * pool * on * hourSmoke * 0.85;
         smoke = clamp(smoke, 0.0, 0.92);
         vec3 smokeC = mix(vec3(0.063, 0.024, 0.118), vec3(0.463, 0.196, 0.659), smoothstep(0.6, 0.95, sm) * 0.5);

@@ -98,11 +98,11 @@ PanelWindow {
     }
     // Lua Hyprland: `dispatch workspace N` is parsed as Lua and errors; the working form is
     // hl.dsp.focus({workspace="N"}) (also creates N on demand, pinned to its monitor by rule).
-    function gotoWs(id) { leaveFor("hl.dsp.focus({workspace=\"" + id + "\"})") }
+    function gotoWs(id) { leaveFor("dispatch hl.dsp.focus({workspace=\"" + id + "\"})") }
     // When this surface lets go of the keyboard, Hyprland gives it back to the window that had it before, and goes to that
     // window's space. So: close first, and ask for the new place just after (the switcher does the same)
     property string _goto: ""
-    Timer { id: gotoTimer; interval: 40; onTriggered: Quickshell.execDetached(["hyprctl", "dispatch", root._goto]) }
+    Timer { id: gotoTimer; interval: 40; onTriggered: Quickshell.execDetached(["hyprctl", "--batch", root._goto]) }
     function leaveFor(what) { close(); _goto = what; gotoTimer.restart() }
     function commit() { if (selectedWs > 0) gotoWs(selectedWs); else close() }
     // next free workspace id in this monitor's block of ten (1-10, 11-20, …); an id open on ANY
@@ -119,7 +119,7 @@ PanelWindow {
     readonly property int seats: Math.max(1, seatIds.length)
     readonly property var nameRoom: crown.lake ? Seats.widths(seats, crown.plate, 124) : []
     function nameOf(id) { var o = wsObj(id); return o && o.name && o.name !== String(id) ? o.name : "" }      // a space without a name of its own is called by its number
-    function focusWin(addr) { leaveFor("hl.dsp.focus({window=\"address:" + addr + "\"})") }
+    function focusWin(addr) { leaveFor(Workspaces.windowCall(addr)) }
     function createWs() { var n = nextFreeWs(); if (n > 0) gotoWs(n); else close() }
 
     // ── drag-window-to-shard ──
@@ -173,11 +173,10 @@ PanelWindow {
     Process {
         id: meta
         command: ["sh","-c","echo \"{\\\"m\\\":$(hyprctl -j monitors),\\\"c\\\":$(hyprctl -j clients)}\""]
-        property string buf: ""
-        stdout: SplitParser { splitMarker: ""; onRead: function(t){ meta.buf += t } }
+        stdout: StdioCollector { id: metaOut }      // whole: a letter cut in two between pieces came out broken
         onExited: function() {
             try {
-                var d = JSON.parse(meta.buf)
+                var d = JSON.parse(metaOut.text)
                 for (var i=0;i<d.m.length;i++) if (root.mon ? d.m[i].name === root.mon : d.m[i].focused) { root.mon = d.m[i].name; root.activeWs = d.m[i].activeWorkspace.id; break }      // the screen stays the one it was opened on
                 var by = {}
                 for (var j=0;j<d.c.length;j++){ var c=d.c[j]; var w=c.workspace?c.workspace.id:-1; if(!(w>0)) continue; if(!by[w]) by[w]=[]; by[w].push({cls:c.class||c.initialClass||"?", title:c.title||"", addr:c.address, fhid:c.focusHistoryID}) }
@@ -186,7 +185,6 @@ PanelWindow {
                 if (root.dragWin && !d.c.some(function(c) { return c.address === root.dragWin.addr })) root.dropWindow(true)      // closed in the hand
                 if (root.wsList.indexOf(root.selectedWs) < 0) root.pick(root.activeWs)
             } catch(e) {}
-            meta.buf = ""
         }
     }
 
@@ -250,12 +248,9 @@ PanelWindow {
     NumberAnimation { id: winRevealAnim; target: root; property: "winReveal"; from: 0; to: 1; duration: Motion.summonDur; easing.type: Easing.Linear }
     property real eclipseGlow: 0   // gold rim flash while the disc collapses
     // shared phase clock for the card-life shader (0 -> 200 pi wraps seamlessly)
-    property real lifeTime: 0
-    NumberAnimation on lifeTime {
-        from: 0; to: 628.3185; duration: 700000
-        loops: Animation.Infinite
-        running: root.visible && Motion.on
-    }
+    // 0.864: at 144 Hz Qt ran the endless animations that were here that much faster than written
+    SlowPhase { id: life; period: 700000 * 0.864; running: root.visible && Motion.on }
+    readonly property real lifeTime: 628.3185 * life.p
     SequentialAnimation {
         id: closeAnim
         ParallelAnimation {
@@ -275,6 +270,7 @@ PanelWindow {
     Binding { target: ModalState; property: "parY"; value: parHover.hovered ? (parHover.point.position.y / root.height - 0.5) * 2 : 0; when: root.visible && Motion.on }
     Item {
         id: keySink; focus: true
+        function digit(e) { var at = e.nativeScanCode - 9; return e.key >= Qt.Key_0 && e.key <= Qt.Key_9 ? e.key - Qt.Key_0 : at >= 1 && at <= 10 ? at % 10 : -1 }      // the number row by its place: & é " on a Belgian keyboard
         Keys.onPressed: function(e) {
             if ((e.modifiers & Qt.ControlModifier) && e.key === Qt.Key_Right) { CarouselManager.next(); e.accepted = true; return }
             if ((e.modifiers & Qt.ControlModifier) && e.key === Qt.Key_Left)  { CarouselManager.prev(); e.accepted = true; return }
@@ -285,8 +281,8 @@ PanelWindow {
             else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { root.commit(); e.accepted = true }
             else if (e.key === Qt.Key_Home) { if (root.wsList.length) root.pick(root.wsList[0]); e.accepted = true }
             else if (e.key === Qt.Key_End)  { if (root.wsList.length) root.pick(root.wsList[root.wsList.length-1]); e.accepted = true }
-            else if (e.key >= Qt.Key_0 && e.key <= Qt.Key_9) {      // the first to the tenth of this screen
-                var n = Math.floor((Math.max(root.activeWs, 1) - 1) / 10) * 10 + (e.key - Qt.Key_0 || 10)
+            else if (digit(e) >= 0) {      // the first to the tenth of this screen
+                var n = Math.floor((Math.max(root.activeWs, 1) - 1) / 10) * 10 + (digit(e) || 10)
                 if (root.wsList.indexOf(n) >= 0) root.pick(n)
                 e.accepted = true
             }
@@ -348,7 +344,7 @@ PanelWindow {
         Item {
             anchors.centerIn: parent; width: 516; height: 516
             visible: !crown.lake
-            RotationAnimation on rotation { running: root.visible; loops: Animation.Infinite; from: 0; to: 360; duration: 60000 }
+            RotationAnimation on rotation { running: root.visible && Motion.on; loops: Animation.Infinite; from: 0; to: 360; duration: 60000 }
             Repeater { model: 72; Rectangle { width: 1; height: index%6===0?6:3; color: Theme.tint(Theme.gold, index%6===0?0.5:0.25); x: 258-width/2; y: 0; transform: Rotation { origin.x: 0.5; origin.y: 258; angle: index*5 } } }
         }
 
@@ -375,12 +371,8 @@ PanelWindow {
                 property int winCount: { root.clientsRev; return isAdd ? 0 : root.winsFor(wsId).length }
                 property real ang: 0
                 Behavior on ang { enabled: shard.born && root.glide; NumberAnimation { duration: Motion.pace(420); easing.type: Easing.InOutSine } }      // one more, one less: they make room
-                property real lift: 0
-                SequentialAnimation on lift {
-                    running: root.visible; loops: Animation.Infinite
-                    NumberAnimation { to: 3; duration: 2200 + (index*131)%1600; easing.type: Easing.InOutSine }
-                    NumberAnimation { to: -3; duration: 2200 + (index*131)%1600; easing.type: Easing.InOutSine }
-                }
+                SlowPhase { id: bob; period: 2 * (2200 + (index*131)%1600) * 0.864; running: root.visible && Motion.on }
+                readonly property real lift: 3 * Math.sin(2 * Math.PI * bob.p)
                 // landing pop when a window is dropped onto this shard
                 property real dropPop: 1
                 Connections {
@@ -406,10 +398,8 @@ PanelWindow {
                     anchors.centerIn: hex; width: 80; height: 80; radius: 40
                     color: Theme.tint(Theme.gold, 0.16); z: -1
                     scale: breath
-                    property real breath: 1
-                    SequentialAnimation on breath { running: shard.isActive && root.visible; loops: Animation.Infinite
-                        NumberAnimation { to: 1.06; duration: 1800; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 1.0;  duration: 1800; easing.type: Easing.InOutSine } }
+                    readonly property real breath: 1 + 0.06 * halo.wave
+                    SlowPhase { id: halo; period: 3600 * 0.864; running: shard.isActive && root.visible && Motion.on }
                 }
 
                 Item {

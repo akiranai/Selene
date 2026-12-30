@@ -29,6 +29,8 @@ warn()    { printf '  %s!%s %s\n' "$YEL" "$RST" "$*"; }
 die()     { printf '%sx %s%s\n' "$RED" "$*" "$RST" >&2; exit 1; }
 ask()     { local a=""; { printf '  %s [y/N] ' "$*" >/dev/tty; read -r a </dev/tty; } 2>/dev/null || a=""; [[ "$a" =~ ^[Yy]$ ]]; }
 prompt()  { local v=""; { printf '  %s ' "$1" >/dev/tty; read -r v </dev/tty; } 2>/dev/null || v=""; printf '%s' "$v"; }
+# Ctrl+C means stop, also when the program in front (pacman) ends by itself and reports a failure
+trap 'printf "\nbroken off - run ./install.sh again to finish.\n"; exit 130' INT
 
 # ── preflight ───────────────────────────────────────────────────────────────
 [ "$(id -u)" -eq 0 ] && die "Run as your normal user, not root (the script uses sudo/AUR only when you approve)."
@@ -82,11 +84,13 @@ if [ ${#MISS_REPO[@]} -gt 0 ] || [ ${#MISS_AUR[@]} -gt 0 ]; then
         warn "Not an Arch-family system - install the above with your package manager, then re-run."
     else
         if [ ${#MISS_REPO[@]} -gt 0 ] && ask "Install repo packages via pacman?"; then
-            sudo pacman -S --needed "${MISS_REPO[@]}"
+            sudo pacman -S --needed "${MISS_REPO[@]}" || warn "pacman did not finish - going on; run ./install.sh again for the packages."
         fi
         if [ ${#MISS_AUR[@]} -gt 0 ]; then
             if [ -n "$AUR" ]; then
-                ask "Install AUR packages via $AUR?" && "$AUR" -S --needed "${MISS_AUR[@]}"
+                if ask "Install AUR packages via $AUR?"; then
+                    "$AUR" -S --needed "${MISS_AUR[@]}" || warn "$AUR did not finish - going on; run ./install.sh again for the packages."
+                fi
             else
                 warn "No AUR helper (paru/yay) found - install manually: ${MISS_AUR[*]}"
             fi
@@ -110,11 +114,33 @@ link() {  # link <repo-subdir> <target>
 link quickshell-selene "$HOME/.config/quickshell/selene"
 link selene            "$HOME/.config/selene"
 
-# ── 3. hypr: copy (not symlink) + rewrite machine-specifics + back up ───────
+# asked before the files change: a running Hyprland reads new ones at once and would answer with the author's
+keyboard_now() {  # "layout|variant" in use: of the running Hyprland, else of the system, else us
+    local l v
+    l="$(hyprctl getoption input:kb_layout -j 2>/dev/null | jq -r '.str // empty' 2>/dev/null)"
+    v="$(hyprctl getoption input:kb_variant -j 2>/dev/null | jq -r '.str // empty' 2>/dev/null)"
+    if [ -z "$l" ]; then
+        l="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Layout: *//p' | head -1)"
+        v="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Variant: *//p' | head -1)"
+    fi
+    [[ "$l" =~ ^[a-z][a-z0-9_,]*$ ]] || { l=us; v=""; }
+    [[ "$v" =~ ^[a-zA-Z0-9_,-]*$ ]] || v=""
+    printf '%s|%s' "$l" "$v"
+}
+KB="$(keyboard_now)"
+
+# ── 3. hypr: copy (not symlink) + rewrite machine-specifics + back up; on an update, merge ──
 if [ -f "$HD/hyprland.lua" ] && grep -q 'Selene' "$HD/hyprland.lua" 2>/dev/null; then
-    warn "Selene's Hyprland files are already here. Installing them again replaces $HD,"
-    info "with your own changes in it (keyboard layout, shortcuts, monitors). They are kept as a backup."
-    if ! ask "Replace them?"; then ok "kept $HD as it is"; KEEP_HYPR=1; fi
+    # an update: the new files come in, your changes stay (3: there is no git history to tell them apart)
+    section "Hyprland files"
+    KEEP_HYPR=1; rc=0
+    python3 "$REPO/hypr/scripts/adopt-update.py" "$SELF_DIR" "$HD" "$TS" || rc=$?
+    if [ "$rc" != 0 ]; then
+        warn "Without the git history your changes cannot be told from Selene's. Replacing $HD"
+        info "loses them there (keyboard layout, shortcuts, monitors); they are kept as a backup."
+        info "Keeping it means the new start line, shortcuts and scripts are missing. A full git clone updates by itself."
+        if ask "Replace them?"; then KEEP_HYPR=""; else ok "kept $HD as it is - without what is new in it"; fi
+    fi
 fi
 if [ -z "${KEEP_HYPR:-}" ]; then
 if [ -e "$HD" ] || [ -L "$HD" ]; then mv "$HD" "$HD.bak-$TS"; warn "backed up $HD → $HD.bak-$TS"; fi
@@ -132,11 +158,24 @@ fi
 
 fi      # KEEP_HYPR
 
+# ── 3b. keyboard ────────────────────────────────────────────────────────────
+# before the monitor questions: a run broken off there must not leave the author's keyboard behind
+apply_keyboard() {  # apply_keyboard <hyprland.lua> <layout> <variant>
+    sed -i -E -e "s/^( *kb_layout *= *)\"[^\"]*\",.*/\1\"$2\",  -- several with commas: Super+Alt+Space cycles them/" \
+              -e "s/^( *kb_variant *= *)\"[^\"]*\",.*/\1\"$3\",/" "$1"
+    ok "keyboard set - $2${3:+ ($3)}"
+}
+if [ -z "${KEEP_HYPR:-}" ] && [ -f "$HD/hyprland.lua" ]; then
+    section "Keyboard"
+    apply_keyboard "$HD/hyprland.lua" "${KB%%|*}" "${KB#*|}"
+    info "change it in $HD/hyprland.lua (kb_layout)"
+fi
+
 # ── 4. monitors (interactive, safe) ─────────────────────────────────────────
 section "Monitors"
 apply_monitors() {  # $1 primary (→DP-2)  $2 secondary (→DP-1)
     local p="$1" s="$2" f
-    for f in "$HD/hyprland.lua" "$HD/hyprpaper.conf" "$HD/scripts/workspace-switch.sh"; do
+    for f in "$HD/hyprland.lua" "$HD/scripts/workspace-switch.sh"; do
         [ -f "$f" ] || continue
         sed -i -e 's/DP-2/__SEL_PRI__/g' -e 's/DP-1/__SEL_SEC__/g' \
                -e "s/__SEL_PRI__/$p/g" -e "s/__SEL_SEC__/$s/g" "$f"
@@ -144,6 +183,12 @@ apply_monitors() {  # $1 primary (→DP-2)  $2 secondary (→DP-1)
     # the shipped modes/positions describe the author's two screens: write the layout you have now
     hyprctl monitors -j | python3 "$SELF_DIR/config/hypr/scripts/adopt-monitors.py" "$HD/hyprland.lua" --fresh
     ok "monitors set - primary=$p (workspaces 1-10), secondary=$s (11-20)"
+}
+pick() {  # pick <answer> <taken>: a number of the list that is still free; anything else: the first free one
+    local i n=""
+    [[ $1 =~ ^[0-9]{1,2}$ ]] && n=$((10#$1))
+    if [ -n "$n" ] && [ "$n" != "$2" ] && [ -n "${MONS[$n]:-}" ]; then echo "$n"; return; fi
+    for i in "${!MONS[@]}"; do [ "$i" = "$2" ] || { echo "$i"; return; }; done
 }
 if [ -n "${KEEP_HYPR:-}" ]; then ok "kept your monitor setup"
 elif command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 && hyprctl monitors -j >/dev/null 2>&1; then
@@ -158,40 +203,15 @@ elif command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 && hypr
     else
         if ask "Remap DP-2/DP-1 to your outputs?"; then
             for i in "${!MONS[@]}"; do info "  [$i] ${MONS[$i]}"; done
-            pi="$(prompt 'primary output # (workspaces 1-10):')"; pi="${pi:-0}"
-            si="$(prompt 'secondary output # (workspaces 11-20):')"; si="${si:-0}"
-            apply_monitors "${MONS[$pi]:-${MONS[0]}}" "${MONS[$si]:-${MONS[0]}}"
+            pi="$(pick "$(prompt 'primary output # (workspaces 1-10):')" "")"
+            si="$(pick "$(prompt 'secondary output # (workspaces 11-20):')" "$pi")"
+            apply_monitors "${MONS[$pi]}" "${MONS[$si]}"
         fi
     fi
 else
     warn "Not in a Hyprland session (or jq missing) - edit monitor names by hand:"
     info "  $HD/hyprland.lua   (output = \"DP-2\"/\"DP-1\", workspace_rule, swap_monitors)"
-    info "  $HD/hyprpaper.conf (wallpaper = DP-2,… / DP-1,…)"
     info "  run 'hyprctl monitors' to see your output names."
-fi
-
-# ── 4b. keyboard ────────────────────────────────────────────────────────────
-keyboard_now() {  # "layout|variant" in use: of the running Hyprland, else of the system, else us
-    local l v
-    l="$(hyprctl getoption input:kb_layout -j 2>/dev/null | jq -r '.str // empty' 2>/dev/null)"
-    v="$(hyprctl getoption input:kb_variant -j 2>/dev/null | jq -r '.str // empty' 2>/dev/null)"
-    if [ -z "$l" ]; then
-        l="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Layout: *//p' | head -1)"
-        v="$(localectl status 2>/dev/null | sed -n 's/^ *X11 Variant: *//p' | head -1)"
-    fi
-    [[ "$l" =~ ^[a-z][a-z0-9_,]*$ ]] || { l=us; v=""; }
-    [[ "$v" =~ ^[a-zA-Z0-9_,-]*$ ]] || v=""
-    printf '%s|%s' "$l" "$v"
-}
-apply_keyboard() {  # apply_keyboard <hyprland.lua> <layout> <variant>
-    sed -i -E -e "s/^( *kb_layout *= *)\"[^\"]*\",.*/\1\"$2\",  -- several with commas: Super+Alt+Space cycles them/" \
-              -e "s/^( *kb_variant *= *)\"[^\"]*\",.*/\1\"$3\",/" "$1"
-    ok "keyboard set - $2${3:+ ($3)}"
-}
-if [ -z "${KEEP_HYPR:-}" ] && [ -f "$HD/hyprland.lua" ]; then
-    section "Keyboard"
-    KB="$(keyboard_now)"; apply_keyboard "$HD/hyprland.lua" "${KB%%|*}" "${KB#*|}"
-    info "change it in $HD/hyprland.lua (kb_layout)"
 fi
 
 # (5. external-monitor brightness needs no setup any more: scripts/brightness.sh finds the screens)
@@ -243,7 +263,7 @@ fi
 # ── 8. wallpapers dir + first-run notes ─────────────────────────────────────
 mkdir -p "$HOME/Pictures/Wallpapers/Selene"
 section "Done - a few manual touches"
-info "• Wallpapers: drop images in ~/Pictures/Wallpapers/Selene/ (set per-monitor in Settings ▸ Wallpapers)."
+info "• Wallpapers: drop images in ~/Pictures/Wallpapers/Selene/ (set per-monitor in Settings ▸ Wallpaper)."
 info "• Optional: ~/.face (lock avatar), your own picture on the lock screen (Settings ▸ Lock and sleep)."
 info "• RGB pill: the 'selenesync' binary is a separate program (the bar stays quiet without it)."
 info "• App skins (Zen, Discord, Telegram, Steam…) are separate repos; they can follow Selene's colours via ~/.config/selene/palette.json."
@@ -251,7 +271,7 @@ section "Launch"
 info "Log out and back into Hyprland - hyprland.lua autostarts the shell (qs -c selene)."
 info "Or, inside a session:  ~/.config/quickshell/selene/scripts/selene-reload.sh"
 info "Then: Super+Space launcher · Super+, settings · Super+G palettes."
-info "Verify tools in Settings ▸ Integrations ▸ System tools (gold ● = found)."
+info "Verify tools in Settings ▸ Profiles and about ▸ Programs Selene uses (gold ● = found)."
 info "Sanity-check the install any time (headless, no GUI needed):"
 info "  ~/.config/quickshell/selene/scripts/selene-doctor.sh"
 printf '\n%s✓ Selene installed.%s\n' "$B$GRN" "$RST"

@@ -22,16 +22,18 @@ One clock on a lake at night. The arrows at its sides turn it from menu to menu.
 
 ## On the desktop
 
-- **Bar** with tonight's moon in the middle, workspaces, weather, music, tray and status signs.
+- **Bar** with tonight's moon in the middle, workspaces, weather, music, tray and status signs. One line with
+  branches, or three small panes of glass.
 - **Notifications** stay quiet and are kept in a panel with a search.
 - **Window switcher** (`Super+Tab`): your windows as burning cards above a galaxy, with live pictures.
 - **Lock screen**: an old tree by the lake that follows the seasons and the weather. Every letter of the
   password opens a blossom.
-- **Screensaver**: your own windows fly up and circle the moon.
+- **Screensaver**: your own windows fly up and circle the moon. It waits while you play.
 - **Windows** open and close as blossom, butterflies, aurora, starlight and more, by the season
   (needs the hyprimate plugin; the installer offers it).
 - **Mouse pointer**: dark with an edge of northern light, or golden. What follows it changes with the season
-  (petals, fireflies, mist, northern light), or is always the one you like best of eleven.
+  (petals, fireflies, mist, northern light), or is always the one you like best of seven. Its colours, its size and
+  how long it stays are up to you.
 - **Wallpapers**: two painted ones that move, or your own pictures.
 - **Sounds** made from real instruments. Off until you switch them on.
 
@@ -39,13 +41,13 @@ One clock on a lake at night. The arrows at its sides turn it from menu to menu.
 
 ## Tools
 
-- **Vision** (`Super+G`): colours. Take one of five sets, change every colour, or take them from your wallpaper.
+- **Vision** (`Super+G`): colours. Take one of four sets, change every colour, or take them from your wallpaper.
   Terminal, editor, GTK programs and the pointer follow.
 - **Capture** (`Print`): an area, a window or the screen. Copy it, draw on it, read its text or QR code, film it.
 - **Clipboard** (`Super+Shift+V`), **emoji and signs** (`Super+.`), **colour picker** (`Super+Shift+C`)
 - **Notebook** (`Super+B`): to-dos and notes
 - **Replay** (`Super+Alt+R`, off until you switch it on): saves the last seconds of a game
-- **Keyboard** (`Super+Alt+Space`): your layouts, and Japanese
+- **Keyboard** (`Super+Alt+Space`): your layouts, and Japanese. The lock screen shows which layout is on, and the key works there too
 - **Orbit** (in Settings): your own commands when the screen locks or a game starts, own signs in the bar
 - **USB drives**, **administrator questions**, **power profiles** and **screens** have their own small panels.
 

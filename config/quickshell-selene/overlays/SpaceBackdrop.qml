@@ -37,15 +37,12 @@ Item {
     // dev/bench: "" = the configured picture, "none" = no picture, else an image path/url
     property string skyUrlOverride: ""
     // the aurora (AuroraLayer): off for the bench's without-aurora pass; the calm hole sits
-    // around the surface's disc (centre in 0..1 of the sky, radius in sky heights)
+    // around the surface's disc (radius in sky heights)
     property bool  auroraOn: true
-    property point calmCenter: Qt.point(0.5, 0.5)
     property real  calmRadius: 0.25
     // dev/bench: "" = the configured moon anchor, "none" = no moon, else "x,y,r" (image fractions)
     property string moonOverride: ""
     property real  driftScale: 1.0           // multiplies the nebula drift (the lock drifts at ⅓)
-    property real  auroraScale: 1.0          // multiplies the hour's aurora (the screensaver: ×1.3)
-    property real  intensityScale: 1.0       // multiplies the user intensity (screensaver boosts it)
 
     // static fallback when the nebula is disabled
     Rectangle {
@@ -171,7 +168,7 @@ Item {
         anchors.fill: parent
         visible: Config.cosmicBackdrop
         overlayMode: bg.skyUrl !== "" ? 1.0 : 0.0
-        intensity:  Math.min(1, Config.cosmicIntensity * bg.wxInt * bg.intensityScale)
+        intensity:  Math.min(1, Config.cosmicIntensity * bg.wxInt)
         // an hour's star level brightens the field as well as crowding it (sky chart: darkness as the feature)
         starAmount: (bg.stars && Config.cosmicStars) ? bg.wxStar * (bg.effHour ? 0.7 + 0.5 * bg.effHour.stars * bg.hourOn + 0.3 * (1 - bg.hourOn) : 1) : 0.0
         // gate the GPU animation on open-state + master motion switch; scale by both
@@ -183,11 +180,8 @@ Item {
         meteorFreq:   Config.cosmicMeteors * (bg.effHour ? bg.effHour.meteors : 1)
         nebulaDetail: Config.cosmicDetail
         heartSat:     Config.cosmicHeart
-        auroraAmt:    Config.cosmicAurora
-        auroraColor:  Config.cosmicAuroraColor
         nebulaVibrance: Config.cosmicVibrance
         vignetteAmt:  Config.cosmicVignette
-        auroraSpeed:  Config.cosmicAuroraSpeed
         meteorBright: Config.cosmicMeteorBright
         meteorTrail:  Config.cosmicMeteorTrail
         // dark hours also dim the nebula over a picture, so it doesn't undo the grade
@@ -227,10 +221,8 @@ Item {
         anchors.fill: parent
         visible: active && bg.auroraOn && Config.cosmicBackdrop && bg.opacity > 0.02
         opacity: bg.hourOn
-        scale_: bg.auroraScale
         hour: bg.effHour
         iTime: nebula.iTime
-        calmCenter: bg.calmCenter
         calmRadius: bg.calmRadius
         moonOn: !!bg.moonAnchor
         moon: bg.moonAnchor ? Qt.point(bg.moonAnchor.x, bg.moonAnchor.y) : Qt.point(0.8, 0.22)

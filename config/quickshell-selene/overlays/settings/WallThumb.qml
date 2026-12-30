@@ -16,7 +16,7 @@ Rectangle {
     readonly property var weItem: WallpaperState.live(path) ? known.find(function(w) { return w.id === wt.path.slice(3) }) : null
     width: 104; height: caption ? 76 : 60; radius: 8; color: Theme.indigo; border.width: sel ? 2 : 1; border.color: sel ? Theme.accent : wtH.hovered ? Theme.tint(Theme.gold, 0.6) : Theme.panelBorder
     Image { x: 2; y: 2; width: parent.width - 4; height: 56; fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true; sourceSize.width: 208
-            source: WallpaperState.painted(wt.path) ? WallpaperState.preview(wt.path) : wt.weItem ? (wt.weItem.preview ? "file://" + wt.weItem.preview : "") : wt.path && !WallpaperState.live(wt.path) ? "file://" + wt.path : "" }
+            source: WallpaperState.painted(wt.path) ? WallpaperState.preview(wt.path) : wt.weItem ? Config.fileUrl(wt.weItem.preview) : WallpaperState.live(wt.path) ? "" : Config.fileUrl(wt.path) }
     Text { visible: !wt.path; text: "+"; anchors.horizontalCenter: parent.horizontalCenter; y: 18; color: Theme.textSecondary; font.pixelSize: Theme.cfs(18) }
     Text { textFormat: Text.PlainText; anchors { bottom: parent.bottom; bottomMargin: 2; horizontalCenter: parent.horizontalCenter } width: parent.width - 8; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: wt.caption; color: Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.textXS }
     HoverHandler { id: wtH }

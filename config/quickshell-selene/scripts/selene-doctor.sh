@@ -79,7 +79,7 @@ else warn "need jq + both lexicons to check parity - skipped"; fi
 # ── 4. shaders: every .frag has a baked .qsb, and none is stale ─────────────
 section "Shaders (.frag → .qsb)"
 shopt -s nullglob
-baked="$(mktemp)"
+baked="$(mktemp)"; trap 'rm -f "$baked"' EXIT
 for frag in "$SHELL_DIR"/shaders/*.frag; do
     qsb="$frag.qsb"
     if [ ! -f "$qsb" ]; then fail "missing bake: $(basename "$qsb") - run qsb (see docs/MODULES/shaders.md)"
@@ -153,7 +153,7 @@ if [ "$tn" -gt 0 ]; then pass "$tn IPC targets defined"; info "$(echo "$targets"
 else warn "no IpcHandler targets found (grep pattern drift?)"; fi
 
 # ── 9. external tools (mirrors the shell's startup scan) ────────────────────
-section "External tools (Settings ▸ Integrations)"
+section "External tools (Settings ▸ Profiles and about ▸ Programs Selene uses)"
 found=""; missing=""
 while IFS='|' read -r _ cmd pkg _ label; do
     [ -n "$cmd" ] || continue

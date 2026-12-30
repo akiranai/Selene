@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
 import Quickshell.Services.Pam
+import Quickshell.Hyprland
 import QtQuick
 
 // Selene lock screen — "Direction E · Dock + Chibi" design. A real
@@ -30,17 +31,33 @@ Scope {
     signal cleared()        // surfaces wipe their field + shake on a rejected attempt
 
     function authenticate(pw) {
-        if (pam.active || pw === "") return
+        if (patience.running || pw === "") return false
+        pam.abort()              // only one that hangs can still be there
         root._pw = pw
         root.failed = false
         root.status = Config.t("lock.checking")
-        pam.start()
+        pam.wait = ""
+        if (!pam.start() && root._pw !== "") root._refuse(Config.t("lock.autherr"))      // no PAM file, no such user: Quickshell only writes it in its log
+        return pam.active
     }
+    function _refuse(words) {
+        root._pw = ""
+        root.status = words
+        root.failed = true
+        root.cleared()
+        Sounds.play("wrong")
+    }
+    // A slow check is never cut off (a finger module in the same stack may wait 30 s for its finger). But after this time a new try takes the
+    // place of one that hangs, else nobody could get in any more.
+    Timer { id: patience; interval: 40000; running: pam.active }
 
     // `engaged` drives a Loader that builds a FRESH WlSessionLock each cycle. Re-locking a spent
     // WlSessionLock (after a prior unlock) renders black/dead in QS 0.3.0, so we destroy the old
     // object after every unlock and create a new one on the next engage.
     property bool engaged: false
+    // Quickshell loads everything anew when a file of the shell changes (an update, git). That loses the lock, and the screen stays shut with
+    // nothing to type into: so not while it is locked.
+    onEngagedChanged: Quickshell.watchFiles = !engaged
 
     // Crash-recovery sentinel: a flag file written when the compositor confirms the lock is engaged
     // and removed when it confirms unlocked, so it tracks the REAL lock state. If qs crashes while
@@ -51,9 +68,29 @@ Scope {
     readonly property string lockFlag: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/selene-locked"
     property FileView lockFlagFile: FileView {
         path: root.lockFlag; printErrors: false      // mostly it is not there
-        onLoaded:     root.engaged = true   // flag present at startup → a crash left us mid-lock → re-lock
+        onLoaded:     { anyway.start(); covering.running = true }   // flag present at startup → a crash left us mid-lock → re-lock
         onLoadFailed: {}                     // no flag → start unlocked (normal boot / clean restart)
     }
+    // Asked for at once, this lock would show the windows until it is drawn (lock-cover.sh). So first the cover, a hundredth of a second, then the
+    // lock, and without the cover if that takes too long. When it is on, the cover goes.
+    readonly property string cover: Quickshell.shellPath("scripts/lock-cover.sh")
+    Process { id: covering; command: ["bash", root.cover, "on"]; onExited: if (anyway.running) { anyway.stop(); root.engaged = true } }
+    Timer { id: anyway; interval: 400; onTriggered: { root.engaged = true; covering.running = false } }
+
+    // Which keyboard layout is on, when there is more than one: in the wrong one the right password is refused, and nothing would say why.
+    // Super+Alt+Space goes to the next one here too (keyboard-layout.sh). Japanese is none of them, it lies over the first layout, and here it is
+    // switched off: it would compose the password and show it in its suggestions (lock.sh does the same, but not all that locks goes through there).
+    property string layout: ""
+    Process {
+        id: layoutRead
+        command: ["sh", "-c", '{ fcitx5-remote --check && timeout 1 fcitx5-remote -c; } >/dev/null 2>&1; exec bash "$HOME/.config/hypr/scripts/keyboard-layout.sh" --sign']
+        stdout: StdioCollector { onStreamFinished: root.layout = text.trim() }
+    }
+    Timer { id: layoutSoon; interval: 60; running: root.engaged; onTriggered: if (layoutRead.running) restart(); else layoutRead.running = true }
+    Connections { target: Hyprland; enabled: root.engaged; function onRawEvent(event) { if (event.name === "activelayout") layoutSoon.restart() } }
+    // the switcher's own note, as in the bar: Hyprland says nothing about the first change after its list of layouts was another one
+    FileView { path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/selene-keyboard"; watchChanges: true; printErrors: false
+               onFileChanged: { reload(); if (root.engaged) layoutSoon.restart() } }
 
     IpcHandler {
         target: "lock"
@@ -63,8 +100,8 @@ Scope {
         // NO hide/unhide — dismissal is PAM-only by design.
         function lock(): void {
             if (root.unlocking) { root.relock = true; return }   // mid-release: lock again once it is down
+            if (root.engaged) { if (root.held) { stale.again = true; stale.running = true } return }      // on already, or only believed to be
             root.unlocking = false; root.status = ""; root.failed = false; root._pw = ""
-            if (root.engaged) { stale.running = root.held; return }      // on already, or only believed to be
             if (letIn.running) return
             if (!Painted.gentle) { root._engage(); return }
             if (IdleState.whole) { Painted.same = true; root._engage(); return }      // the screensaver shows this very night at the same clock: the lock takes its place
@@ -77,6 +114,9 @@ Scope {
             root._engage()
             Painted.open()
         }
+        // hyprlock stood in and has ended: if the compositor says the screen is open, this lock is over too, else its state would stay behind
+        // (files not watched, finger reader taken, the next start locks the open desktop). It opens nothing.
+        function over(): void { if (root.held) stale.running = true }
         function state(): string { return (lockLoader.item && lockLoader.item.locked) ? "locked" : "unlocked" }
     }
 
@@ -99,23 +139,17 @@ Scope {
         config: "login"
         user: Quickshell.env("USER")
 
-        onResponseRequiredChanged: if (responseRequired) respond(root._pw)
+        // After some wrong words pam_faillock refuses the right one too, for a while. It says so, last how long: "(10 minutes left to unlock)",
+        // in the language of the system, always in brackets.
+        property string wait: ""
+        onPamMessage: {
+            if (responseRequired) respond(root._pw)      // every question: some stacks ask twice, and an unanswered one keeps the door shut
+            else if (/^[(（].*\d.*[)）]$/.test(message)) wait = " " + message
+        }
         onCompleted: function(result) {
             root._pw = ""
-            if (result === PamResult.Success) {
-                root._release()
-            } else if (!root.unlocking) {
-                root.status = (result === PamResult.MaxTries) ? Config.t("lock.maxtries") : Config.t("lock.wrong")
-                root.failed = true
-                root.cleared()
-                Sounds.play("wrong")
-            }
-        }
-        onError: function(message) {
-            root._pw = ""
-            root.status = Config.t("lock.autherr")
-            root.failed = true
-            root.cleared()
+            if (result === PamResult.Success) root._release()
+            else if (!root.unlocking) root._refuse(Config.t(wait || result === PamResult.MaxTries ? "lock.maxtries" : result === PamResult.Error ? "lock.autherr" : "lock.wrong") + wait)
         }
     }
     function _engage() {
@@ -167,17 +201,22 @@ Scope {
     property bool relock: false
     function _down() {
         teardown.stop(); teardownFallback.stop(); confirm.running = false
+        pam.abort(); root._pw = ""       // a finger was quicker than the password: its late yes would open the next lock
         root.engaged = false; root.held = false; root.unlocking = false; Painted.locked = false; root.status = ""; root.failed = false
         if (root.relock) { root.relock = false; relockTimer.start() }
     }
     Timer { id: relockTimer; interval: 1; onTriggered: root.engaged = true }
     // Hyprland lets another lock program take this lock over (allow_session_lock_restore), and nobody tells us when that one opens the
     // screen. This lock would then count as on for ever, and lock() would do nothing. So lock() asks the compositor, and starts anew.
-    property bool held: false        // the compositor has confirmed this lock
+    property bool held: false        // the compositor has confirmed this lock, or should have long ago:
+    // asked for in the same instant as hyprlock, a lock gets no answer at all, neither yes nor no. A good one is confirmed after 5 s at the latest.
+    Timer { interval: 10000; running: root.engaged && !root.held; onTriggered: root.held = true }
+    property bool faceless: false    // its picture cannot be loaded (an update half done): nothing to type into, so hyprlock takes it over
     Process {
         id: stale
+        property bool again: false      // lock() has asked: a new one afterwards
         command: ["sh", "-c", 'hyprctl -j locked 2>/dev/null | grep -q "locked.*false"']
-        onExited: function(code) { if (code === 0 && root.held && root.engaged && !root.unlocking) { root.unlocking = true; root.relock = true; root._since = 0; letGo.start() } }      // given back first: a second one beside it is refused
+        onExited: function(code) { if (code === 0 && root.held && root.engaged && !root.unlocking) { root.unlocking = true; root.relock = again; root._since = 0; letGo.start() } again = false }      // given back first: a second one beside it is refused
     }
     // Fallback: if the compositor never confirms unlocked (neither confirm nor onLockStateChanged),
     // force the spent lock object down so the NEXT lock builds a fresh one (a reused spent WlSessionLock
@@ -199,7 +238,8 @@ Scope {
             locked: true                       // engage immediately when the Loader builds this
 
             // hyprlock, started by lock.sh because this lock was late, has just lost the screen to this one and would stay behind
-            onSecureStateChanged: if (secure) { root.held = true; Quickshell.execDetached(["pkill", "-x", "hyprlock"]) }
+            // (or it has to come now, because this one has no face; without settings of its own it does not start, so it gets the ones it came with, as in lock.sh)
+            onSecureStateChanged: if (secure) { root.held = true; Quickshell.execDetached(["sh", "-c", root.faceless ? 'bash "$1" on; pkill -x hyprlock; c=$HOME/.config/hypr/hyprlock.conf; [ -f "$c" ] || c=/usr/share/hypr/hyprlock.conf; hyprlock --config "$c"; bash "$1" off; exec qs ipc -c selene call lock over' : 'pkill -x hyprlock; bash "$1" off', "_", root.cover]) }
             onLockStateChanged: {
                 console.log("[Selene lock] locked =", locked, "secure =", secure)
                 if (locked) {
@@ -223,14 +263,16 @@ Scope {
                         id: faceLoader
                         anchors.fill: parent
                         source: Qt.resolvedUrl("LockContent.qml")
+                        onStatusChanged: if (status !== Loader.Null) root.faceless = status === Loader.Error
                         onLoaded: {
                             item.active    = Qt.binding(function() { return sessionLock.locked })
                             item.unlocking = Qt.binding(function() { return root.unlocking })
                             item.status    = Qt.binding(function() { return root.status })
                             item.failed    = Qt.binding(function() { return root.failed })
                             item.waiting   = Qt.binding(function() { return JournalState.unread })
+                            item.layout    = Qt.binding(function() { return root.layout })
                             item.hintText  = Qt.binding(function() { return finger.busy ? Config.t("lock.fingerBusy") : finger.enrolled ? Config.t("lock.finger") : Config.t("lock.hint") })
-                            item.submitted.connect(function() { root.authenticate(item.password) })
+                            item.submitted.connect(function() { if (root.authenticate(item.word())) item.sent = item.password.length })
                             item.focusField()
                         }
                     }

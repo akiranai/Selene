@@ -11,13 +11,11 @@ import QtQuick.Window
 Item {
     id: root
     property real discSize: 516
-    property bool showRing: true    // a host with its own ring art (the launcher dial) turns these off
-    property bool showFrame: true
     // an item stays `visible` inside a closed panel's window, so ask the window itself:
     // seven closed discs were spinning their rings all day
     readonly property bool onScreen: visible && (root.Window.window ? root.Window.window.visible : false)
-    readonly property string ringUrl:  showRing ? Config.decorUrl("rune-ring") : ""
-    readonly property string frameUrl: showFrame ? Config.decorUrl("disc-frame") : ""
+    readonly property string ringUrl:  Config.decorUrl("rune-ring")
+    readonly property string frameUrl: Config.decorUrl("disc-frame")
 
     anchors.centerIn: parent
     width: discSize; height: discSize

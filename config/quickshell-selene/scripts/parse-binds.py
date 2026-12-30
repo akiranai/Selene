@@ -5,7 +5,7 @@
 # descKey is a stable lexicon slug (resolved by the shell as Lexicon.t("shortcuts.<descKey>"))
 # so the cheat-sheet labels are translatable; desc is the French fallback used when descKey is
 # null (user --selene-label: text, unknown programs, or a raw keycap fallback).
-import re, os, json, sys
+import re, os, json
 
 LUA = os.path.expanduser("~/.config/hypr/hyprland.lua")
 txt = open(LUA, encoding="utf-8").read() if os.path.exists(LUA) else ""

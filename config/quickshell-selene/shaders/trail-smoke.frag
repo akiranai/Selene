@@ -11,6 +11,8 @@ layout(std140, binding = 0) uniform buf {
     float dt;
     float time;
     float wide;        // cells
+    float stay;        // how long it stays, 1 = as it was made
+    float calm;        // 1: laid evenly, for nothing stirs it afterwards
     float give;        // how much is added
     float grain;       // how large a cell is: 1 = 3 px
     vec2  size;        // cells
@@ -28,7 +30,7 @@ vec4 sharp(sampler2D t, vec2 at, vec2 size) {
 }
 void main() {
     vec2 uv = qt_TexCoord0, p = uv * size; vec4 c = max(sharp(last, uv - texture(flow, uv).xy / air, size), 0.0);
-    c.xy *= exp(-dt * 0.72); c.xy = max(c.xy - dt * 0.016 * vec2(1.0, c.y / max(c.x, 0.001)), 0.0); c.z *= exp(-dt * 3.2);
-    float d = off(p, from, to), n = wave(p * 0.105 * grain + vec2(time * 1.1, -time * 0.8)), k = exp(-pow(d / (wide * (0.55 + 0.9 * n)), 2.0)) * give * (0.35 + 1.1 * n); float hue = 0.5 + 0.5 * sin(time * 0.9 + 0.012 * grain * (p.x + p.y));
+    c.xy *= exp(-dt * 0.72 / stay); c.xy = max(c.xy - dt * 0.016 / stay * vec2(1.0, c.y / max(c.x, 0.001)), 0.0); c.z *= exp(-dt * 3.2);
+    float d = off(p, from, to), n = mix(wave(p * 0.105 * grain + vec2(time * 1.1, -time * 0.8)), 0.5, 0.8 * calm), k = exp(-pow(d / (wide * (0.55 + 0.9 * n)), 2.0)) * give * (0.35 + 1.1 * n); float hue = 0.5 + 0.5 * sin(time * 0.9 + 0.012 * grain * (p.x + p.y));
     fragColor = vec4(c.x + k, c.y + k * hue, c.z + k * 1.4, 1.0);
 }

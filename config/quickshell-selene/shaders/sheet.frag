@@ -16,7 +16,6 @@ layout(std140, binding = 0) uniform buf {
     vec2  size;       // the item, room included
     vec4  ink;
     vec4  light;
-    vec4  glass;
 };
 layout(binding = 1) uniform sampler2D source;
 float ease(float a, float b, float x) { x = clamp((x - a) / (b - a), 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }

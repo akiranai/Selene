@@ -12,7 +12,8 @@ import QtQuick
 //               speakers' monitor (a sink), so they never count.
 //   camera      the driver's open count in /sys, read every 3 s; the program's name is looked
 //               up only when the count changes.
-//   batteries   /sys/class/power_supply, every 5 min; Bluetooth ones as BlueZ reports them.
+//   batteries   /sys/class/power_supply, every 5 min and when the list opens; headsets with a dongle of their
+//               own through headsetcontrol, if it is installed; Bluetooth ones as BlueZ reports them.
 Singleton {
     id: root
 
@@ -76,11 +77,15 @@ Singleton {
             onTriggered: { for (var i = 0; i < cams.count; i++) cams.objectAt(i).reload() } }
 
     // ── batteries ───────────────────────────────────────────────────────────
-    property var wired: []           // what the kernel lists
+    property var wired: []           // what devices.sh lists
+    function look() { bats.running = true }
     readonly property var bluetooth: (Bluetooth.devices ? Bluetooth.devices.values : []).filter(function(d) { return d && d.connected && d.batteryAvailable })
         .map(function(d) { return { name: d.name || d.address, pct: Math.round(d.battery * 100), charging: false, bt: true } })
-    readonly property var batteries: wired.concat(bluetooth.filter(function(b) { return !wired.some(function(w) { return w.name === b.name }) }))       // [{ name, pct, charging }]
-    onBluetoothChanged: _warn()
+    // [{ id, name, pct, charging }]. The id counts them: two controllers of one kind have the same name
+    readonly property var batteries: { var of = {}
+        return wired.concat(bluetooth.filter(function(b) { return !wired.some(function(w) { return w.name === b.name }) })).map(function(b) {
+            var n = of[b.name] = (of[b.name] || 0) + 1; return Object.assign({ id: b.name + " " + n }, b) }) }
+    onBatteriesChanged: _warn()      // not onBluetoothChanged: the list still had the numbers of before
     readonly property var lowest: { var b = null; batteries.forEach(function(x) { if (!b || x.pct < b.pct) b = x }); return b }
     property var _warned: ({})
     Process {
@@ -90,7 +95,8 @@ Singleton {
             onStreamFinished: {
                 var out = []
                 text.trim().split("\n").forEach(function(l) { try { if (l) out.push(JSON.parse(l)) } catch (e) {} })
-                root.wired = out; root._warn()
+                if (JSON.stringify(out) !== JSON.stringify(root.wired)) root.wired = out
+                root._warn()
             }
         }
     }
@@ -100,16 +106,16 @@ Singleton {
         if (!Config.wordsReady) return
         var w = Object.assign({}, _warned)
         batteries.forEach(function(b) {
-            var t = b.charging || b.pct > 25 ? 100 : b.pct <= 10 ? 10 : b.pct <= 20 ? 20 : (w[b.name] || 100)
-            if (t < (w[b.name] || 100) && Config.deviceBattery)
+            var t = b.charging || b.pct > 25 ? 100 : b.pct <= 10 ? 10 : b.pct <= 20 ? 20 : (w[b.id] || 100)
+            if (t < (w[b.id] || 100) && Config.deviceBattery)
                 Quickshell.execDetached(["notify-send", "-a", "Selene", "-i", "battery-caution", Config.t("devices.lowTitle"),
-                                         Config.t("devices.lowBody").replace("%1", b.name).replace("%2", String(b.pct))])
-            w[b.name] = t
+                                         Config.t("devices.lowBody").replace("%2", String(b.pct)).replace("%1", function() { return b.name })])      // a function: "$$" in a name would become "$"
+            w[b.id] = t
         })
         _warned = w
     }
     Timer { interval: 300000; repeat: true; running: true; triggeredOnStart: true
-            onTriggered: { bats.running = true; findCams.running = true } }
+            onTriggered: { root.look(); findCams.running = true } }
 
     IpcHandler {
         target: "devices"

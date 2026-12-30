@@ -36,7 +36,7 @@ The icon is a Material Symbols name or codepoint; the colour a theme colour or `
    - Ambience (optional): `Binding { target: ModalState; property: "parX"; value: …; when: root.visible && Motion.on }`.
 2. **Register** in `overlays/qmldir` (and any other qmldir you import it from —
    there are three: root, `bar/`, `overlays/`).
-3. **Instantiate** it in `shell.qml` (eager — the IpcHandler must exist for IPC).
+3. **Instantiate** it in `Later.qml` (eager — the IpcHandler must exist for IPC).
 4. **Add to the carousel**: append `{ name: "mysurface", label: Config.t("carousel.mysurface"), a: Theme.X, b: Theme.Y }`
    to `CarouselManager.surfaces` — the `a/b` colors are the nebula tint signature.
    Add the label key to `strings/fr.json` + the en lexicon.
@@ -71,8 +71,8 @@ The icon is a Material Symbols name or codepoint; the colour a theme colour or `
 ## Add a decor pack
 
 A folder of PNG slots under `assets/decor/<pack>/` (or the user dir):
-`disc-frame`, `rune-ring`, `divider`, `moon-cradle`, optional `sky`. Select via Config (`decorPack`) /
-SeleneControl ▸ Surfaces. `Config.decorUrl(slot)` resolves slots; missing slots
+`disc-frame`, `rune-ring`, `moon-cradle`, optional `sky`. Select via Config (`decorPack`) /
+Settings ▸ Menus ▸ Ornaments. `Config.decorUrl(slot)` resolves slots; missing slots
 degrade gracefully. Give images sane sizes — they're decoded at display size by
 the Decor components.
 

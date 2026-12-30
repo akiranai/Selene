@@ -1,5 +1,5 @@
 # app-colors.sh - the palette for smaller programs. Sourced by apply-palette.sh (uses its colours
-# and mix()). Rules: only for a program that is there; only files of our own; a program's main
+# and mix(), edit()). Rules: only for a program that is there; only files of our own; a program's main
 # settings are touched only while they still say "default", never over a choice of the user.
 C="${XDG_CONFIG_HOME:-$HOME/.config}"
 have() { command -v "$1" >/dev/null; }
@@ -18,9 +18,9 @@ EOF
   # used only when no scheme was chosen, or with SELENE_QT=1 (once) to switch over from another one
   f="$C/qt6ct/qt6ct.conf"
   if [ -f "$f" ] && { [ "${SELENE_QT:-}" ] || ! grep -q '^color_scheme_path=.' "$f"; }; then
-    sed -i '/^color_scheme_path=/d; /^custom_palette=/d' "$f"
+    edit '/^color_scheme_path=/d; /^custom_palette=/d' "$f"
     grep -q '^\[Appearance\]' "$f" || printf '[Appearance]\n' >> "$f"
-    sed -i "s|^\[Appearance\]|&\ncolor_scheme_path=$C/qt6ct/colors/Selene.conf\ncustom_palette=true|" "$f"
+    edit "s|^\[Appearance\]|&\ncolor_scheme_path=$C/qt6ct/colors/Selene.conf\ncustom_palette=true|" "$f"
   elif grep -q "^color_scheme_path=.*/Selene.conf" "$f" 2>/dev/null; then touch "$f"; fi   # open programs notice
 fi
 
@@ -39,7 +39,7 @@ if [ -d "$C/btop" ]; then
     g available "$TEAL" "$AURORA" "$STARLIGHT"; g used "$ASTRAL" "$MAGENTA" "$ROSE"
     g download "$CRYSTAL" "$CYAN" "$STARLIGHT"; g upload "$ASTRAL" "$MAGENTA" "$ROSE"
   } | put "$C/btop/themes/selene.theme"
-  sed -i 's/^color_theme = "Default"$/color_theme = "selene"/' "$C/btop/btop.conf" 2>/dev/null
+  edit 's/^color_theme = "Default"$/color_theme = "selene"/' "$C/btop/btop.conf" 2>/dev/null
   pkill -SIGUSR2 -x btop 2>/dev/null || true   # an open btop re-reads its theme
 fi
 

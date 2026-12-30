@@ -12,5 +12,6 @@ void main() { vec2 uv = qt_TexCoord0; vec2 p = vec2(uv.x * ratio, uv.y);
     float n = fbm(p * vec2(1.7, 2.7) + vec2(time * 0.045, -time * 0.006) + w * 1.3);
     float lie = smoothstep(0.10, 1.0, uv.y) * mix(1.0, 0.25, smoothstep(0.55, 0.05, abs(uv.x - 0.5)));
     float a = smoothstep(0.58 - lie * 0.38, 0.96 - lie * 0.24, n) * smoothstep(0.0, 0.35, uv.y) * 0.80;
+    if (a <= 0.0) { fragColor = vec4(0.0); return; }
     float lit = smoothstep(0.35, 0.8, fbm(p * vec2(2.6, 4.0) + vec2(time * 0.045, 0.3)));
     fragColor = vec4(mix(mid.rgb * 0.75, mix(mid.rgb, light.rgb, 0.55), lit) * a, a) * qt_Opacity; }

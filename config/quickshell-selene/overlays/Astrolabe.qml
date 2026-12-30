@@ -179,7 +179,7 @@ PanelWindow {
     property int focusIdx: -1   // focused card index into activeCards (-1 = none)
     property string selectedKey: ""   // a card's detail breakdown is open in the centre (""=activity panel)
     function toggleSelect(key) {
-        prey = null
+        leavePrey()
         selectedKey = (selectedKey === key ? "" : key)
         if (selectedKey !== "")
             for (var i = 0; i < activeCards.length; i++) if (activeCards[i].key === key) { focusIdx = i; break }
@@ -188,7 +188,7 @@ PanelWindow {
     function stepCard(d) {
         var n = activeCards.length; if (!n) return
         rowIdx = -1; focusIdx = focusIdx < 0 ? (d > 0 ? 0 : n - 1) : (focusIdx + d + n) % n
-        if (selectedKey !== "") { prey = null; selectedKey = activeCards[focusIdx].key }
+        if (selectedKey !== "") { leavePrey(); selectedKey = activeCards[focusIdx].key }
     }
     function cardMeta(key) { for (var i = 0; i < cards.length; i++) if (cards[i].key === key) return cards[i]; return { label: "", color: "gold" } }
     function tempStr(c) { return Config.astrolabeTempUnit === "fahrenheit" ? Math.round(c*9/5+32) + "°F" : Math.round(c) + "°C" }
@@ -465,7 +465,7 @@ PanelWindow {
             source: Config.assetUrl("ui/astrolabe-ticks.png")
             sourceSize: Qt.size(1032, 1032)
             smooth: true; asynchronous: true
-            RotationAnimation on rotation { running: root.visible && Config.astrolabeTickRing && Config.animations; loops: Animation.Infinite; from: 0; to: 360; duration: 90000 }
+            RotationAnimation on rotation { running: root.visible && Config.astrolabeTickRing && !crown.lake && Config.animations; loops: Animation.Infinite; from: 0; to: 360; duration: 90000 }
         }
 
         // faint dotted lines connecting cards within each constellation

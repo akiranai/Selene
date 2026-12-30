@@ -7,7 +7,7 @@ function snapshot(clients, idFor) {
     var seen = {}, out = []
     clients.forEach(function(c) {
         var ws = c.workspace ? c.workspace.id : 0, cls = c.initialClass || c.class || ""
-        if (!c.mapped || ws <= 0 || !cls || /^(steam_app_|gamescope|hl_|cs2|xdg-desktop-portal)|\.exe$/.test(cls)) return
+        if (!c.mapped || !(ws > 0) || !cls || /^(steam_app_|gamescope|hl_|cs2|xdg-desktop-portal)|\.exe$/.test(cls)) return
         var id = idFor(cls), k = ws + " " + id
         if (!safeId(id) || seen[k]) return
         seen[k] = true; out.push({ ws: ws, id: id })
@@ -28,7 +28,7 @@ function added(list, ws, id) {
 // → [{ws, ids}] for the page
 function byPlace(list) {
     var out = []
-    ;(list || []).forEach(function(w) { if (!w || !safeId(w.id)) return; var g = out.find(function(x) { return x.ws === w.ws }); if (g) g.ids.push(w.id); else out.push({ ws: w.ws, ids: [w.id] }) })
+    ;(list || []).forEach(function(w) { if (!w || !(w.ws > 0) || !safeId(w.id)) return; var g = out.find(function(x) { return x.ws === w.ws }); if (g) g.ids.push(w.id); else out.push({ ws: w.ws, ids: [w.id] }) })
     return out.sort(function(a, b) { return a.ws - b.ws })
 }
 function safeId(id) { return typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9._@+-]*$/.test(id) }

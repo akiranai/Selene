@@ -59,8 +59,8 @@ Singleton {
             var n = ds.label(drive); ds.busy = ""
             if (code === 0 && what === "open") Quickshell.execDetached(["xdg-open", out])
             else if (code === 0) ds.say(n, Config.t("drive.safe"))
-            else if (err.indexOf("busy:") === 0) ds.say(n, Config.t("drive.busy").replace("%1", err.slice(5)))
-            else ds.say(Config.t(what === "open" ? "drive.noOpen" : "drive.noRemove").replace("%1", n), err)
+            else if (err.indexOf("busy:") === 0) ds.say(n, Config.t("drive.busy").replace("%1", function() { return err.slice(5) }))
+            else ds.say(Config.t(what === "open" ? "drive.noOpen" : "drive.noRemove").replace("%1", function() { return n }), err)
         }
     }
 }

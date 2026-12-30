@@ -6,8 +6,6 @@ import Quickshell.Hyprland
 import Quickshell.Services.SystemTray
 import Quickshell.Io
 import QtQuick
-import QtQuick.Effects
-import QtQuick.Shapes
 
 PanelWindow {
     id: bar
@@ -21,13 +19,15 @@ PanelWindow {
     implicitHeight: Theme.barHeight + 40
     exclusiveZone: Theme.barHeight
     WlrLayershell.namespace: "selene:bar"
-    // only for the tenth of a second between calling a menu and its window
-    WlrLayershell.keyboardFocus: ear.on ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    // takes the keyboard for the tenth of a second between calling a menu and its window
     EarlyKeys { id: ear; screen: bar.screen }
-    // Input only on the strip and the moon. Without a mask the
+    // Input only on the strip (or the panes) and the moon. Without a mask the
     // transparent 40 px below the strip swallowed clicks on the top ~20 px of every window under it (menu bars,
     // tabs, CSD buttons) — windows start at barHeight + gaps_out = 50, the surface ends at 70.
-    mask: Region { Region { item: barStrip } Region { item: moonWidget } }
+    mask: glass ? glass.holds : stripHold
+    readonly property Region stripHold: Region { Region { item: barStrip } Region { item: moonWidget } }
+    contentItem.enabled: ModalState.dawn > 0      // before that the small windows a sign opens are not there yet: they would come up empty
+    BackgroundEffect.blurRegion: glass ? glass.blur : null       // the strip has a surface of its own for that (BarBackdrop.qml)
 
     // Status popovers are now a separate focusable surface (overlays/StatusPopovers.qml)
     // driven by the PopoverManager singleton; pips below call PopoverManager.toggle().
@@ -37,22 +37,65 @@ PanelWindow {
     // the moon pendant descends into its seat. Re-runs when LockScreen bumps ModalState.dawn.
     property real wake: 0
     NumberAnimation { id: wakeAnim; target: bar; property: "wake"; from: 0; to: 1; duration: Math.round(900 / Math.max(0.25, Config.animSpeed)); easing.type: Easing.OutCubic }
-    Component.onCompleted: { PopoverManager.bars = PopoverManager.bars.concat([bar]); if (Config.animations) wakeAnim.restart(); else wake = 1 }
+    Component.onCompleted: { PopoverManager.bars = PopoverManager.bars.concat([bar]); if (ModalState.dawn > 0) rise() }      // at the start of the shell shell.qml says when
     Component.onDestruction: PopoverManager.bars = PopoverManager.bars.filter(function(b) { return b !== bar })
-    Connections { target: ModalState; function onDawnChanged() { if (Config.animations) wakeAnim.restart() } }
+    Connections { target: ModalState; function onDawnChanged() { bar.rise() } }
     function wakeP(k) { var t = Math.max(0, Math.min(1, (wake - k * 0.18) / 0.55)); return 1 - Math.pow(1 - t, 3) }
 
     // …and the sleep counterpart — the clusters dim right→left under the
     // screensaver's 900ms fade-in (wake runs backwards through the same curve)
-    NumberAnimation { id: sleepAnim; target: bar; property: "wake"; to: 0; duration: Motion.pace(700); easing.type: Easing.InCubic }
+    NumberAnimation { id: sleepAnim; target: bar; property: "wake"; to: 0; duration: Motion.pace(700); easing.type: Easing.InCubic; onFinished: bar.settle() }
     Connections {
         target: IdleState
         function onActiveChanged() {
-            if (!Config.animations) { bar.wake = IdleState.active ? 0 : 1; return }
-            if (IdleState.active) { wakeAnim.stop(); sleepAnim.restart() }
-            else { sleepAnim.stop(); wakeAnim.restart() }
+            if (!IdleState.active) bar.rise()
+            else if (!Config.animations) bar.wake = 0
+            else { wakeAnim.stop(); change.stop(); sleepAnim.restart() }
         }
     }
+    function rise() { change.stop(); sleepAnim.stop(); wakeAnim.stop(); settle(); if (ModalState.dawn === 0) return; if (Config.animations) wakeAnim.start(); else wake = 1 }      // not before the rest is built: with three panes the settings called it sooner, and they came twice
+
+    // ── one line, or three panes of glass (BarPanes.qml): what is there goes, the strip draws up behind the edge of the screen or comes down from
+    // there, and the other one comes. Nothing changes its place while it can be seen ──
+    readonly property bool wanted: twigs && Config.barShape === "panes"
+    property bool panes: false           // what stands there now
+    property real ground: 1              // the strip: 1 in its place, 0 out of sight
+    readonly property int lift: Math.round((1 - ground) * (Theme.barHeight + 9))
+    property bool been: false            // it was all there once: before that the settings are only just being read
+    onWakeChanged: if (wake >= 1) been = true
+    function settle() { panes = wanted; ground = wanted ? 0 : 1 }
+    onWantedChanged: {
+        if (IdleState.active) { if (!sleepAnim.running) settle(); return }
+        if (!been || !Config.animations) { rise(); return }
+        if (ModalState.active !== "") due = true; else swap()
+    }
+    property bool due: false             // chosen in Settings, which covers the bar: it waits until one can see it
+    Timer { interval: Motion.shutDur + Motion.tail; running: bar.due && ModalState.active === "" && !IdleState.active; onTriggered: bar.swap() }
+    function swap() {
+        due = false; if (panes === wanted && !change.running) return
+        wakeAnim.stop(); change.stop(); tipFor = null; PopoverManager.close(); TrayMenuState.close()
+        var back = panes === wanted      // changed one's mind while it was still going
+        going.to = back ? wake : 0; going.duration = back ? 0 : Motion.pace(460); lifting.to = wanted ? 0 : 1
+        early.duration = back ? 0 : Motion.pace(wanted ? 400 : 340); late.duration = back ? 0 : Motion.pace(200); change.start()
+    }
+    ParallelAnimation {
+        id: change
+        SequentialAnimation { PauseAnimation { id: early } NumberAnimation { id: lifting; target: bar; property: "ground"; duration: Motion.pace(380); easing.type: Easing.InOutSine } }
+        SequentialAnimation {
+            NumberAnimation { id: going; target: bar; property: "wake"; easing.type: Easing.InOutSine }
+            ScriptAction { script: bar.panes = lifting.to === 0 }
+            PauseAnimation { id: late }
+            NumberAnimation { target: bar; property: "wake"; to: 1; duration: wakeAnim.duration; easing.type: Easing.OutCubic }
+        }
+    }
+    Loader {
+        id: glassPlace
+        z: -6; active: bar.panes
+        Component.onCompleted: setSource("BarPanes.qml", { bar: bar, tide: tide, breeze: breeze, over: parent, leftSigns: leftCluster, timers: timers, clock: steady, moon: moonWidget, weather: weatherCluster, media: media, rightSigns: rightCluster })
+    }
+    readonly property var glass: glassPlace.item
+    // what stands on a pane is uncovered as the pane spreads
+    component Room: Item { property Item pane: null; x: pane ? pane.x : 0; width: pane ? pane.width : bar.width; height: bar.height; clip: !!pane }
     // the moon glints starlight when the active workspace changes — same
     // language as the hour chime (gold = notification, starlight = travel)
     Connections {
@@ -67,6 +110,12 @@ PanelWindow {
     component Touch: MouseArea {
         id: touch
         property string tip: ""
+        property bool comes: true        // on a pane a sign that comes lights up slowly, as the pane makes room for it
+        readonly property bool there: parent.visible
+        function come() { if (comes && there && bar.panes && Motion.on && bar.wake >= 1) { parent.opacity = 0; coming.restart() } }
+        onThereChanged: come()
+        Component.onCompleted: come()
+        NumberAnimation { id: coming; target: touch.parent; property: "opacity"; to: 1; duration: Motion.pace(420); easing.type: Easing.InQuad }
         property string slider: ""       // instead of a tip the slider that hangs below it (FlyoutManager)
         property color tint: Theme.crystal
         property real strength: 0.38
@@ -75,7 +124,7 @@ PanelWindow {
         signal act()
         signal other()                   // right button
         signal middle()
-        anchors { fill: parent; leftMargin: -wide; rightMargin: -wide; topMargin: -Math.max(0, (Theme.barHeight - parent.height) / 2); bottomMargin: anchors.topMargin }
+        anchors { fill: parent; leftMargin: -wide; rightMargin: -wide; topMargin: -Math.max(0, bar.level - parent.height / 2); bottomMargin: -Math.max(0, bar.paneLow - bar.level - parent.height / 2) }
         hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
         cursorShape: still ? Qt.ArrowCursor : Qt.PointingHandCursor
         onPressed: bar.tipFor = null
@@ -90,7 +139,7 @@ PanelWindow {
 
     // ── tips: one box for all. It comes when the hand has rested on a mark for a moment and then goes with it from mark to mark;
     // it stays inside the screen, and away while something hangs from the bar, until the hand comes back ──
-    readonly property bool hanging: PopoverManager.active !== "" || TrayMenuState.open
+    readonly property bool hanging: PopoverManager.active !== "" || TrayMenuState.open || panes && JournalState.open      // the last one: its branch would lie over the tip
     onHangingChanged: if (hanging) tipFor = null
     property Item tipFor: null
     property bool rested: false
@@ -100,7 +149,8 @@ PanelWindow {
     Rectangle {
         id: tipBox
         property real mid: 0
-        function say() { if (bar.tipFor.tip === "") return; tipText.text = bar.tipFor.tip; mid = bar.pipX(bar.tipFor.parent) }      // it keeps its words while it fades
+        // it keeps its words while it fades. There is room for one line: the lines of a tray program stand side by side
+        function say() { if (bar.tipFor.tip === "") return; tipText.text = bar.tipFor.tip.trim().replace(/\s*\n\s*/g, " · "); mid = bar.pipX(bar.tipFor.parent) }
         visible: opacity > 0
         opacity: bar.rested && bar.tipFor && bar.tipFor.tip !== "" ? 1 : 0
         Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: Theme.durFast } }
@@ -145,15 +195,17 @@ PanelWindow {
             if (bar._lastHour >= 0 && h !== bar._lastHour && Motion.on && !Effects.gamesActive)
                 { moonWidget.glint(Theme.starlight); bar.run(Theme.starlight) }
             bar._lastHour = h
+            interval = 1060 - Date.now() % 1000      // the next one just behind the full second (a timer may strike a little early): left alone it showed a second up to a second late
         }
     }
 
-    // the moon glints gold when a new notification arrives
+    // the moon glints gold when a new notification arrives (not for the old ones that are read back from the disk)
     property int _lastUnread: 0
     Connections {
         target: JournalState
+        Component.onCompleted: bar._lastUnread = JournalState.unread
         function onUnreadChanged() {
-            if (JournalState.unread > bar._lastUnread && Motion.on && !Effects.gamesActive)
+            if (JournalState._ready && JournalState.unread > bar._lastUnread && Motion.on && !Effects.gamesActive)
                 { moonWidget.glint(Theme.gold); bar.run(Theme.gold) }
             bar._lastUnread = JournalState.unread
         }
@@ -206,14 +258,19 @@ PanelWindow {
     readonly property bool twigs: Ornaments.engraved
     readonly property color calm: Painted.ink      // signs at rest; gold: on, rose: needs you
     readonly property color faint: Qt.alpha(calm, 0.42)
+    // the panes hang a little lower than the strip does; the windows stay where they are
+    readonly property int paneTop: panes ? 5 : 0
+    readonly property int paneLow: panes ? 33 : Theme.barHeight
+    readonly property real level: (paneTop + paneLow) / 2       // the middle of the signs
+    function halfOf(l) { return Math.ceil(Math.floor(l) / 2) }      // as Qt's own anchors do it: what is centred stands on whole pixels, or it is not sharp
     Rectangle {
         id: barStrip
         anchors { top: parent.top; left: parent.left; right: parent.right }
         height: Theme.barHeight; color: "transparent"
-        MouseArea { anchors.fill: parent; enabled: PopoverManager.active !== "" || TrayMenuState.open; onClicked: { PopoverManager.close(); TrayMenuState.close() } }     // beside the icons: what hangs from the bar closes
+        MouseArea { width: parent.width; height: bar.paneLow; enabled: PopoverManager.active !== "" || TrayMenuState.open; onClicked: { PopoverManager.close(); TrayMenuState.close() } }     // beside the icons: what hangs from the bar closes
         Rectangle {
-            visible: !bar.twigs
-            anchors.bottom: parent.bottom; width: parent.width; height: 1
+            visible: !bar.twigs && bar.ground > 0
+            y: parent.height - 1 - bar.lift; width: parent.width; height: 1
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.0;  color: Theme.tint(Theme.gold, 0.12) }
@@ -226,7 +283,7 @@ PanelWindow {
     }
     // under the twig: the shadow of the strip's edge, and the edge itself, light where the moon hangs
     Rectangle {
-        visible: bar.twigs; z: -5; y: Theme.barHeight - 1; width: parent.width; height: 9
+        visible: bar.twigs && bar.ground > 0; z: -5; y: Theme.barHeight - 1 - bar.lift; width: parent.width; height: 9
         gradient: Gradient {
             GradientStop { position: 0.0; color: "transparent" }
             GradientStop { position: 0.14; color: Qt.alpha(Painted.sky[0], 0.36) }
@@ -238,7 +295,7 @@ PanelWindow {
         id: rim
         readonly property color pale: Qt.tint(Painted.sky[2], Qt.alpha(Painted.tones[2], 0.45))
         readonly property real near: 260 / Math.max(1, width)       // how far the moon's light reaches
-        visible: bar.twigs; z: -5; y: Theme.barHeight; width: parent.width; height: 1
+        visible: bar.twigs && bar.ground > 0; z: -5; y: Theme.barHeight - bar.lift; width: parent.width; height: 1
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0.0; color: Qt.alpha(rim.pale, 0.10) }
@@ -252,7 +309,8 @@ PanelWindow {
     }
 
     // the twig: out of the moon to both sides, and in from both ends of the bar. Blossoms hang before the moon too. News runs along it as a light.
-    SlowPhase { id: tide; wrap: false; rate: 1; running: bar.twigs && !Effects.gamesActive && !Motion.covered }
+    SlowPhase { id: tide; calm: true; wrap: false; rate: 1; running: bar.twigs && !Effects.gamesActive && !Motion.covered }
+    Timer { interval: 5000; running: Motion.covered && tide.p > 100000; onTriggered: tide.p %= 43000 }      // the shader counts in 32 bits: after some days its steps grew to jerks. Back it goes while nobody sees it, by whole rounds of the petal
     property real gleam: 0
     property color news: Theme.gold
     function run(tint) { news = tint; gleaming.restart() }
@@ -269,6 +327,7 @@ PanelWindow {
         property real flash: bar.gleam
         property real far: bar.width * 0.56
         property real grown: bar.wake
+        property real tip: 9999
         property color shade: Painted.tones[0]
         property color mid: Painted.tones[1]
         property color light: Painted.tones[2]
@@ -277,20 +336,20 @@ PanelWindow {
         property color gold: Theme.gold
         property color ink: bar.calm
         property color news: bar.news
-        visible: bar.twigs; z: -4
+        visible: bar.twigs && !bar.panes; z: -4; opacity: change.running ? bar.wakeP(1) : 1      // with the moon, or one sees where it is cut off behind it
         fragmentShader: Quickshell.shellPath("shaders/bar-twig.frag.qsb")
     }
-    Twig { piece: "mid"; width: 700; height: 70; x: Math.round(bar.width / 2 - 350); root: 0.5 }
-    Twig { piece: "end"; width: 380; height: 60; y: Theme.barHeight - 26 }
-    Twig { piece: "end"; width: 380; height: 60; y: Theme.barHeight - 26; x: bar.width - width; dir: -1 }
+    Twig { piece: "mid"; width: 700; height: 70; x: Math.round(bar.width / 2 - 350); root: 0.5; tip: 290 }
+    Twig { piece: "end"; width: 380; height: 60; y: Theme.barHeight - 26; tip: 338 }
+    Twig { piece: "end"; width: 380; height: 60; y: Theme.barHeight - 26; x: bar.width - width; dir: -1; tip: 338 }
     Twig { piece: "front"; width: 76; height: 56; x: Math.round(bar.width / 2 - 47); y: Theme.barHeight - 12; z: 11; root: 0.5; opacity: bar.wakeP(1) }
     // now and then a petal lets go
     Rectangle {
         readonly property real p: Math.min(1, breeze.p * 11)
         readonly property int turn: Math.floor(tide.p / 43)
         readonly property var spots: [-104, 118, 40 - bar.width / 2, -152, bar.width / 2 - 190, 202, 190 - bar.width / 2, bar.width / 2 - 60]
-        SlowPhase { id: breeze; period: 43000; running: tide.running && Motion.on }
-        visible: bar.twigs && p < 1 && p > 0; z: -3; width: 5.4; height: 3; radius: 1.5; antialiasing: true; color: Painted.tones[2]
+        SlowPhase { id: breeze; calm: true; period: 43000; running: tide.running && Motion.on }
+        visible: bar.twigs && !bar.panes && p < 1 && p > 0; z: -3; width: 5.4; height: 3; radius: 1.5; antialiasing: true; color: Painted.tones[2]
         x: bar.width / 2 + spots[turn % spots.length] - 16 * p + 5 * Math.sin(p * 8); y: Theme.barHeight + 3 + 32 * p * (0.4 + 0.6 * p); rotation: 20 + 260 * p; opacity: Math.min(1, p * 9) * (1 - p) * 1.4
         transform: Scale { origin.y: 1.5; yScale: 0.4 + 0.6 * Math.abs(Math.cos(8 * breeze.p * 11)) }
     }
@@ -312,11 +371,13 @@ PanelWindow {
     component Group: Row { anchors.verticalCenter: parent.verticalCenter; spacing: rightCluster.tight ? 9 : 15 }
 
     // ── left: where you are, what is put away, which programs run ──
-    Row {
+    Room { pane: bar.glass ? bar.glass.leftPane : null; Row {
         id: leftCluster
-        anchors { left: parent.left; leftMargin: 24; verticalCenter: barStrip.verticalCenter }
+        x: bar.panes ? 22 : 24; y: bar.level - bar.halfOf(height)
         readonly property bool tight: bar.width < 1500
         spacing: tight ? 16 : 26
+        component Glide: Transition { enabled: bar.panes && Motion.on && bar.wake >= 1; SmoothedAnimation { properties: "x"; velocity: -1; duration: Motion.pace(420) } }      // together with the end of the pane (BarPanes)
+        move: Glide {}
         opacity: bar.wakeP(0)
         transform: Translate { y: -5 * (1 - bar.wakeP(0)) }
         // ── workspaces of this screen: blossoms on the twig, open where you are, half open where windows are, a bud where nothing is ──
@@ -349,13 +410,15 @@ PanelWindow {
                 x: Math.max(0, i) * spaces.each + 10 - 12; Behavior on x { enabled: Motion.on && bar.wake >= 1; NumberAnimation { duration: Motion.pace(420); easing.type: Easing.InOutCubic } }
             }
             Repeater {
-                model: spaces.all
+                model: ScriptModel { values: spaces.all; objectProp: "id" }      // a new list made every mark anew: they jumped instead of opening and closing
                 Item {
                     id: place
                     required property var modelData
                     required property int index
                     readonly property bool act: modelData.id === spaces.now
-                    readonly property real full: act ? 1 : modelData.windows > 0 ? 0.5 : 0
+                    property bool fresh: bar.panes && Motion.on && bar.wake >= 1      // on a pane a new one opens out of a bud while the others make room
+                    Component.onCompleted: fresh = false
+                    readonly property real full: fresh ? 0 : act ? 1 : modelData.windows > 0 ? 0.5 : 0
                     x: index * spaces.each; width: 20; height: 24
                     Behavior on x { enabled: Motion.on; NumberAnimation { duration: Motion.pace(260); easing.type: Easing.OutCubic } }
                     Loader { anchors.centerIn: parent; sourceComponent: bar.twigs ? bloomMark : moonMark }
@@ -386,18 +449,18 @@ PanelWindow {
                 id: trayRow
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: leftCluster.tight ? 6 : 10
+                move: Glide {}
                 visible: Config.barTray
                 // left-click: if the app already has a window somewhere, jump to it (focus by
                 // address switches to its workspace/monitor). SNI activate() alone lets the app
                 // decide, which often raises nothing visible. No matching window → activate().
                 property var pendingSni: null
                 property Item pendingItem: null
-                function jumpOrActivate(sni, item) { pendingSni = sni; pendingItem = item; trayClients.buf = ""; trayClients.running = true }
+                function jumpOrActivate(sni, item) { pendingSni = sni; pendingItem = item; trayClients.running = true }
                 Process {
                     id: trayClients
                     command: ["hyprctl", "-j", "clients"]
-                    property string buf: ""
-                    stdout: SplitParser { splitMarker: ""; onRead: function(t){ trayClients.buf += t } }
+                    stdout: StdioCollector { id: clientsOut }      // whole: a letter cut in two between pieces came out broken
                     onExited: function() {
                         var sni = trayRow.pendingSni
                         trayRow.pendingSni = null
@@ -410,7 +473,7 @@ PanelWindow {
                         var stop = ["desktop","linux","status","icon","tray","item","application","client"]
                         var fields = [sni.id, sni.title, sni.tooltipTitle]
                         for (var f = 0; f < fields.length; f++) {
-                            if (!fields[f]) continue
+                            if (!fields[f] || /^chrome_status_icon/.test(fields[f])) continue      // every Electron program calls itself so: not the browser's window
                             var low = ("" + fields[f]).toLowerCase()
                             squashedKeys.push(low.replace(/[^a-z0-9]/g, ""))
                             var parts = low.split(/[^a-z0-9]+/)
@@ -418,27 +481,30 @@ PanelWindow {
                                 if (parts[p].length >= 4 && stop.indexOf(parts[p]) < 0 && toks.indexOf(parts[p]) < 0)
                                     toks.push(parts[p])
                         }
-                        var best = null
+                        // the class says whose window it is. A title counts only when it is the name and nothing else: a page
+                        // about Steam is not Steam, and a game of it (steam_app_…) is not either
+                        var best = null, most = 0
+                        function squash(t) { return ("" + (t || "")).toLowerCase().replace(/[^a-z0-9]/g, "") }
                         try {
-                            var cs = JSON.parse(trayClients.buf)
-                            for (var i = 0; i < cs.length && !(best && best.workspace.id > 0); i++) {
+                            var cs = JSON.parse(clientsOut.text)
+                            for (var i = 0; i < cs.length; i++) {
                                 var c = cs[i]
                                 if (!c.mapped || !c.workspace) continue
-                                var hay = ((c.class || "") + " " + (c.initialClass || "") + " " + (c.title || "")).toLowerCase()
-                                var squashedHay = hay.replace(/[^a-z0-9]/g, "")
-                                var squashedCls = (c.class || c.initialClass || "").toLowerCase().replace(/[^a-z0-9]/g, "")
+                                var squashedHay = squash((c.class || "") + " " + (c.initialClass || ""))
+                                var squashedCls = squash(c.class || c.initialClass), squashedTitle = squash(c.title)
                                 var hit = false
                                 for (var k = 0; k < toks.length && !hit; k++)
                                     if (squashedHay.indexOf(toks[k]) >= 0) hit = true
                                 if (!hit && squashedCls.length >= 4)
                                     for (var q = 0; q < squashedKeys.length && !hit; q++)
                                         if (squashedKeys[q].indexOf(squashedCls) >= 0) hit = true
-                                if (hit && (!best || (best.workspace.id <= 0 && c.workspace.id > 0))) best = c
+                                if (/^steam_app_/.test(c.class || "")) hit = false
+                                var rank = hit ? 2 : squashedTitle && squashedKeys.indexOf(squashedTitle) >= 0 ? 1 : 0
+                                if (rank && c.workspace.id > 0) rank += 0.5
+                                if (rank > most) { best = c; most = rank }
                             }
                         } catch(e) {}
-                        trayClients.buf = ""
-                        if (best) Quickshell.execDetached(["hyprctl", "dispatch",
-                                                           "hl.dsp.focus({window=\"address:" + best.address + "\"})"])
+                        if (best) Workspaces.goWindow(best.address)
                         else if (sni.onlyMenu && sni.hasMenu && trayRow.pendingItem) trayRow.pendingItem.openMenu()      // it has nothing else
                         else sni.activate()
                     }
@@ -461,18 +527,25 @@ PanelWindow {
                                 var i = raw.indexOf("?path=")
                                 if (i >= 0) {
                                     var nm = raw.substring(0, i); nm = nm.substring(nm.lastIndexOf("/") + 1)
-                                    return "file://" + raw.substring(i + 6) + "/" + nm
+                                    return Config.fileUrl(raw.substring(i + 6) + "/" + nm)
                                 }
-                                if (raw.indexOf("image://icon/") === 0)
-                                    return Config.iconUrl(raw.substring(13).split("?")[0])
+                                if (raw.indexOf("image://icon/") === 0) {
+                                    var name = raw.substring(13).split("?")[0], url = Config.iconUrl(name)
+                                    return url || name in Config.iconCache ? url : shown      // the file is still being looked for
+                                }
                                 return raw   // a pixmap URL from a native SNI app — use as-is
                             }
+                            // the old picture stays until the new one is there, or the letter would flash in between
+                            property string shown: ""
+                            readonly property bool there: status === Image.Ready || status === Image.Loading && shown !== ""
+                            onStatusChanged: if (status !== Image.Loading) shown = status === Image.Ready ? source : ""
+                            retainWhileLoading: true
                             fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true; asynchronous: true
                             visible: false
                         }
                         // silver like the rest of the bar, until it is pointed at; a red mark on it (something is waiting there) stays red
                         ShaderEffect {
-                            anchors.fill: parent; visible: trayImg.status === Image.Ready
+                            anchors.fill: parent; visible: trayImg.there
                             property var source: trayImg
                             property real own: trayTouch.containsMouse ? 1 : 0
                             Behavior on own { enabled: Motion.on; NumberAnimation { duration: Motion.pace(200) } }
@@ -482,7 +555,7 @@ PanelWindow {
                         // last-resort fallback when the icon truly can't resolve — the app's initial
                         Text { textFormat: Text.PlainText
                             anchors.centerIn: parent
-                            visible: trayImg.status !== Image.Ready
+                            visible: !trayImg.there
                             text: (modelData.tooltipTitle || modelData.title || modelData.id || "?").charAt(0).toUpperCase()
                             color: bar.calm
                             font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); font.weight: Font.Bold
@@ -504,12 +577,13 @@ PanelWindow {
                 }
             }
         }
-    }
+    } }
 
     // ── middle: clock, tonight's moon, weather ──
+    Room { id: midRoom; pane: bar.glass ? bar.glass.midPane : null; z: 10
     Item {
         id: centerCluster
-        anchors { horizontalCenter: parent.horizontalCenter; top: parent.top }
+        x: bar.halfOf(bar.width) - midRoom.x - bar.halfOf(width); y: bar.level - Theme.barHeight / 2
         width: 46 + 2 * 18 + 2 * Math.max(clockLabel.implicitWidth, weatherCluster.visible ? weatherCluster.width : 0); height: Theme.barHeight
         z: 10
         opacity: bar.wakeP(1)
@@ -548,19 +622,19 @@ PanelWindow {
             anchors.centerIn: moonWidget; width: 62; height: 62; z: 50
             source: url; visible: url !== ""; asynchronous: true; smooth: true; mipmap: true; opacity: 0.55
             // the id matters: a bare `visible` in here means the WINDOW's, so the hidden ring kept spinning and redrew the whole bar
-            SlowPhase { id: spin; period: 240000; running: cradle.visible && !Effects.gamesActive && !Motion.covered }
+            SlowPhase { id: spin; calm: true; period: 240000; running: cradle.visible && !Effects.gamesActive && !Motion.covered }
             rotation: -360 * spin.p
         }
         MoonWidget {
             id: moonWidget
-            size: 46
+            size: bar.panes ? 42 : 46
             glow: !Effects.gamesActive       // stop the breathing halo behind fullscreen games
             live: !Motion.covered
             // pulse with the music (persistent low-rate cava; 0 when barPulse off / no audio / games)
             pulse: (Config.barPulse && !Effects.gamesActive) ? LunarConsoleState.barAvgAmp : 0
             anchors.horizontalCenter: parent.horizontalCenter
-            // its middle on the lower edge of the strip; while the bar awakens it comes down from above into its seat
-            y: Theme.barHeight - 23 - 14 * (1 - bar.wakeP(1))
+            // its middle on the lower edge of the strip, or so low in its pane that it does not reach the windows; while the bar awakens it comes down from above into its seat
+            y: (bar.panes ? 27 - 21 - centerCluster.y : Theme.barHeight - 23) - 14 * (1 - bar.wakeP(1))
             z: 100
             Touch { anchors.topMargin: -7; anchors.bottomMargin: 0; tint: Theme.moonstone; strength: 0.24; onAct: bar.call("console"); onOther: bar.call("console") }
         }
@@ -580,12 +654,12 @@ PanelWindow {
         }
     }
 
-    // ── left of the clock: timers, and the sleep timer (a click ends it) ──
-    Row {
+    // ── left of the clock: timers, and the sleep timer (a click ends it). On a pane they never lie over the clock while they come ──
+    Item { width: centerCluster.x + (centerCluster.width - moonWidget.width) / 2 - 18 - clockLabel.width - 8; height: bar.height; clip: bar.panes; Row {
         id: timers
         // no room for the minutes between what stands on the left and the clock: the moons alone say how much is left
-        readonly property bool brief: leftCluster.x + leftCluster.width + 14 > centerCluster.x - 24 - (eggTimer.on ? eggTimer.full + 16 : 0) - (sleepTimer.on ? sleepTimer.full + 16 : 0)
-        anchors { right: centerCluster.left; rightMargin: 24; verticalCenter: barStrip.verticalCenter }
+        readonly property bool brief: (bar.glass ? bar.glass.timersFrom : leftCluster.x + leftCluster.width + 14) > midRoom.x + centerCluster.x - 24 - (eggTimer.on ? eggTimer.full + 16 : 0) - (sleepTimer.on ? sleepTimer.full + 16 : 0)
+        x: bar.panes ? 18 : centerCluster.x - 24 - width; y: bar.level - bar.halfOf(height)      // on the end of the pane that makes room for them
         spacing: 16; opacity: bar.wakeP(1)
         // time that runs out: a moon that wanes, and the minutes
         component Waning: Item {
@@ -594,6 +668,12 @@ PanelWindow {
             property real frac: 0
             property real secs: 0
             property color tone: bar.calm
+            // it keeps its words while it fades: a timer that was ended said "0 s" for a moment
+            property var said: ({ frac: 0, secs: 0 })
+            function say() { if (on) said = { frac: frac, secs: secs } }
+            onOnChanged: Qt.callLater(say)
+            onFracChanged: Qt.callLater(say)
+            onSecsChanged: Qt.callLater(say)
             readonly property real full: 21 + waneText.implicitWidth
             anchors.verticalCenter: parent.verticalCenter
             visible: opacity > 0.01; opacity: on ? 1 : 0
@@ -602,46 +682,49 @@ PanelWindow {
             Row {
                 id: waneRow
                 anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                MoonWidget { anchors.verticalCenter: parent.verticalCenter; size: 15; autoPhase: false; glow: false; phase: 0.5 + 0.5 * (1 - wane.frac) }
-                Text { id: waneText; visible: !timers.brief; textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter; text: wane.secs < 60 ? Math.ceil(wane.secs) + " s" : Math.ceil(wane.secs / 60) + " min"; color: wane.tone; font.family: Theme.fontMono; font.pixelSize: Theme.textSM; font.features: ({ "tnum": 1 }) }
+                MoonWidget { anchors.verticalCenter: parent.verticalCenter; size: 15; autoPhase: false; glow: false; phase: 0.5 + 0.5 * (1 - wane.said.frac) }
+                Text { id: waneText; visible: !timers.brief; textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter; text: wane.said.secs < 60 ? Math.ceil(wane.said.secs) + " s" : Math.ceil(wane.said.secs / 60) + " min"; color: wane.tone; font.family: Theme.fontMono; font.pixelSize: Theme.textSM; font.features: ({ "tnum": 1 }) }
             }
         }
         Waning {
             id: eggTimer
             on: !!AlmanacState.next; frac: AlmanacState.nextFrac; secs: AlmanacState.next ? AlmanacState.left(AlmanacState.next) / 1000 : 0
             tone: AlmanacState.next && AlmanacState.next.kind === "focus" ? Theme.rose : bar.calm
-            Touch { tint: Theme.gold; tip: AlmanacState.next ? AlmanacState.next.label : ""; onAct: bar.call("calendar") }
+            Touch { comes: false; tint: Theme.gold; tip: AlmanacState.next ? AlmanacState.next.label : ""; onAct: bar.call("calendar") }
         }
         Waning {
             id: sleepTimer
             on: SleepTimerState.armed; frac: SleepTimerState.frac; secs: SleepTimerState.remaining; tone: SleepTimerState.action === "poweroff" ? Theme.rose : bar.calm
-            Touch { tint: Theme.rose; tip: Config.t("bar.sleepCancelHint"); onAct: SleepTimerState.cancel() }
+            Touch { comes: false; tint: Theme.rose; tip: Config.t("bar.sleepCancelHint"); onAct: SleepTimerState.cancel() }
         }
-    }
+    } }
 
     // ── what plays, right of the weather ──
     MediaComet {
+        id: media
         anchors.left:           centerCluster.right
         anchors.leftMargin:     26
-        room: rightCluster.x - x - 26
-        anchors.verticalCenter: barStrip.verticalCenter
+        room: (bar.glass ? bar.glass.mediaTo : rightRoom.x + rightCluster.x) - midRoom.x - x - 26
+        y: bar.level - bar.halfOf(height)
         active:     LunarConsoleState.mediaShown
         playing:    LunarConsoleState.mediaPlaying
-        title:      LunarConsoleState.mediaTitle
-        artist:     LunarConsoleState.mediaArtist
+        title:      LunarConsoleState.mediaTitle.replace(/\s*\n\s*/g, " ")      // one line, whatever the player says
+        artist:     LunarConsoleState.mediaArtist.replace(/\s*\n\s*/g, " ")
         progress:   LunarConsoleState.mediaProgress
         ink:        bar.calm
         onCometClicked: bar.call("console")
     }
+    }
 
     // ── right: what happens now | sound and screen | connections | keyboard and batteries | news and the way out ──
-    Row {
+    Room { id: rightRoom; pane: bar.glass ? bar.glass.rightPane : null; Row {
         id: rightCluster
-        anchors { right: parent.right; rightMargin: 24; verticalCenter: barStrip.verticalCenter }
+        anchors { right: parent.right; rightMargin: bar.panes ? 22 : 24 }
+        y: bar.level - bar.halfOf(height)
         property bool tight: bar.width < 1500
         // no room: the least important gives way, one after the other (name of the light effect, speed of the net, numbers and words beside signs)
         property int less: 0
-        readonly property real most: bar.width - 24 - spacing - (centerCluster.x + centerCluster.width / 2 + 23 + (weatherCluster.visible ? 18 + weatherCluster.width : 0))
+        readonly property real most: bar.glass ? bar.glass.most : bar.width - 24 - spacing - (centerCluster.x + centerCluster.width / 2 + 23 + (weatherCluster.visible ? 18 + weatherCluster.width : 0))
         function fit() {
             var gives = [syncPill.nameRoom, Config.barNet ? netPill.width + 15 : 0, devPip.numberRoom, 0], full = width - syncPill.width + syncPill.goal, k = 0
             for (var c = 0; c < chipList.count; c++) if (chipList.itemAt(c)) gives[3] += chipList.itemAt(c).room
@@ -668,14 +751,10 @@ PanelWindow {
                 font.variableAxes: ({ "FILL": 1, "wght": 400, "GRAD": 0, "opsz": 24 }); renderType: Text.CurveRendering
                 color: Theme.rose
                 // gentle breathing pulse while sharing (quiet in games / reduced motion)
-                SequentialAnimation on opacity {
-                    running: sharePip.visible && Motion.on && !Effects.gamesActive
-                    loops: Animation.Infinite
-                    NumberAnimation { to: 0.4; duration: 900; easing.type: Easing.InOutSine }
-                    NumberAnimation { to: 1.0; duration: 900; easing.type: Easing.InOutSine }
-                }
+                SlowPhase { id: sharing; calm: true; period: 1556; running: sharePip.visible && !Effects.gamesActive && !Motion.covered }      // 2 x 900 ms, as fast as Qt ran them at 144 Hz (see MoonWidget)
+                opacity: 1 - 0.6 * sharing.wave
                 anchors.verticalCenter: parent.verticalCenter
-                Touch { tint: Theme.rose; tip: Config.t("bar.tipShare"); onAct: bar.call("overview") }
+                Touch { comes: false; tint: Theme.rose; tip: Config.t("bar.tipShare"); onAct: bar.call("overview") }
             }
             Text { textFormat: Text.PlainText
                 id: recPip
@@ -686,8 +765,8 @@ PanelWindow {
                 Touch { tint: recPip.color; tip: Config.t(LunarConsoleState.recording ? "bar.tipRec" : "bar.tipReplay"); onAct: LunarConsoleState.recording ? LunarConsoleState.toggleRecord() : ReplayState.save() }
             }
             Repeater {
-                model: [ { on: Devices.micOn, cp: "\ue029", tip: "bar.tipMic", who: Devices.micApps },
-                         { on: Devices.camOn, cp: "\ue04b", tip: "bar.tipCam", who: Devices.camApps } ]
+                model: ScriptModel { objectProp: "cp"; values: [ { on: Devices.micOn, cp: "\ue029", tip: "bar.tipMic", who: Devices.micApps },
+                                                                 { on: Devices.camOn, cp: "\ue04b", tip: "bar.tipCam", who: Devices.camApps } ] }      // a new list made both anew: on a pane they lit up again
                 Text { textFormat: Text.PlainText
                     required property var modelData
                     visible: modelData.on
@@ -700,7 +779,7 @@ PanelWindow {
             }
             Repeater {
                 id: chipList
-                model: OrbitState.chips
+                model: ScriptModel { values: OrbitState.chips; objectProp: "id" }
                 Item {
                     id: orbChip
                     readonly property real room: modelData.icon !== "" ? orbText.implicitWidth + 4 : Math.max(0, orbText.implicitWidth - 48)
@@ -873,9 +952,9 @@ PanelWindow {
                 readonly property var dev: Devices.lowest
                 readonly property bool low: !!dev && !dev.charging && dev.pct <= 20
                 readonly property color tone: low ? Theme.rose : bar.calm
-                // what it is: BlueZ says so, the kernel's list is taken for mice
+                // what it is: BlueZ says so, devices.sh names headsets, the rest of the kernel's list is taken for mice
                 readonly property string sign: {
-                    var d = dev && dev.bt ? LunarConsoleState.btDevices.find(function(x) { return (x.name || x.address) === dev.name }) : null, what = d ? d.icon || "" : "mouse"
+                    var d = dev && dev.bt ? LunarConsoleState.btDevices.find(function(x) { return (x.name || x.address) === dev.name }) : null, what = d ? d.icon || "" : dev && dev.kind || "mouse"
                     return /head|audio/.test(what) ? "\uf01f" : /keyboard/.test(what) ? "\ue312" : /gaming/.test(what) ? "\uea28" : /phone/.test(what) ? "\ue324" : "\ue323"
                 }
                 visible: Config.deviceBattery && !!dev
@@ -936,5 +1015,5 @@ PanelWindow {
                 Touch { tint: Theme.rose; tip: Config.t("bar.tipPower"); onAct: bar.call("power") }
             }
         }
-    }
+    } }
 }

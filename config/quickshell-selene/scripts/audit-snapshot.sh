@@ -19,7 +19,7 @@ snap() { # name pid
     printf '%s: rss=%dMB cpu_avg=%s%% up=%ds' "$name" "$((rss / 1024))" "$pcpu" "$etimes"
 }
 
-QS_PID=$(pgrep -x qs | head -1)
+QS_PID=$(qs -c selene list -j 2>/dev/null | jq -r '.[0].pid // empty')      # not by name: after a crash it goes on as "quickshell"
 HL_PID=$(pgrep -x Hyprland | head -1)
 
 printf '%s | %-28s | %s | %s\n' \

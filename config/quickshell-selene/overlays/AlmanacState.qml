@@ -21,19 +21,40 @@ Singleton {
         path: Quickshell.env("HOME") + "/.config/selene/calendar-local.json"
         watchChanges: true; printErrors: false; atomicWrites: true
         onFileChanged: reload()
-        // the lists know an event by its id: one written by hand without (or with that of another) gets its own
-        onLoaded: { try { var l = JSON.parse(text().trim() || "[]"), ids = {}; if (!Array.isArray(l)) throw 0; var good = l.filter(function(e) { return e && Logic.parseDay(e.date) })
-                          good.forEach(function(e) { if (!e.id || ids[e.id]) e.id = st.newId(); ids[e.id] = true }); st.events = good; st.broken = l.length !== good.length } catch (x) { st.broken = true } }
-        onLoadFailed: { st.events = []; st.broken = false }
+        onLoaded: st._read(text())
+        onLoadFailed: error => { if (error === FileViewError.FileNotFound) st._read(""); else st.broken = true }
+        // on a full disk it says "saved" as well: then the old ones are still there
+        onSaved: { there.reload(); st.unsaved = there.text() !== text(); if (!st.unsaved) st.disk = text().trim() }
+        onSaveFailed: st.unsaved = true
     }
-    function _write(l) { if (broken) return false; events = l; evFile.setText(JSON.stringify(l, null, 2) + "\n"); return true }
+    FileView { id: there; path: evFile.path; preload: false; blockAllReads: true; printErrors: false }
+    property bool unsaved: false
+    property string disk: ""               // what lies in the file as far as we know
+    Timer { interval: 10000; repeat: true; running: st.unsaved && !st.broken; onTriggered: st._save() }      // until there is room again
+    // what the file says, and what is not in it yet. The lists know an event by its id; "9:05" is 09:05
+    function _list(l) { return Logic.named(l.filter(function(e) { return e && Logic.parseDay(e.date) }).map(function(e) { if (/^\d:/.test(e.time)) e.time = "0" + e.time; return e }), "title") }
+    function _read(t) {
+        try {
+            t = t.trim() || "[]"; var l = JSON.parse(t); if (!Array.isArray(l)) throw 0
+            var good = _list(l), all = Logic.merge(_list(JSON.parse(disk || "[]")), events, good)
+            unsaved = JSON.stringify(all) !== JSON.stringify(good); events = all; broken = l.length !== good.length; disk = t
+        } catch (x) { broken = true }
+    }
+    function _write(l) { if (broken) return false; events = l; _save(); return true }
+    function _save() {
+        evFile.waitForJob(); there.reload(); var on = there.text().trim(); if (on && on !== disk) _read(on)        // changed from outside, and not read yet
+        if (broken) { unsaved = true; return }
+        var t = JSON.stringify(events, null, 2) + "\n"; evFile.setText(t === evFile.text() ? t + "\n" : t)      // the same words again: it would not even try
+    }
     function newId() { return Date.now().toString(36) + (serial++) }
     // adds the event, or replaces the one with the same id
     function put(e) {
         if (!e.id) e.id = newId()
-        // sooner than its own reminder: remind when it starts
-        var d = Logic.parseDay(e.date), m = Logic.minutes(e.time), now = Date.now()
-        if (d && m >= 0 && e.remind > 0) { var at = d.getTime() + m * 60000; if (at > now && at - e.remind * 60000 <= now) e.remind = 0 }
+        // sooner than its own reminder: remind when it starts. One that repeats does so on this day, and keeps it for the next time
+        var d = Logic.parseDay(e.date), m = Logic.minutes(e.time), now = Date.now(), at = d && m >= 0 && e.remind > 0 ? Logic.moment(d, m) : 0, late = at > now && at - e.remind * 60000 <= now
+        if (late && !e.repeat) e.remind = 0
+        e.late = late && e.repeat ? Logic.dayKey(d) : undefined
+        if (!reminding && e.remind >= 0) { seen = now; save() }       // nobody looked at the clock until now: what is over is not told any more
         var i = events.findIndex(function(x) { return x.id === e.id }), l = events.slice()
         if (i >= 0) l[i] = Object.assign({}, l[i], e); else l.push(e)
         return _write(l)
@@ -64,9 +85,10 @@ Singleton {
             var now = Date.now(), due = Logic.reminders(st.events, st.seen, now)
             st.seen = now
             if (due.length) st.save()
-            due.forEach(function(r) {
-                var min = Math.round((r.at - now) / 60000)
-                st.toast(r.event.title, Math.abs(min) < 1 ? Config.t("almanac.now") : min > 0 ? Config.t("almanac.inTime").replace("%1", st.span(min)) : Config.t("almanac.ago").replace("%1", st.span(-min)), "reminder", null)
+            Logic.gathered(due, now).forEach(function(r) {
+                var min = Math.round((r.at - now) / 60000), say = Math.abs(min) < 1 ? Config.t("almanac.now") : min > 0 ? Config.t("almanac.inTime").replace("%1", st.span(min)) : Config.t("almanac.ago").replace("%1", st.span(-min))
+                if (r.missed) say = min < 0 ? Config.t("almanac.missedLast").replace("%1", r.missed).replace("%2", st.span(-min).replace(/ /g, "\u00a0")) : Config.t(r.missed === 1 ? "almanac.alsoMissedOnce" : "almanac.alsoMissed").replace("%1", say).replace("%2", r.missed)
+                st.toast(r.event.title, say, "reminder", null)
             })
         }
     }
@@ -154,7 +176,7 @@ Singleton {
     property string skyDay: ""
     property var sky: []
     function readSky() {
-        var d = new Date(), k = Logic.dayKey(d); if (k === skyDay) return
+        var d = new Date(), k = Logic.dayKey(d) + " " + SkyData.lat + " " + SkyData.lon; if (k === skyDay) return       // of that day at that place
         skyDay = k; d.setHours(0, 0, 0, 0)
         sky = Logic.skyEvents(d.getTime(), d.getTime() + 420 * 86400000).map(function(e) { e.here = e.kind === "meteors" || seenHere(e); return e })
     }

@@ -24,7 +24,6 @@ layout(std140, binding = 0) uniform buf {
 };
 float fillS(float d) { return clamp(0.5 - d / px, 0.0, 1.0); }
 float lineS(float d, float w) { return clamp(0.5 + (w * 0.5 - abs(d)) / px, 0.0, 1.0) * min(1.0, w / px + 0.25); }
-float dia(vec2 p, vec2 r) { p = abs(p); return (p.x / r.x + p.y / r.y - 1.0) * r.x * r.y / length(r); }
 float star4(vec2 p, vec2 r) { p = abs(p) / r; return (pow(pow(p.x + 1e-4, 0.72) + pow(p.y + 1e-4, 0.72), 1.3889) - 1.0) * min(r.x, r.y) * 0.85; }
 vec4 over(vec4 a, vec3 c, float k) { return vec4(mix(a.rgb, c, k), a.a + (1.0 - a.a) * k); }
 void main() {

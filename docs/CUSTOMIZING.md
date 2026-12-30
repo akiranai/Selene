@@ -88,6 +88,7 @@ cd ~/.config/quickshell/selene/scripts
 python3 build-ui-assets.py        # assets/ui  — seats, frames, gems, guides
 python3 build-decor-assets.py     # assets/decor/selene — rings, divider, sky
 python3 build-switcher-assets.py  # assets/switcher — crystal cards, clouds, sky
+python3 build-dial-assets.py      # assets/ui  — the rings and signs of the launcher's dial
 ```
 
 Layered source art (`.ora`, editable in Krita/GIMP) is written alongside into `art/ora/`.
@@ -97,16 +98,16 @@ The builders reproduce the shipped pixels exactly with the default palette.
 
 ## Decor packs
 
-Ornaments (disc frames, dividers, moon cradle) come from a **decor pack** — a folder
+Ornaments (disc frames, moon cradle) come from a **decor pack** — a folder
 of PNGs. Selene ships one (`selene`). To add your own:
 
 ```
 ~/.config/selene/decor/<your-pack>/
-    disc-frame.png   divider.png   moon-cradle.png   rune-ring.png   sky.png
+    disc-frame.png   moon-cradle.png   rune-ring.png   sky.png
 ```
 
 Any subset works — missing pieces fall back to Selene's procedural drawing. Pick the pack in
-Settings → Appearance. Scan order (last wins): bundled → your `~/.config/selene/decor/<pack>/` →
+Settings → Menus → *Ornaments*. Scan order (last wins): bundled → your `~/.config/selene/decor/<pack>/` →
 palette-themed copies. A pack set to *(none)* uses pure procedural ornaments.
 
 ---
@@ -117,13 +118,13 @@ These aren't generated — replace the files directly:
 
 | What | Where | Notes |
 |---|---|---|
-| Wallpapers | `~/Pictures/Wallpapers/Selene/` | or set per-monitor in Settings → Wallpapers; `we:<id>` = a Wallpaper Engine live wallpaper (per-monitor fps/scale/audio+volume, pointer-interaction/parallax/particles toggles, fullscreen-pause mode, and a per-scene *Wallpaper properties* editor driven by the scene's own knobs) |
-| Surfaces sky | Settings → Surfaces → *Custom skies* (Browse or path) | backdrop behind every menu, lock & screensaver; **overrides** the generated `decor/selene/sky.png`; empty = generated. Stored as `discSky`. |
-| Painted switcher | Settings → Surfaces → *Window switcher* | Painted sky and burning cards (`switcherPainted`), long opening after login (`switcherShow`) |
-| Switcher sky | Settings → Surfaces → *Custom skies* | Alt-Tab panorama, seen when the painted switcher is off; overrides the generated `switcher/switcher-sky.png`; empty = generated. Stored as `switcherSky`. |
-| Behind the menus | Settings → Surfaces → *Behind the menus* | Painted lake with the painted clock, or the earlier nebula and rings (`menuScene`: `lake`, `nebula`); launcher icons in colour or silver (`menuIcons`: `colour`, `silver`) |
-| Lock-screen background | Settings → Lock & Sleep → *Lock screen* | Blossom tree, own picture or nebula (`lockScene`, `lockPicture`) |
-| Life in the blossom tree | Settings → Lock & Sleep → *Lock screen* | Season (`lockSeason`: `turn`, `year`, `blossom`), real weather (`lockWeather`), fireflies with music (`lockFireflies`), rare surprises (`lockSurprises`) |
+| Wallpapers | `~/Pictures/Wallpapers/Selene/` | or set per-monitor in Settings → Wallpaper; `we:<id>` = a Wallpaper Engine live wallpaper (per-monitor fps/scale/audio+volume, pointer-interaction/parallax/particles toggles, fullscreen-pause mode, and a per-scene *Wallpaper properties* editor driven by the scene's own knobs) |
+| Sky of the menus | Settings → Menus → *Your pictures as sky* (Browse or path) | backdrop behind every menu, lock & screensaver; **overrides** the generated `decor/selene/sky.png`; empty = generated. Stored as `discSky`. |
+| Painted switcher | Settings → Menus → *Window switcher* | Painted sky and burning cards (`switcherPainted`), long opening after login (`switcherShow`) |
+| Switcher sky | Settings → Menus → *Your pictures as sky* | Alt-Tab panorama, seen when the painted switcher is off; overrides the generated `switcher/switcher-sky.png`; empty = generated. Stored as `switcherSky`. |
+| Look of the menus | Settings → Menus → *Look* | Painted lake with the painted clock, or the earlier nebula and rings (`menuScene`: `lake`, `nebula`); launcher icons in colour or silver (`menuIcons`: `colour`, `silver`) |
+| Lock-screen background | Settings → Lock and sleep → *Lock screen* | Blossom tree, own picture or nebula (`lockScene`, `lockPicture`) |
+| Life in the blossom tree | Settings → Lock and sleep → *Lock screen* | Season (`lockSeason`: `turn`, `year`, `blossom`), real weather (`lockWeather`), fireflies with music (`lockFireflies`), rare surprises (`lockSurprises`) |
 | Lock-screen chibi | set `lockChibi` in Settings (abs path to a GIF/PNG) | GIFs are exploded to frames automatically; empty = breathing moon |
 | Avatar | `~/.face` | shown on the lock screen / dashboard |
 | Moon face | `assets/painted/moon-relief.png` | slope of the ground (red, green) and its tone (blue); `shaders/lake-moon.frag` lights and colours it live. Colours of its seas and its dark side: Settings → Bar → *Moon* |
@@ -134,8 +135,8 @@ generated default. The **lock sky** is optional — empty, the lock screen & scr
 surfaces sky. Each sky also has a **tint layer** (colour + opacity) to darken/recolour a bright
 image, and a **blur** slider to soften busy photos. Extras: picking an image auto-suggests a
 darkening tint from its brightness (needs imagemagick); **GIFs** animate; thumbnails of your
-wallpaper folder + a "current wallpaper" chip give one-click sources; a **Living sky** toggle adds
-slow breathing + pointer parallax; and the *Nebula over the sky* slider (Fond cosmique) controls
+wallpaper folder + a "current wallpaper" chip give one-click sources; **These pictures move gently** adds
+slow breathing + pointer parallax; and the *Nebula over these pictures* slider controls
 how strongly the procedural clouds/stars composite over your image.
 
 ---
@@ -150,8 +151,8 @@ To override any of them, drop a same-named `.wav` in (one `tick.wav` serves for 
 ~/.config/selene/sounds/open.wav      (etc.)
 ```
 
-User files win over the bundled ones. Chimes are opt-in — enable "UI sounds" in Settings and set the
-volume there. (Playback needs `pw-play`; without it the toggle is inert.)
+User files win over the bundled ones. Chimes are opt-in — switch on "Sounds of Selene" (Settings → Motion and
+sound) and set the volume there. (Playback needs `pw-play`; without it the toggle is inert.)
 
 ---
 
@@ -169,6 +170,7 @@ workspaces belong to which screen is still set in `hyprland.lua`.
 which cycles through them and then **日本語**, Japanese typed with Mozc through fcitx5.
 
 Hyprland owns the actual layout, so it works everywhere, games and the lock screen included.
+With more than one layout the lock screen shows which one is on. There the key leaves out Japanese: a password is typed key by key.
 fcitx5 only adds Japanese. On Hyprland it can't change the compositor's layout and mistranslates
 keys when its own layout differs, so it gets one group per layout, with the same names, plus a
 `ja` group (first layout + Mozc). The script switches both sides together. After you change

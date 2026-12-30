@@ -21,8 +21,6 @@ QtObject {
     // ── choreography ────────────────────────────────────────────────────────
     // beat: delay between staggered siblings (ring orbs, journal rows, clusters)
     readonly property int beat: !on ? 0 : Math.round(60 / _spd)
-    // reveal(i): PauseAnimation/delay for the i-th sibling of a staggered group
-    function reveal(i) { return on ? Math.round(i * beat) : 0 }
 
     // motionFeel: 0 = snappy (shorter), 1 = smooth (longer); 0.5 reproduces the base timings.
     readonly property real _feel: 0.6 + 0.8 * Config.motionFeel
@@ -62,9 +60,11 @@ QtObject {
     // One slow heartbeat for motion that never stops (see SlowPhase). All windows step on
     // the same tick, 36 times a second: a whole fraction of 144 Hz, so the steps stay even.
     signal ambientTick(real dt)
-    // the desktop is hidden (lock or screensaver, set by shell.qml): the bar holds still
+    signal calmTick(real dt)          // the same, but no quicker than at rest: for the bar, which lies under the menus
+    property real _calm: 0
+    // the desktop is hidden (lock or screensaver, set by Later.qml): the bar holds still
     property bool covered: false
-    property int  ambientMs: 27      // shell.qml slows this on battery
+    property int  ambientMs: 27      // Later.qml slows this on battery
     // a painted menu is open: twice as many steps, so the clockwork runs smoothly (not on battery)
     readonly property bool menuOpen: !light && !covered && Config.menuScene !== "nebula" && ModalState.active !== ""        // (also during a swap)
     property int  menuMs: 13
@@ -77,6 +77,7 @@ QtObject {
             _last = now
             if (dt > 0 && dt < 0.1 && menuOpen) { clockTurn = (clockTurn + dt * 0.045) % (2 * Math.PI); clockTime = (clockTime + dt) % 7200 }
             if (dt > 0) ambientTick(Math.min(dt, 0.1))   // clamp resume and clock jumps
+            if (dt > 0) { _calm += dt; if (_calm > (ambientMs - 6) / 1000) { calmTick(Math.min(_calm, 0.1)); _calm = 0 } }
         }
     }
 

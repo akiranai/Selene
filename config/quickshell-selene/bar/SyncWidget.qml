@@ -1,6 +1,5 @@
 import "."
 import ".."   // shell-root module — resolves the singletons from any subdir
-import Quickshell
 import QtQuick
 
 // SeleneSync pill — live RGB-lighting state from the selenesync.sock bridge
@@ -34,7 +33,7 @@ Rectangle {
         // gem — slow hue waltz while playing, dim ember when paused
         Rectangle {
             id: gem
-            SlowPhase { id: hue; period: 12000; running: pill.active && SeleneSyncState.playing && !Motion.covered }
+            SlowPhase { id: hue; calm: true; period: 12000; running: pill.active && SeleneSyncState.playing && !Motion.covered }
             width: 7; height: 7; radius: 3.5
             anchors.verticalCenter: parent.verticalCenter
             color: SeleneSyncState.playing ? Qt.hsla(hue.p, 0.75, 0.62, 1) : Theme.tint(Theme.gold, 0.5)

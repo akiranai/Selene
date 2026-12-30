@@ -310,7 +310,8 @@ Item {
                 function at(x) { rl.set((x + anchors.leftMargin) / Math.max(1, track.width)) }
                 onPressed: function(e) { night.host.focusKeys(); at(e.x) }
                 onPositionChanged: function(e) { if (pressed) at(e.x) }
-                onWheel: function(e) { rl.set(rl.value + (e.angleDelta.y > 0 ? 0.02 : -0.02)) }
+                property int rolled: 0      // a wheel sends 120 for each notch, two fingers on a touchpad many small ones
+                onWheel: function(e) { rolled += e.angleDelta.y; var n = Math.trunc(rolled / 60); rolled -= n * 60; if (n) rl.set(rl.value + n / 100) }
             }
         }
     }

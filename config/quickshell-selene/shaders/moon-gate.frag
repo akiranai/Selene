@@ -3,7 +3,7 @@
 // Bake: qsb --glsl "100es,120,150" --hlsl 50 --msl 12 -O -o moon-gate.frag.qsb moon-gate.frag
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
-layout(binding = 1) uniform sampler2D clouds;     // grey painting on black
+layout(binding = 1) uniform sampler2D clouds;     // painted banks of cloud, see bank()
 layout(binding = 2) uniform sampler2D hills;      // the tree grown round the ring (r tone, g blossom, b stone, a alpha; neither: wood), or a branch from above
 layout(binding = 3) uniform sampler2D moonTex;    // grey painting on black
 layout(binding = 4) uniform sampler2D farHills;   // grey painting with real alpha
@@ -11,6 +11,7 @@ layout(binding = 5) uniform sampler2D airs;      // the soft things in the air, 
 layout(binding = 6) uniform sampler2D bankL;     // a painted bank of water lilies for the left corner: r root of the tone, g leaf, b flower (g and b together: its heart)
 layout(binding = 7) uniform sampler2D bankR;     // and one for the right corner
 layout(binding = 8) uniform sampler2D lotus;     // two standing lotus plants side by side: r root of the tone, g flower, b its coloured tips, a alpha
+layout(binding = 9) uniform sampler2D forms;     // small, belongs to the clouds: how they change, see bank()
 layout(std140, binding = 0) uniform buf {
     mat4  qt_Matrix;
     float qt_Opacity;
@@ -86,6 +87,7 @@ float stars(vec2 q, float cell, float keep, float size, float seed) {
 }
 
 const float AIR_H = 0.79;                                    // how far down the soft things reach
+float past = 1.0, moonFree = 1.0;                            // how much moonlight comes past the clouds to this place; how much of the moon itself they leave free
 vec4 soft(vec2 p, float k) { return texture(airs, vec2(p.x * res.y / res.x, (clamp(p.y / AIR_H, 0.004, 0.996) + k) / 3.0)); }
 
 // sky, stars and moon, shared by the three places. rise: how low the haze sits
@@ -104,7 +106,7 @@ vec3 sky(vec2 p, float hz, vec4 far) {
     }
     // moonlight in the air
     float o = max(r - 1.0, 0.0);
-    c += (light.rgb * 0.30 * exp(-o * 2.6) + mix(haze.rgb, light.rgb, 0.35) * 0.26 * exp(-o * 0.55)) * pow1;
+    c += (light.rgb * 0.30 * exp(-o * 2.6) + mix(haze.rgb, light.rgb, 0.35) * 0.26 * exp(-o * 0.55)) * pow1 * (0.40 + 0.60 * past);
     // the moon
     if (r < 1.03) {
         vec2 q = dm / moonR; float z = sqrt(max(1.0 - r * r, 0.0)), an = phase * TAU, cs = cos(0.34), sn = sin(0.34);
@@ -119,12 +121,52 @@ vec3 sky(vec2 p, float hz, vec4 far) {
     }
     return c;
 }
-const float HZ0 = 0.65;                                      // a bank that ends above the horizon melts away below
-vec3 bank(vec3 c, vec2 p, float hz, float wide, float tall, float sp, float str, vec2 wb) {      // painted clouds standing on hz; wb: their billows slowly turn over
-    float asp = res.x / res.y, u = abs(fract((p.x / wide + 0.15 + time * sp) * 0.5) * 2.0 - 1.0), v = 1.0 - (hz - p.y) / tall; if (v < 0.0 || v > 1.0) return c;
-    float t = texture(clouds, clamp(vec2(u, v * 0.98) + wb, vec2(0.004), vec2(0.996)), 1.0).r, a = smoothstep(0.03, 0.40, t) * smoothstep(0.0, 0.18, v) * str * (1.0 - 0.6 * smoothstep(0.45, 1.0, v)) * (hz < HZ0 ? smoothstep(1.0, 0.62, v) : 1.0) * (spray.z > 0.0 ? 1.0 : 1.0 - 0.80 * exp(-pow((p.x - moonAt.x * asp) / 0.13, 2.0))), near = exp(-abs(p.x - moonAt.x * asp) * 1.5);
-    vec3 k = mix(shade.rgb, mid.rgb, smoothstep(0.05, 0.55, t)); k = mix(k, light.rgb, smoothstep(0.45, 1.0, t) * (0.12 + 0.5 * near)); return mix(c, mix(k, skyLow.rgb + haze.rgb * 0.2, 0.2), a);
+// The clouds: painted banks (cloud-banks.png, scripts/build-cloud-banks.py) that follow each other on one wind. They are painted without a light of their own;
+// r, g: which way a stroke faces, b: how thick the cloud is, a: tone of the brush (from the half up). The moon lights them here.
+// And a cloud is no picture that travels. Every bank was painted twice, the same cloud a while later (lower half), and at every place the two take turns: the young one comes up from inside, its light crowns
+// first, its strokes swell outwards, it gets old and the next one covers it. Both are bent to the one shape the cloud has at that moment, on its way from the first painting to the second and back: a new
+// tower grows out of the shoulder, and there is never a second outline. How they are bent, where they swell and when a place has its turn stands in cloud-forms.png (forms), see build-cloud-banks.py.
+// All of it hangs on `time` alone: when that stands still, the clouds stand still.
+const float TURN = 34.0, SWELL = 2.2;                                        // seconds until a painting comes back; how fast it swells, pixels of the painting a second
+float mirror = 0.0, rows = 0.0;                                              // 1 while the water asks: a softer picture without fine rims; how many rows of dots the picture really has (0: as many as the scene)
+vec2 sheet_(vec2 q, float i, float n) { q = clamp(q, 0.004, 0.996); return n < 0.5 ? vec2(q.x, (mod(i, 3.0) + q.y) * 0.25) : vec2((mod(i, 2.0) + q.x) * 0.5, 0.75 + (mod(floor(i * 0.5), 2.0) + q.y) * 0.125); }      // where bank i lies in the picture
+vec4 painting(vec2 q, float second, float lod) { vec4 h = textureLod(clouds, vec2(q.x, (q.y + second) * 0.5), lod); return vec4(h.rg / h.a * 2.0 - 1.0, h.b / h.a, h.a * 2.0 - 1.0); }
+vec4 bank(vec2 p, float foot, float slot, float size, float sp, float n, vec4 turn, float far) {      // its colour, and how much of the sky it hides. n 0: the high heaps, 1: the small ones near the horizon
+    if (p.y >= foot || p.y <= foot - (n < 0.5 ? 0.4 : 0.2) * size) return vec4(0.0);
+    float asp = res.x / res.y, X = p.x + time * sp + n * 7.0, i = floor(X / slot), r1 = h1(vec2(i, 3.0 + n)), r2 = h1(vec2(i, 17.0 + n)); vec2 dots = n < 0.5 ? vec2(2048.0, 576.0) : vec2(1024.0, 288.0), cut = dots / 1440.0, sz = cut * size * (0.84 + 0.16 * r2);      // cut: as large as they were painted, in heights
+    vec2 u = vec2(X - i * slot - (slot - sz.x) * r1, p.y - foot + sz.y) / sz; if (u.x <= 0.0 || u.x >= 1.0 || u.y <= 0.0 || u.y >= 1.0) return vec4(0.0);
+    float flip = r2 < 0.5 ? -1.0 : 1.0, still = smoothstep(0.0, 0.12, u.x) * smoothstep(1.0, 0.88, u.x) * smoothstep(0.0, 0.22, u.y) * smoothstep(1.0, 0.72, u.y) * (1.0 - 0.45 * n); u.x += (1.0 - u.y) * (0.5 - p.x / asp) * 0.10 / cut.x; vec2 q = clamp(vec2(flip > 0.0 ? u.x : 1.0 - u.x, u.y) + turn.xy * vec2(flip, 1.0) * still / cut, 0.004, 0.996);      // the wind is stronger above: on its way over the sky the cloud leans forward more and more
+    float foot_ = (1.0 - q.y) * sz.y;      // the foot of a cloud stays flat
+    vec2 at = sheet_(q, i, n); at.y = min(at.y, 0.998); vec4 f = textureLod(forms, at * vec2(1.0, 0.5), 0.0); if (f.a < 0.506) return vec4(0.0);      // here is never any cloud: more than a third of the picture
+    vec4 g = textureLod(forms, at * vec2(1.0, 0.5) + vec2(0.0, 0.5), 0.0); f.rgb /= f.a; g.rgb /= g.a; float late = f.a * 2.0 - 1.0;
+    vec2 by = (f.rg * 2.0 - 1.0) * 128.0 / dots, grow = (vec2(f.b, g.b) * 2.0 - 1.0) * 32.0 / dots, go = (g.rg * 2.0 - 1.0) * SWELL * TURN / dots;
+    float c = time / TURN + late + r1 * 5.0, lod = max(0.0, log2(cut.x * 1440.0 / (sz.x * (rows > 0.0 ? rows : res.y)))) + 3.2 * mirror; vec2 age = fract(vec2(c, c + 0.5)); float s = abs(2.0 * age.x - 1.0); s = mix(s, s * s * (3.0 - 2.0 * s), 0.5);      // s: how far the cloud has the shape of the second painting; the one in front is always close to its own
+    float w = time * 0.13 + late * 6.5 + r1 * 40.0; q -= grow * (0.5 + 0.33 * sin(w) + 0.17 * sin(w * 0.618 + 2.0 + r2 * 9.0));      // and every turret swells and sinks in its own time, never the same way twice
+    at = sheet_(q + by * (s - 0.5), i, n); at.y = min(at.y, 0.998); float between = textureLod(forms, at * vec2(1.0, 0.5) + vec2(0.0, 0.5), 0.0).a * 2.0 - 1.0;      // drawn for the shape half way: looked for where it lies now
+    vec2 qa = q + by * s - go * (age.x - 0.45), qb = q - by * (1.0 - s) - go * (age.y - 0.45); vec4 A = painting(sheet_(qa, i, n), 0.0, lod), B = painting(sheet_(qb, i, n), 1.0, lod); if (max(A.z, B.z) < 0.12) return vec4(0.0);
+    vec4 C = A, D = B; if (mirror < 0.5) { C = painting(sheet_(qa, i, n), 0.0, lod + 3.6 - 0.6 * n); D = painting(sheet_(qb, i, n), 1.0, lod + 3.6 - 0.6 * n); }      // the water shows them soft enough already
+    if (age.x > 0.5) { vec4 h_ = A; A = B; B = h_; h_ = C; C = D; D = h_; age = age.yx; }      // from here on A is the young one, B the old one; C and D the same two seen with half closed eyes: only their crowns and hollows
+    float za = A.z, zb = B.z, born = 1.08 - 1.10 * clamp(age.x / 0.40, 0.0, 1.0), gone = 1.10 * clamp((age.y - 0.60) / 0.39, 0.0, 1.0) - 0.02;      // what little is left between their outlines: there the rim of the cloud walks from the one to the other, always firm, nothing fades
+    A.z *= max(smoothstep(born - 0.05, born + 0.02, between), smoothstep(0.55, 0.88, zb)); B.z *= max(smoothstep(gone - 0.05, gone + 0.02, between), smoothstep(0.55, 0.88, za));
+    vec4 L = mix(D, C, smoothstep(0.0, 0.5, age.x)); A.xyw += (L - C).xyw; B.xyw += (L - D).xyw;      // the large light and shadow wander slowly from the one painting to the other and are the same in both: where the young one comes up only the strokes change, no hollow turns bright at once
+    float dome = 0.55 * C.w + 0.45 * (1.0 - dot(C.xy, C.xy)), over_ = max(smoothstep(-0.10 + 0.05 * n, 0.10 - 0.05 * n, dome - mix(1.12, -0.12, smoothstep(0.02, 0.50, age.x))) * smoothstep(0.30, 0.42, A.z), smoothstep(0.64, 0.42, B.z) * smoothstep(0.0, 0.12, A.z - B.z));
+    vec4 h = mix(B, A, over_); vec2 dir = h.xy * vec2(flip, 1.0); float v = max(A.z, B.z), t = mix(h.w + 0.06 * mix(1.0 - 2.0 * age.y, 1.0 - 2.0 * age.x, over_), 0.45, 0.5 * mirror);
+    float worn = turn.z, a = smoothstep(0.13 + 0.22 * worn, mix(0.34, 0.88, max(worn, 0.6 * mirror)), v + (t - 0.55) * 0.35 * worn * smoothstep(0.96, 0.70, v)); if (a <= 0.0) return vec4(0.0);
+    float in_ = clamp((v - 0.35) / 0.60 - 0.35 * worn * smoothstep(0.97, 0.80, v), 0.0, 1.0), low = smoothstep(0.125, 0.015, foot_);      // 0 at the edge, 1 where nothing shines through any more; low: the foot, all haze
+    vec2 to = vec2(moonAt.x * asp, moonAt.y) + moonR * 0.40 * sin(phase * TAU) * vec2(0.94, -0.33) - p; float d = length(to), o = max(d - moonR * 0.8, 0.0) * 0.14 / moonR, near = exp(-o * 7.0), full = 0.5 - 0.5 * cos(phase * TAU), shines = smoothstep(0.0, 0.12, full), wide = mix(0.45, exp(-o * 1.6), shines), lamp_ = 0.35 + 0.65 * full, face = dot(dir, mix(vec2(0.0, -1.0), to / (d + 0.05), shines)), disc = smoothstep(1.35, 0.65, d / moonR);
+    float few = n * smoothstep(0.12, 0.08, moonR) * (1.0 - mirror); t = mix(t, clamp(0.46 + (t - 0.58) * 1.8, 0.0, 1.0), few * (0.35 + 0.65 * smoothstep(0.10, 0.50, near)));      // in the stone ring the moon is small and the air bright: there the small clouds need stronger tones, or they are one flat blue
+    if (face < 0.0) face *= 0.25 + 0.75 * in_;                                                                    // no dark line along an edge that looks away
+    float lit = t + 0.36 * face * (0.45 + 0.55 * wide), sees = mix(smoothstep(-0.35, 0.75, face), 1.0, disc);     // sees: turned towards the moon; right before it every edge is
+    vec3 k = mix(shade.rgb * 1.1, mix(mid.rgb, haze.rgb, 0.30) * (0.62 + 0.12 * wide), smoothstep(0.18, 0.80, lit)); k = mix(k, mix(haze.rgb, light.rgb, 0.40), smoothstep(0.58, 1.10, lit) * (0.13 + 0.42 * wide) * lamp_);
+    k = mix(k, mix(shade.rgb, mid.rgb, mix(0.62, 0.88, few) * smoothstep(0.30, 0.95, t)), mix(0.74, 0.60, few) * near * shines);      // right before the moon it is the dark side that one sees (shines: at new moon there is no such side, no edge glows, and the light comes from the stars above)
+    float edge = (1.0 - in_) * (1.0 - low); vec3 gold = mix(light.rgb, warm.rgb, 0.20);
+    k = mix(k, mix(haze.rgb, light.rgb, 0.45), clamp(edge * (0.85 * near * sees + 0.10 * wide * wide), 0.0, 1.0) * lamp_ * shines * (1.0 - 0.6 * mirror)); k = mix(k, gold, clamp(edge * edge * edge * (1.7 * near * sees * sees + 0.05 * wide * wide) + edge * disc * 0.45, 0.0, 1.0) * lamp_ * shines * (1.0 - 0.8 * mirror));
+    k += (light.rgb * 0.30 * exp(-o * 2.6) + mix(haze.rgb, light.rgb, 0.35) * 0.26 * exp(-o * 0.55)) * 0.24 * lamp_ * shines * past;       // the lit air is before it too
+    return vec4(mix(k, skyLow.rgb + haze.rgb * (0.20 + 0.25 * far), max(low * 0.40, far * (1.0 - 0.8 * near))), a * (1.0 - low * (0.55 * smoothstep(1.0, 1.6, d / moonR) + 0.38 * (1.0 - in_))));
 }
+vec4 changing(vec2 p) { return soft(vec2(p.x + fract(time * 8.0) * 0.125 * 0.0062, p.y), 1.0); }      // the small sheet is drawn 8 times a second: in between it drifts along
+vec4 heaps(vec2 p, vec4 turn) { return bank(p, spray.z > 0.0 ? 0.575 : 0.545, 2.75, 1.0, 0.0050, 0.0, turn, 0.0); }         // the high ones, far behind the mountains. With the gate a little higher: else their flat feet lie just on the upper rim of the moon in the ring, and it looks cut off
+vec4 shoals(vec2 p, vec4 turn) { return bank(p, 0.700, 1.35, 1.0, 0.0074, 1.0, turn, 0.25); }       // the small ones before them, close to the horizon
 vec3 ridge(vec3 c, vec2 p, float hz, float x0, float wide, float tall, float fog) {
     float u = (p.x - x0) / wide, v = 1.0 - (hz - p.y) / tall; if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) return c;
     vec4 h = texture(farHills, vec2(u, v)); float t = h.a > 0.02 ? h.r / h.a : 0.0, a = h.a * smoothstep(0.0, 0.1, u) * smoothstep(1.0, 0.9, u);
@@ -161,14 +203,13 @@ vec2 sway(vec2 u) {
 }
 bool in01(vec2 u) { return u.x > 0.0 && u.x < 1.0 && u.y > 0.0 && u.y < 1.0; }
 float solid(sampler2D t, vec2 u, float lod) { return in01(u) ? textureLod(t, u, lod).a : 0.0; }
-float lamp() { return 0.35 + 0.65 * (0.5 - 0.5 * cos(phase * TAU)); }
+float lamp() { return (0.35 + 0.65 * (0.5 - 0.5 * cos(phase * TAU))) * (0.60 + 0.40 * moonFree); }
 
 vec3 back(vec2 p) {                                          // everything behind the gate
-    float asp = res.x / res.y; vec4 far = soft(p, 0.0), turn = soft(p, 1.0), low = soft(p, 2.0); vec3 c = sky(p, 0.74, far);
-    c += auroraA.rgb * far.b + auroraB.rgb * far.a;          // northern light
-    c = bank(c, p, 0.60, 2.3, 0.24, 0.0022, 0.50, turn.rg);
+    float asp = res.x / res.y; vec4 far = soft(p, 0.0), turn = changing(p), low = soft(p, 2.0), b; past = turn.w; b = heaps(p, turn); vec3 c = b.rgb;
+    if (b.a < 0.997) { c = sky(p, 0.74, far) + auroraA.rgb * far.b + auroraB.rgb * far.a; c = mix(c, b.rgb, b.a); }      // nothing of sky, moon and northern light to be seen through a thick cloud
     c = ridge(c, p, 0.690, -0.10, 1.15 * max(1.0, asp / 1.9), 0.205, 0.52); c = ridge(c, vec2(asp - p.x, p.y), 0.695, -0.16, 0.92 * max(1.0, asp / 1.9), 0.150, 0.30);
-    c = bank(c, p, 0.715, 1.6, 0.135, 0.0046, 0.72, turn.ba);
+    b = shoals(p, turn); c = mix(c, b.rgb, b.a);
     c = mix(c, haze.rgb * 0.8 + light.rgb * 0.14, 0.62 * exp(-pow((p.y - 0.655) / 0.045, 2.0)) * (0.45 + 0.8 * low.r));
     float veil = max(air.x, mood.w);
     if (veil > 0.0) { float cl = low.g; c = mix(c, mix(shade.rgb, haze.rgb, 0.14 + 0.28 * cl), veil * (0.42 + 0.35 * smoothstep(0.35, 0.75, cl)) * smoothstep(0.72, 0.1, p.y)); }
@@ -181,7 +222,7 @@ vec3 front(vec3 c, vec2 p, float mir) {
     vec2 to = normalize(m - p), u0 = treeUV(p), u = sway(u0);
     // moonlight pours through the ring and is cut by the stone and the branches
     if (mir < 0.5 && md < 1.1) {
-        float op = soft(p, 2.0).a; c += mix(haze.rgb, light.rgb, 0.45) * pow(op, 2.4) * exp(-md * 2.6) * lamp() * 0.30 * smoothstep(0.9, 1.7, md / moonR) * smoothstep(1.1, 0.5, md) * smoothstep(BASE - 0.02, HZ, p.y);
+        float op = soft(p, 2.0).a * past; c += mix(haze.rgb, light.rgb, 0.45) * pow(op, 2.4) * exp(-md * 2.6) * lamp() * 0.30 * smoothstep(0.9, 1.7, md / moonR) * smoothstep(1.1, 0.5, md) * smoothstep(BASE - 0.02, HZ, p.y);
     }
     if (in01(u)) {
         vec4 h = texture(hills, u); float al = max(h.a, 0.02), t = clamp(h.r, 0.0, 1.0), bl = h.g, th = 0.4, a = h.a, rock = spray.z > 0.0 ? 0.0 : h.b;
@@ -232,13 +273,21 @@ vec3 lilies(vec3 c, vec2 p, sampler2D tex, vec2 at, float wide) {
     }
     if (cold > 0.0) {     // winter: hoar frost on rims and veins, a little snow dust where the wind has left it
         float drift = vn(g * vec2(2.6, 1.6) + 11.0), grain = vn(g * vec2(34.0, 19.0)) * 0.6 + vn(g * vec2(70.0, 40.0)) * 0.4;
-        float rime = smoothstep(0.02, 0.30, vein) * (0.62 + 0.38 * drift) + 0.40 * smoothstep(0.44, 0.80, grain) * smoothstep(0.40, 0.80, drift + 0.25 * (t - 0.4));
+        float rime = smoothstep(0.02, 0.30, vein) * (0.62 + 0.38 * drift) + 0.40 * mix(0.24, smoothstep(0.44, 0.80, grain), smoothstep(0.28, 0.58, d)) * smoothstep(0.40, 0.80, drift + 0.25 * (t - 0.4));      // far away the grains are too fine to see: an even dust
         lf = mix(lf, mix(lf, vec3(dot(lf, vec3(0.3, 0.5, 0.2))), 0.22) * vec3(0.92, 0.96, 1.04), cold); lf = mix(lf, mix(light.rgb, vec3(0.92, 0.97, 1.0), 0.6) * (0.36 + 0.52 * shine), cold * clamp(rime, 0.0, 1.0) * 0.72);
     }
     vec3 pet = mix(mix(mid.rgb, haze.rgb, 0.45) * 0.55, mix(light.rgb, vec3(1.0), 0.45), smoothstep(0.02, 0.98, t * t * (0.80 + 0.20 * t))); pet *= mix(mix(mid.rgb, light.rgb, 0.66) * 0.92, vec3(1.0), clamp(shine * 1.25 - 0.55, 0.0, 1.0)); float heart = smoothstep(0.45, 0.90, min(h.g, h.b)); pet = mix(pet, warm.rgb * (0.70 + 0.30 * t), heart * 0.85);
-    vec3 plant = mix(lf, pet, smoothstep(0.25, 0.75, h.b)); plant += mix(haze.rgb, light.rgb, 0.6) * textureLod(tex, u, 4.0).b * 0.05;
+    vec3 plant = mix(lf, pet, smoothstep(0.25, 0.75, h.b / m)); plant += mix(haze.rgb, light.rgb, 0.6) * textureLod(tex, u, 4.0).b * 0.05;
     plant = mix(plant, c * 0.92 + haze.rgb * 0.045, far * 0.74);                       // far ones sink into the haze over the water
     return mix(w, plant, smoothstep(0.08, 0.62, m) * top_);
+}
+// Mist lies on the open lake where the far leaves end: long low sheets that drift, tear and close again, never quite gone. Its shape comes from the small sheet of the soft things.
+vec3 mist(vec3 c, vec2 p) {
+    float asp = res.x / res.y, d = (p.y - HZ) / (1.0 - HZ); if (d > 0.46) return c;
+    float here = max(smoothstep(1.02, 0.42, (asp - p.x) / max(banks.y, 0.001)), 0.75 * smoothstep(0.78, 0.20, p.x / max(banks.x, 0.001))); if (here < 0.004) return c;
+    float n = 0.58 * soft(p, 2.0).r + 0.42 * soft(vec2(0.35 * asp + 0.55 * p.x, 0.10 + 1.9 * (p.y - HZ)), 2.0).r;
+    float lie = smoothstep(0.46, 0.14, d + 0.30 * (0.5 - n)) * smoothstep(0.0, 0.09, d);
+    return mix(c, mix(haze.rgb, light.rgb, 0.18) * (0.62 + 0.50 * n), here * lie * (0.42 + 0.34 * smoothstep(0.28, 0.66, n)));
 }
 // Tall lotus in the corners, close to the eye: dark against the lake, silver where the moon meets a rim. Their feet are below the picture.
 vec3 tall(vec3 c, vec2 p, float mid_, float high, float n) {
@@ -268,9 +317,9 @@ vec3 adrift(vec3 c, vec2 p) {
     return c;
 }
 void main() {
-    float asp = res.x / res.y; vec2 p = vec2(qt_TexCoord0.x * asp, qt_TexCoord0.y), m = vec2(moonAt.x * asp, moonAt.y); vec3 c, glow; float here; nights(p, m, asp, HZ, glow, here);
+    float asp = res.x / res.y; vec2 p = vec2(qt_TexCoord0.x * asp, qt_TexCoord0.y), m = vec2(moonAt.x * asp, moonAt.y); vec3 c, glow; float here; rows = 1.0 / max(abs(dFdy(qt_TexCoord0.y)), 1e-6); nights(p, m, asp, HZ, glow, here);
     if (here <= 0.0) { fragColor = vec4(glow, 0.0) * qt_Opacity; return; }
-    float cx = gx * asp;
+    moonFree = soft(vec2(m.x, 0.76), 1.0).w; float cx = gx * asp;
     if (p.y < HZ) c = back(p);
     else {
         float d = (p.y - HZ) / (1.0 - HZ), dep = 1.0 / (d + 0.10); vec2 g = vec2((p.x - asp * 0.5) * dep * 0.7, dep * 2.0);
@@ -278,7 +327,7 @@ void main() {
         vec2 s = vec2(p.x - cx, (p.y - BASE + 0.004) * 3.6); float rs = length(s * vec2(0.86, 1.0)), ring = 0.0;      // rings go out from the islet
         for (int i = 0; i < 4; i++) { float f = fract(time / 13.0 + float(i) / 4.0), rr = 0.235 + 0.50 * f; ring += exp(-pow((rs - rr) / (0.007 + 0.010 * f), 2.0)) * (1.0 - f) * (1.0 - f) * smoothstep(0.0, 0.12, f); }
         vec2 q = vec2(p.x + wv * 0.018 * (0.25 + d), HZ - (p.y - HZ) * 1.35 + wv * 0.070 * (0.12 + d) + ring * 0.012); q.y = min(q.y, HZ - 0.002);
-        c = back(q); float br = dot(c, vec3(0.3, 0.5, 0.2)); c = mix(c, mix(haze.rgb, light.rgb, 0.45) * br * 1.15, 0.75 * smoothstep(0.20, 0.55, br));   // the moon in the water takes the colour of the water
+        mirror = 1.0; c = back(q); float br = dot(c, vec3(0.3, 0.5, 0.2)); c = mix(c, mix(haze.rgb, light.rgb, 0.45) * br * 1.15, 0.75 * smoothstep(0.20, 0.55, br));   // the moon in the water takes the colour of the water
         c = mix(mix(shade.rgb, skyTop.rgb, 0.5), c, mix(0.90, 0.52, d));
         // the moon on the water: a broken path towards the eye
         float path = exp(-pow((p.x - m.x + wv * 0.05) / (0.030 + 0.085 * d), 2.0)), sp = smoothstep(0.10, 0.42, n2 + 0.8 * n3 + 0.25 * n1); c += mix(haze.rgb, light.rgb, 0.75) * path * sp * lamp() * (0.70 - 0.42 * d);
@@ -293,6 +342,7 @@ void main() {
         c = adrift(c, p);
         if (banks.x > 0.0) c = lilies(c, p, bankL, vec2(0.0, HZ + banks.z), banks.x);
         if (banks.y > 0.0) c = lilies(c, p, bankR, vec2(asp - banks.y, HZ + banks.w), banks.y);
+        if (spray.z > 0.0) c = mist(c, p);
     }
     if (stand.y > 0.0) c = tall(c, p, stand.x, stand.y, 0.0);
     if (stand.w > 0.0) c = tall(c, p, asp - stand.z, stand.w, 1.0);

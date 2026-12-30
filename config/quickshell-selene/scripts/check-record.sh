@@ -45,6 +45,11 @@ snd() { rm -f "$t/args"; env "$@" bash "$here/record.sh" >/dev/null 2>&1; grep -
 ok "silent unless asked"               '[ "$(snd A=1)" = "" ]'
 ok "the microphone alone"              '[ "$(snd SELENE_REC_MIC=1)" = "-a default_input" ]'
 ok "sound and microphone, one track"   '[ "$(snd SELENE_REC_MIC=1 SELENE_REC_AUDIO=1)" = "-a default_output|default_input" ]'
+# an area is asked for and Escape is pressed: nothing is recorded, not the whole screen either
+printf '#!/bin/sh\nexit 1\n' > "$t/bin/slurp"; chmod +x "$t/bin/slurp"
+ok "Escape while marking records nothing" 'rm -f "$t/args"; SELENE_REC_TARGET=region rec && [ ! -e "$t/args" ]'
+printf '#!/bin/sh\necho "10,20 300x200"\n' > "$t/bin/slurp"
+ok "a marked area is recorded"          'snd SELENE_REC_TARGET=region >/dev/null; grep -q -- "-region 300x200+10+20" "$t/args"'
 rm -f "$XDG_RUNTIME_DIR/selene-record.pid"
 # a leftover pid file whose number now belongs to somebody else
 echo "$decoy" > "$XDG_RUNTIME_DIR/selene-record.pid"

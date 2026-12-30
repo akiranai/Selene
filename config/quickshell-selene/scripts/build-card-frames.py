@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Draws the carved card frames of the window switcher (night blue and gold) on the crystal cards' canvas."""
-import subprocess, sys, pathlib
+import subprocess, pathlib
 OUT = pathlib.Path(__file__).resolve().parent.parent / "assets/painted"
 STY = {
  "night": dict(hi="#3b4a8c", mid="#1d2656", lo="#10163a", line="#d9b56a", carve="#f4dca0", edge="#e2c078", rib="#2b3670", rib2="#151c48"),

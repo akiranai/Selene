@@ -49,8 +49,16 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 render "$TMP"
 
 echo "→ copying the shell (themes, strings, lock visuals) to $DEST"
+# It sees every password typed at the start, so it belongs to root and none of your programs can change it afterwards. Always a whole new
+# copy: one from before belonged to you, nothing in it can be trusted. It changes places with the old one when it is complete, in one step:
+# stopped wherever it may be (Ctrl+C, a wrong word for sudo), there is always a whole login screen.
 sudo install -d -m755 "$DEST"
-sudo rsync -a --delete --exclude='.git' --exclude='dev-*' "$SHELL_DIR/" "$DEST/quickshell-selene/"
+sudo rm -rf "$DEST/new"
+sudo rsync -a --safe-links --chown=root:root --chmod=D755,Fug-s,Fa+rX,Fgo-w --exclude='.git' --exclude='dev-*' "$SHELL_DIR/" "$DEST/new/"
+(cd "$SHELL_DIR" && find . -type l ! -path '*/dev-*') | while read -r l; do [ -L "$DEST/new/$l" ] || echo "  left out, the link leads out of the folder: $l"; done
+swap=""; if [ -e "$DEST/quickshell-selene" ]; then swap=--exchange; fi
+sudo mv -T $swap "$DEST/new" "$DEST/quickshell-selene"
+sudo rm -rf "$DEST/new"
 sudo install -m644 "$TMP/hyprland-greeter.lua" "$DEST/hyprland-greeter.lua"
 echo "→ giving the login screen its own home in $GHOME"
 sudo install -d -m750 -o greeter -g greeter "$GHOME" "$GHOME/.config" "$GHOME/.config/selene"

@@ -30,9 +30,9 @@ Singleton {
             if (on !== rp.wanted) Qt.callLater(rp.sync)
         }
     }
-    // the recorder can end by itself (a screen unplugged)
+    // the recorder can end by itself (a screen unplugged): while the game goes on it starts again
     Timer { interval: 30000; repeat: true; running: rp.running; onTriggered: look.running = true }
-    Process { id: look; command: ["bash", rp.script, "status"]; stdout: StdioCollector { onStreamFinished: if (text.trim() === "idle") rp.running = false } }
+    Process { id: look; command: ["bash", rp.script, "status"]; stdout: StdioCollector { onStreamFinished: if (text.trim() === "idle") { rp.running = false; rp.sync() } } }
 
     function save(): string {
         if (!Config.replayOn) { say(Config.t("replay.off"), Config.t("replay.offHint")); return "off" }

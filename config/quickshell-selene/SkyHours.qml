@@ -158,7 +158,8 @@ QtObject {
 
     // the clock hour right now, re-read each minute (shared by the bar and the toasts)
     function _nowH() { var d = new Date(); return d.getHours() + d.getMinutes() / 60 }
-    property var clock: clockHour(_nowH())
+    property real _h: _nowH()
+    property var clock: clockHour(_h)          // bound to the colours too: written by the clock it would keep the old ones until the next minute
     property Timer _clockTick: Timer { interval: 60000; running: true; repeat: true
-                                       onTriggered: clock = clockHour(_nowH()) }
+                                       onTriggered: _h = _nowH() }
 }

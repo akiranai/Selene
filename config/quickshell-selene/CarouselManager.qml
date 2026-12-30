@@ -1,6 +1,5 @@
 pragma Singleton
 import QtQuick
-import Quickshell
 import "."
 
 // Constellation Carousel (carousel-final/CAROUSEL.md). Ctrl+◂/▸ inside any open disc surface

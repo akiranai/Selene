@@ -8,7 +8,6 @@ Item {
     property real value: 0
     property color tint: Theme.gold
     property bool glide: false
-    property bool wheel: false            // scroll to nudge (off inside a scrolling page)
     property real shown: Math.max(0, Math.min(1, value))
     readonly property alias pressed: area.pressed
     signal moved(real v)
@@ -35,6 +34,5 @@ Item {
         function at(x) { root.moved(Math.max(0, Math.min(1, (x - rail.x) / Math.max(1, rail.width)))) }
         onPressed: function(e) { at(e.x) }
         onPositionChanged: function(e) { if (pressed) at(e.x) }
-        onWheel: function(e) { if (root.wheel) root.moved(Math.max(0, Math.min(1, root.value + (e.angleDelta.y > 0 ? 0.04 : -0.04)))); else e.accepted = false }
     }
 }

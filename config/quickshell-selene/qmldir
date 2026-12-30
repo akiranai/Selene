@@ -21,6 +21,7 @@ singleton Config 1.0 Config.qml
 singleton BindingModel 1.0 BindingModel.qml
 Bar 1.0 bar/Bar.qml
 BarBackdrop 1.0 bar/BarBackdrop.qml
+BarPanes 1.0 bar/BarPanes.qml
 MoonWidget 1.0 bar/MoonWidget.qml
 StatusPopovers 1.0 overlays/StatusPopovers.qml
 ArcanumSwitcher 1.0 overlays/ArcanumSwitcher.qml
@@ -32,7 +33,6 @@ EclipseFlash 1.0 overlays/EclipseFlash.qml
 DiscDecor 1.0 overlays/DiscDecor.qml
 PanelFrame 1.0 overlays/PanelFrame.qml
 ArcanumPreview 1.0 overlays/ArcanumPreview.qml
-DecorDivider 1.0 overlays/DecorDivider.qml
 LunarConsole 1.0 overlays/LunarConsole.qml
 PowerMenu 1.0 overlays/PowerMenu.qml
 NotificationLayer 1.0 overlays/NotificationLayer.qml
@@ -77,12 +77,10 @@ Cascade 1.0 overlays/Cascade.qml
 IdleBob 1.0 overlays/IdleBob.qml
 HoverLift 1.0 overlays/HoverLift.qml
 Stardust 1.0 overlays/Stardust.qml
-WeatherFX 1.0 overlays/WeatherFX.qml
 singleton NetState 1.0 NetState.qml
 singleton Ornaments 1.0 Ornaments.qml
 Engraved 1.0 overlays/Engraved.qml
 Glint 1.0 overlays/Glint.qml
-MoonMark 1.0 overlays/MoonMark.qml
 EngravedTitle 1.0 overlays/EngravedTitle.qml
 singleton Devices 1.0 Devices.qml
 singleton WallpaperState 1.0 WallpaperState.qml

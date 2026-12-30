@@ -8,7 +8,7 @@ import QtQuick.Window
 // pulses in step; still when motion is off, behind games, hidden, or `live: false`.
 Item {
     id: root
-    property int size: 8          // 5 | 8 | 12 (display px of the star's long spike)
+    property int size: 8          // 8 | 12 (display px of the star's long spike)
     property int seed: 0
     property bool live: true
     readonly property bool twinkling: Motion.on && tw.running

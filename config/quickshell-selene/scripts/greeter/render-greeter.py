@@ -11,7 +11,7 @@ LOOK = """accent activePalette paletteTokens fontSerif fontSans fontMono fontSca
 animFps barClock24 cosmicBackdrop cosmicIntensity cosmicDrift cosmicStars cosmicStarDensity cosmicMeteors cosmicDetail
 cosmicHeart cosmicAurora cosmicAuroraColor cosmicAuroraSpeed cosmicVibrance cosmicVignette cosmicMeteorBright
 cosmicMeteorTrail moonGlow moonHaloSpeed moonPulse moonMaria moonEarthshine moonGlowColor lockBackdropBright lockScene
-lockSeason lockSurprises ornaments""".split()
+lockSeason lockSurprises lockFireflies lightScenes ornaments""".split()
 
 src, out = sys.argv[1:]
 env = os.environ
@@ -34,6 +34,7 @@ except Exception:
     settings = {}
 keep = {k: settings[k] for k in LOOK if k in settings}
 keep.setdefault("uiLocale", "en")
+keep["weatherPlace"] = ""      # none: else it shows the weather of the plain place as if it were here
 # an own lock picture: a copy goes along, because the login screen cannot read a home
 picture = os.path.expanduser(str(settings.get("lockPicture", "")))
 if keep.get("lockScene") == "picture" and os.path.isfile(picture):

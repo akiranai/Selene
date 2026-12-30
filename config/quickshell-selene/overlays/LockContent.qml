@@ -36,6 +36,7 @@ Item {
     property string hintText: Config.t("lock.hint")
     signal userCycle(int step)
     property int waiting: 0          // notifications that arrived unseen (a number only, never their text)
+    property string layout: ""       // the keyboard layout that is on ("be", "us intl"), when there is more than one
     // Caps Lock, read from the keyboard's own light when a key is pressed
     property bool caps: false
     onActiveChanged: if (active) capsRead.running = true
@@ -46,7 +47,10 @@ Item {
         stdout: StdioCollector { onStreamFinished: content.caps = /[1-9]/.test(text) }
     }
     function focusField() { passInput.forceActiveFocus() }
-    function clearField() { passInput.text = "" }
+    readonly property int letters: Math.min(passInput.text.length, 99)      // drawn: more would only cover the first ones, and something may lie on the keyboard for hours
+    property int sent: -1            // letters that are being checked, set by the parent: a refusal takes only these, not what was typed meanwhile
+    function clearField() { passInput.text = sent < 0 ? "" : passInput.text.slice(sent); sent = -1 }
+    function word() { return passInput.text.slice(Math.max(0, sent)) || passInput.text }      // for Enter: a check that hangs, and the word typed again behind the sent one
     function doShake()    { shakeAnim.restart() }
 
     onVisibleChanged: if (visible) WeatherData.fetch()   // refresh the top card whenever shown
@@ -149,7 +153,7 @@ Item {
         Image {
             anchors.fill: parent
             visible: !content.painted
-            source: Qt.resolvedUrl("../assets/wallpaper-deep-void.png")
+            source: content.painted ? "" : Qt.resolvedUrl("../assets/wallpaper-deep-void.png")
             fillMode: Image.PreserveAspectCrop
             // half-res decode (sits dimmed at 0.5 under a veil — invisible difference)
             // and no cache: the ~20MB full-res pixmap used to outlive the lock session
@@ -165,19 +169,18 @@ Item {
         }
 
         // ── drifting nebula + procedural twinkle + shooting stars ───────────────
-        SpaceBackdrop {
-            anchors.fill: parent
-            visible: !content.painted
+        // (only built when it shows: hidden, it still loaded its picture and moved it at every frame)
+        Loader { anchors.fill: parent; active: !content.painted; sourceComponent: SpaceBackdrop {
             skyKind: "lock"            // dedicated lock/screensaver sky (falls back to the surfaces sky)
             tintPrimary: Theme.astral
             tintAccent: Theme.crystal
             // the lock lives at its own hour of the night (midnight, the crown, no meteors) and
             // barely moves: a held breath
             hour: SkyHours.hour("lock")
-            driftScale: 1 / 3
+            driftScale: night.watched ? 1 / 3 : 0
             // dawn: the nebula flares brighter as the lock releases
             opacity: 0.85 * content.bright * (1 + 0.6 * content.dawnP)
-        }
+        } }
 
         // intensified twinkling starfield over the nebula
         Repeater {
@@ -188,7 +191,7 @@ Item {
                 x: Math.random() * content.width
                 y: Math.random() * content.height * 0.9
                 SequentialAnimation on opacity {
-                    loops: Animation.Infinite; running: content.visible
+                    loops: Animation.Infinite; running: content.visible && night.watched
                     NumberAnimation { to: 0.15; duration: 1200 + Math.random() * 2200 }
                     NumberAnimation { to: 0.95; duration: 1200 + Math.random() * 2200 }
                 }
@@ -237,7 +240,7 @@ Item {
             readonly property real maxBar: height * 0.52
 
             Repeater {
-                model: equalizer.bars
+                model: content.painted ? 0 : equalizer.bars
                 delegate: Item {
                     id: cell
                     required property int index
@@ -480,7 +483,7 @@ Item {
             property string extractedFor: ""
             readonly property string dir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/selene-lockchibi"
             readonly property bool hasChibi: Config.lockChibi !== "" && frames > 0
-            function pad4(n) { var s = "" + n; while (s.length < 4) s = "0" + s; return s }
+            function picture(n) { var s = "" + n; while (s.length < 4) s = "0" + s; return "file://" + dir + "/f-" + s + ".png" }
             function ensureFrames() {
                 if (Config.lockChibi === "") { frames = 0; return }
                 if (extractedFor === Config.lockChibi && frames > 0) return
@@ -529,10 +532,20 @@ Item {
                 anchors.fill: parent
                 visible: chibiStage.hasChibi
                 opacity: farewell.ready ? 0 : content.painted ? content.duskF(0.5) : 1
-                source: chibiStage.frames > 0
-                        ? ("file://" + chibiStage.dir + "/f-" + chibiStage.pad4(chibiStage.idx) + ".png") : ""
+                source: chibiStage.frames > 0 ? chibiStage.picture(chibiStage.idx) : ""
                 fillMode: Image.PreserveAspectFit
                 cache: true; smooth: true; mipmap: true
+            }
+            // a picture that was shown stays loaded while the lock is there, else each one is read from its file again, thirty times a second
+            // (60 MB of pictures at most; with another fillMode Qt would take it for another picture)
+            Repeater {
+                model: chibiStage.frames * chibi.implicitWidth * chibi.implicitHeight < 15e6 ? chibiStage.frames : 0
+                Image {
+                    required property int index
+                    readonly property bool now: index === chibiStage.idx && chibiStage.extractedFor !== ""
+                    onNowChanged: if (now) source = chibiStage.picture(index)
+                    visible: false; fillMode: chibi.fillMode
+                }
             }
             ShaderEffect {
                 visible: chibiStage.byWater && chibiStage.hasChibi
@@ -545,7 +558,7 @@ Item {
                 property color water: Painted.sky[1]
             }
             Timer {   // advance frames (event-loop timer → dirties Image.source → repaints on the lock)
-                running: content.visible && chibiStage.frames > 1 && !(content.painted && Painted.hushed)
+                running: content.visible && chibiStage.frames > 1 && !(content.painted && Painted.hushed) && night.watched
                 interval: chibiStage.delayMs
                 repeat: true
                 onTriggered: chibiStage.idx = (chibiStage.idx + 1) % chibiStage.frames
@@ -675,10 +688,10 @@ Item {
                         layoutDirection: Qt.LeftToRight
                         // a list, not a number: with a number every letter rebuilt all the dots, and they all blinked
                         ListModel { id: dotList }
-                        Connections { target: passInput; function onTextChanged() { dotRow.sync() } }
+                        Connections { target: content; function onLettersChanged() { dotRow.sync() } }
                         Component.onCompleted: sync()
                         function sync() {
-                            const n = passInput.text.length, grew = n - dotList.count
+                            const n = content.letters, grew = n - dotList.count
                             while (dotList.count > n) dotList.remove(dotList.count - 1)
                             while (dotList.count < n) dotList.append({})
                             if (grew !== 0 && n > 0 && Motion.on) { glide.x += grew * 17; glideBack.restart() } else glide.x = 0
@@ -790,6 +803,12 @@ Item {
                 }
                 Rectangle { id: faceMask; anchors.fill: parent; anchors.margins: 3; radius: width / 2; visible: false; layer.enabled: true }
                 MultiEffect { anchors.fill: parent; anchors.margins: 3; source: face; maskEnabled: true; maskSource: faceMask; maskThresholdMin: 0.5; maskSpreadAtMin: 1 }
+                Text { textFormat: Text.PlainText      // hangs below, takes no room
+                    anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: 8 }
+                    width: 100; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                    text: content.layout.toUpperCase().replace(" ", "\n")
+                    color: Qt.rgba(0.667, 0.698, 0.784, 1); font.family: Theme.fontSans; font.pixelSize: Theme.cfs(12); font.letterSpacing: 2
+                }
             }
         }
 
@@ -803,9 +822,13 @@ Item {
             color: "transparent"; selectionColor: "transparent"; selectedTextColor: "transparent"
             cursorDelegate: Item {}      // no text cursor (cursorVisible comes back on with the focus)
             clip: true
+            maximumLength: 512           // PAM takes no more
             enabled: !content.unlocking
+            onTextChanged: if (content.sent > text.length) content.sent = 0      // a sent letter erased: the word is being put right, all that stands there is the new one
             Keys.onPressed: function(e) {
                 capsSoon.restart()
+                // sent letters marked (Ctrl+A) or the cursor among them: the next key would mix old and new ones
+                if (content.sent > 0 && passInput.selectionStart < content.sent) { passInput.text = passInput.text.slice(content.sent); content.sent = 0 }
                 if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { content.submitted(); e.accepted = true }
                 else if (e.key === Qt.Key_Escape) { passInput.text = ""; e.accepted = true }
                 else if (e.key === Qt.Key_U && (e.modifiers & Qt.ControlModifier)) { passInput.text = ""; e.accepted = true }
@@ -818,12 +841,12 @@ Item {
         LockLogin {
             id: loginArt
             visible: content.painted
-            anchors { right: parent.right; bottom: parent.bottom; rightMargin: loginRow.anchors.rightMargin - 14; bottomMargin: loginRow.anchors.bottomMargin - 22 }
+            anchors { right: parent.right; bottom: parent.bottom; rightMargin: loginRow.anchors.rightMargin - 14; bottomMargin: loginRow.anchors.bottomMargin - 22 - below }
             opacity: content.duskF(2) * content.stay
             transform: Translate { x: shakeT.x; y: 14 * (1 - content.duskF(2)) }
-            lean: night.lean; beat: night.lean ? night.time : 0
-            letters: passInput.text.length; name: content.userName; faceSource: content.faceSource
-            status: content.status; failed: content.failed; caps: content.caps
+            lean: night.lean; beat: night.lean ? night.time : 0; awake: night.watched
+            letters: content.letters; name: content.userName; faceSource: content.faceSource
+            status: content.status; failed: content.failed; caps: content.caps; layout: content.layout
         }
 
         // ════════════════════════ HINT — bottom centre ═════════════════════════

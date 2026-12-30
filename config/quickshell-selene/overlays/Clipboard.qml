@@ -53,7 +53,7 @@ PanelWindow {
     // "[[ binary data 6 KiB png 200x600 ]]" in plain words
     function named(t) { var m = /^\[\[ binary data (.+?) (\w+) (\d+)x(\d+) \]\]$/.exec(t); return m ? m[3] + " × " + m[4] + "  ·  " + m[2].toUpperCase() + "  ·  " + m[1] : t }
     // how `cliphist list` shows a text: one line, a hundred characters
-    function listed(t) { t = String(t).trim().replace(/\s+/g, " "); return t.length > 100 ? t.slice(0, 100) + "…" : t }
+    function listed(t) { t = String(t).trim().replace(/\s+/g, " "); var m = /^.{100}(?=.)/u.exec(t); return m ? m[0] + "…" : t }      // u: an emoji is one character
     function isImg(t) { return /^\[\[ binary data /.test(t) }
 
     IpcHandler {
@@ -86,11 +86,14 @@ PanelWindow {
         if (!e) return
         // picture or text kept here, else straight from the history; then into the window, if asked
         if (e.file) Quickshell.execDetached(["bash", clip, "copy", e.file])
-        else if (e.pinned) Quickshell.execDetached(["wl-copy", "--", e.text])
-        else Quickshell.execDetached(["bash", "-c", "cliphist decode " + e.id + " | wl-copy"])
+        else if (e.pinned) { give.text = e.text; give.running = true }
+        else Quickshell.execDetached(["bash", "-c", 'cliphist decode "$1" >/dev/null && cliphist decode "$1" | wl-copy $2', "_", e.id, Search.isText(e.text) ? "--type text/plain" : ""])      // gone meanwhile: the clipboard stays as it is
         if (!!other !== Config.pasteDirect) Quickshell.execDetached(["bash", Quickshell.shellPath("scripts/paste.sh")])
         close()
     }
+    // a text of this length does not fit on a command line (128 KiB): it is poured in
+    component Pour: Process { property string text: ""; stdinEnabled: true; onStarted: { write(text); stdinEnabled = false } onExited: stdinEnabled = true }
+    property Process give: Pour { command: ["wl-copy", "--type", "text/plain"] }
     function doAct(name) { var e = marked; if (!e) return; act = -1; if (name === "code") share(e); else if (name === "pin") pin(e); else drop(e) }
 
     // ── keeping one ──
@@ -105,14 +108,15 @@ PanelWindow {
         stdout: StdioCollector { onStreamFinished: if (text !== "" && text.length <= 100000 && !Config.isPinned(text)) Config.togglePin(text) }
     }
     function pin(e) {
-        if (e.pinned) { back.kept = e; back.running = true; return }
+        if (e.pinned) { if (back.running) return; back.kept = e; back.running = true; return }      // one at a time: the end of the first would take away the second before it is in the history
         if (isImg(e.text)) { if (pinPic.running) return; pinPic.entry = e; pinPic.command = ["bash", clip, "pin", e.id]; pinPic.running = true; return }
         pinProc.command = ["cliphist", "decode", e.id]; pinProc.running = true
     }
     // no longer kept: it goes back to the history (which may have forgotten it), so a slip of the hand loses nothing
-    property Process back: Process {
+    property Process back: Pour {
         property var kept: null
-        command: !kept ? [] : kept.file ? ["bash", "-c", 'cliphist store < "$1"', "_", kept.file] : ["bash", "-c", 'printf %s "$1" | cliphist store', "_", kept.text]
+        text: kept && !kept.file ? kept.text : ""
+        command: !kept ? [] : kept.file ? ["bash", "-c", 'cliphist store < "$1"', "_", kept.file] : ["cliphist", "store"]
         onExited: { if (kept.file) root.unpinPic(kept); else if (Config.isPinned(kept.text)) Config.togglePin(kept.text); root.relist() }
     }
     // a QR code of the text, for a phone

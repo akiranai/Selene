@@ -1,6 +1,5 @@
 import "."
 import ".."
-import Quickshell
 import QtQuick
 
 // The screensaver in the painted look: the night of the lock screen without its login, so when the lock comes nothing is cut.
@@ -19,7 +18,8 @@ Item {
     Component.onCompleted: { LockNature.enter(); WeatherData.fetch() }
     Component.onDestruction: LockNature.leave()
 
-    PaintedNight { id: night; anchors.fill: parent; running: root.running; open: 1 - root.shut; sound: root.beat; life: life }
+    readonly property alias ready: night.ready
+    PaintedNight { id: night; anchors.fill: parent; patient: true; running: root.running; open: 1 - root.shut; sound: root.beat; life: life }
     LockLife { id: life; anchors.fill: parent; visible: !night.own; running: root.running; time: night.time; k: night.fit; moon: night.moon
                beat: night.lean ? night.heard : root.beat; music: LunarConsoleState.mediaPlaying; opacity: root.late }
     LockSlips { id: slips; anchors.fill: parent; visible: !night.own && there > 0; time: night.time; k: night.fit

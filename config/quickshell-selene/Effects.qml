@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import QtQuick
+import QtQml.Models
 import "paint-logic.js" as Paint
 
 // Shared state for the ambient effect overlays (cursor trail, comet border) and the
@@ -32,7 +33,37 @@ QtObject {
         for (var i = 0; i < ex.length; i++)
             if (ex[i] && id.indexOf(("" + ex[i]).toLowerCase()) >= 0) return false
         if (a.fullscreen) return true
-        return /^(steam_app_|gamescope|cs2|hl_|gz|.*\.exe)/.test(a.appId || "")
+        return _gameClass(a.appId)
+    }
+    function _gameClass(id) { return /^(steam_app_|gamescope|cs2|hl_|gz|.*\.exe)/.test(id || "") }
+
+    // the stricter answer, for what must not hang on a mere full screen window (idle times and lock): a game by its class, or
+    // by what scripts/is-game.sh finds. It is asked once for each window, the first time it fills the screen in front
+    readonly property bool gameForSure: {
+        _answers
+        if (!gamesActive) return false
+        var a = ToplevelManager.activeToplevel
+        if (_gameClass(a.appId)) return true
+        for (var i = 0; i < asked.count; i++) { var o = asked.objectAt(i); if (o && o.modelData === a) return o.yes }
+        return false
+    }
+    property int _answers: 0
+    property Instantiator asked: Instantiator {
+        model: ToplevelManager.toplevels
+        delegate: Process {
+            required property Toplevel modelData
+            property bool done: false
+            property bool yes: false
+            readonly property bool due: !done && fx.gamesActive && ToplevelManager.activeToplevel === modelData && !fx._gameClass(modelData.appId)
+            onDueChanged: if (due) running = true
+            Component.onCompleted: if (due) running = true
+            command: ["bash", Quickshell.shellPath("scripts/is-game.sh")]
+            stdout: StdioCollector { onStreamFinished: {
+                if (ToplevelManager.activeToplevel !== modelData) return      // another window came to the front meanwhile: asked again next time
+                done = true; yes = text.trim() === "yes"; fx._answers++
+            } }
+        }
+        onObjectAdded: fx._answers++
     }
 
     // single long-lived cursor poll (rate follows Config.animFps); paused in games and when no overlay needs it.
@@ -55,17 +86,20 @@ QtObject {
         _pace = way / Math.min(gap, each); _movedAt = now; _paceEnds = now + (hop ? 3 * each : 200); return hop
     }
     // which trail follows the pointer (overlays/trails): the chosen one, or the one of the season
-    readonly property var trailSeasons: ["blossom", "fireflies", "mist", "aurora"]          // spring … winter, as Paint.seasonOf counts
+    readonly property var trailUsual: ({ spring: "blossom", summer: "fireflies", autumn: "mist", winter: "aurora" })      // spring … winter, as Paint.seasonOf counts
+    readonly property var trailSeasons: Object.keys(trailUsual).map(function(s) { var k = (Config.cursorTrailYear || {})[s]; return k !== "season" && Config.kinds.cursorTrailStyle.indexOf(k) > 0 ? k : fx.trailUsual[s] })
     readonly property string trailKind: Config.cursorTrailStyle === "season" ? trailSeasons[fxSeason] : Config.cursorTrailStyle
     property Process cursorProc: Process {
-        running: !fx._pollBounce && fx.trailWanted && Config.animations && Config.cursorTrail && !fx.gamesActive
+        property bool fresh: true              // where it is after a start is no movement
+        running: !fx._pollBounce && fx.trailWanted && Config.animations && Config.cursorTrail && !fx.gamesActive && !Motion.covered      // no trail is to be seen under the lock
+        onRunningChanged: fresh = true
         command: ["python3", Quickshell.shellPath("scripts/cursor-poll.py"),
                   "" + fx._pollRate]
         stdout: SplitParser {
             onRead: function(l) {
                 var p = l.split(","); if (p.length !== 2) return
-                var x = parseInt(p[0]), y = parseInt(p[1]), hop = fx._isHop(Math.hypot(x - fx.cx, y - fx.cy), Date.now())
-                fx.cx = x; fx.cy = y; fx.cursorMoved(hop)
+                var x = parseInt(p[0]), y = parseInt(p[1]), hop = fx._isHop(Math.hypot(x - fx.cx, y - fx.cy), Date.now()) || fx.cursorProc.fresh
+                fx.cursorProc.fresh = false; fx.cx = x; fx.cy = y; fx.cursorMoved(hop)
             }
         }
     }
@@ -74,6 +108,18 @@ QtObject {
     property Connections fpsConn: Connections {
         target: Config
         function onAnimFpsChanged() { fx._pollBounce = true; fx.pollBounceTimer.restart() }
+    }
+
+    // ── what a click leaves (overlays/trails/Touch.qml) ────────────────────
+    // Hyprland itself says where the left button is pressed: a second binding on it, which lets the click through to everybody else and starts no program. It is there only while it is needed.
+    // A reload of hyprland.lua forgets it (configreloaded). If the shell ends without taking it away, it goes on telling an empty room; the next shell finds it by its name, or at the first click
+    signal clicked(real x, real y)
+    readonly property bool clickWanted: Config.cursorClick !== "none" && Config.animations && !gamesActive
+    onClickWantedChanged: clickTimer.restart()
+    property Timer clickTimer: Timer {
+        interval: 150
+        onTriggered: Quickshell.execDetached(["hyprctl", "eval", 'if selene_click then selene_click:remove(); selene_click = nil end'
+            + (fx.clickWanted ? ' selene_click = hl.bind("mouse:272", function() local p = hl.get_cursor_pos(); if p then hl.dispatch(hl.dsp.event(string.format("selene-click,%.1f,%.1f", p.x, p.y))) end end, { non_consuming = true, ignore_mods = true })' : "")])
     }
 
     // ── dynamic-cursors plugin bridge (§5.3) ───────────────────────────────
@@ -127,6 +173,8 @@ QtObject {
     property Connections dynConn: Connections {
         target: Config
         function onCursorTrailStyleChanged()   { fx.fxDay = Date.now() }
+        function onCursorClickChanged()        { fx.fxDay = Date.now() }
+        function onCursorDustKindChanged()     { fx.fxDay = Date.now() }
         function onCursorDynModeChanged()      { fx.dynModeTimer.restart() }
         function onCursorRotateLengthChanged() { fx.dynApplyTimer.restart() }
         function onCursorTiltFullChanged()     { fx.dynApplyTimer.restart() }
@@ -158,7 +206,7 @@ QtObject {
     property double fxDay: Date.now()
     readonly property int fxSeason: Paint.seasonOf(fxDay, Config.weatherLat < 0)
     onFxSeasonChanged: if (Config.fxWay === "season") fxApplyTimer.restart()
-    property Timer fxDayTimer: Timer { interval: 1800000; repeat: true; running: Config.fxWay === "season" || Config.cursorTrailStyle === "season"; onTriggered: fx.fxDay = Date.now() }
+    property Timer fxDayTimer: Timer { interval: 1800000; repeat: true; running: true; onTriggered: fx.fxDay = Date.now() }     // windows, trails, leaves, the twig and the dust of a shaken pointer may all follow the year
     // Every event has its next look ready: _fxNow. _fxWas says for which choice it was drawn. "each" goes through all looks before one comes again.
     property var _fxBag: ({ open: [], close: [] })
     property var _fxNow: ({ open: "", close: "" })
@@ -262,8 +310,12 @@ QtObject {
     property Connections evConn: Connections {
         target: Hyprland
         function onRawEvent(event) {
-            // a reload re-parses hyprland.lua, which sets the effects but not the palette
-            if (event.name === "configreloaded") { fx.fxApplyTimer.restart(); return }
+            // a reload re-parses hyprland.lua, which sets the effects but not the palette, and knows nothing of the click
+            if (event.name === "configreloaded") { fx.fxApplyTimer.restart(); if (fx.clickWanted) fx.clickTimer.restart(); return }
+            if (event.name === "custom" && event.data.indexOf("selene-click,") === 0) {
+                var at = event.data.split(","); if (fx.clickWanted) fx.clicked(parseFloat(at[1]), parseFloat(at[2])); else fx.clickTimer.restart()
+                return
+            }
             if (event.name === "openwindow" || event.name === "closewindow") {
                 var way = event.name === "openwindow" ? "open" : "close"
                 if (fx.windowFxActive && fx._fxTurns(way)) { fx._fxSeen[way] = true; fx.fxDrawTimer.restart() }

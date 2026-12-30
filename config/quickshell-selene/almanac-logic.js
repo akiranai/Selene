@@ -1,17 +1,20 @@
 .pragma library
 // Events, timers and sky events for the Almanac (tests: scripts/check-almanac.sh).
 // Event: {id, date: "2026-12-30", time: "14:30" or "", title, category, repeat: ""|day|week|month|year,
-//         remind: minutes before, -1 = never}
+//         remind: minutes before, -1 = never, late: a day on which it reminds when it starts}
 
 function two(n) { return ("0" + n).slice(-2) }
 function dayKey(d) { return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) }
-// "2026-12-30" → that day here (new Date("…") would read it as London time); null when it is no date
+// "2026-12-30" → noon of that day here (new Date("…") would read it as London time); null when it is no date. Where the clocks go forward
+// at midnight (Egypt, Chile, the Azores …) one day a year has none, and asking for it gives the day before
 function parseDay(s) {
     var m = /^(\d{4})-(\d\d?)-(\d\d?)/.exec(String(s || "")); if (!m) return null
-    var d = new Date(+m[1], +m[2] - 1, +m[3])
+    var d = new Date(+m[1], +m[2] - 1, +m[3], 12)
     return d.getMonth() === +m[2] - 1 ? d : null
 }
 function minutes(t) { var m = /^(\d\d?):(\d\d)$/.exec(t || ""); return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : -1 }
+// that minute of that day by the clock on the wall, also on the day the clocks change
+function moment(day, min) { return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, min).getTime() }
 
 // does the event fall on that day? The 31st and 29 February move to the last day of short months
 function occursOn(e, day) {
@@ -21,14 +24,18 @@ function occursOn(e, day) {
     if (a === b) return true
     if (e.repeat === "day") return true
     if (e.repeat === "week") return (b - a) % 7 === 0
-    var last = new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate(), fits = day.getDate() === Math.min(s.getDate(), last)
+    var last = new Date(day.getFullYear(), day.getMonth() + 1, 0, 12).getDate(), fits = day.getDate() === Math.min(s.getDate(), last)
     if (e.repeat === "month") return fits
     if (e.repeat === "year") return fits && day.getMonth() === s.getMonth()
     return false
 }
-// by their time, those without one first; the same time: as they were written down (sort() alone mixes them)
+// by their time, those without one first; the same time: as they were written down (sort() alone mixes them). One that does not repeat is
+// found by the words of its date: to turn all of them into days, for each of the 31 moons, was most of the work of a month
+var _day = /^\d{4}-\d\d-\d\d$/
 function eventsOn(events, day) {
-    return events.map(function(e, i) { return { e: e, i: i, at: minutes(e.time) } }).filter(function(x) { return occursOn(x.e, day) })
+    var key = dayKey(day)
+    return events.filter(function(e) { return !e.repeat && _day.test(e.date) ? e.date === key : occursOn(e, day) })
+                 .map(function(e, i) { return { e: e, i: i, at: minutes(e.time) } })
                  .sort(function(a, b) { return a.at - b.at || a.i - b.i }).map(function(x) { return x.e })
 }
 
@@ -43,15 +50,15 @@ function parseEvent(text) {
     }
     return { time: time, title: t }
 }
-// "25 tea", "1h30 bread", "90s", "7:30 wake up" → {ms, label} for a countdown or {at, label} for an alarm
+// "25 tea", "1h30 bread", "90s", "7:30 wake up", "7 pm" → {ms, label} for a countdown or {at, label} for an alarm
 function parseTimer(text, now) {
     var t = String(text || "").trim(), m
-    if ((m = /^(\d\d?):(\d\d)(?:\s+(.*))?$/.exec(t)) && +m[1] < 24 && +m[2] < 60) {
-        var d = new Date(now); d.setHours(+m[1], +m[2], 0, 0); if (d.getTime() <= now) d.setDate(d.getDate() + 1)
-        return { at: d.getTime(), label: m[3] || "" }
+    if ((m = /^(\d\d?)(?::(\d\d))?\s*(am|pm)?(?:\s+(.*))?$/i.exec(t)) && (m[2] || m[3]) && +m[1] < 24 && +(m[2] || 0) < 60) {
+        var d = new Date(now); d.setHours(m[3] ? m[1] % 12 + (/pm/i.test(m[3]) ? 12 : 0) : +m[1], +(m[2] || 0), 0, 0); if (d.getTime() <= now) d.setDate(d.getDate() + 1)
+        return { at: d.getTime(), label: m[4] || "" }
     }
-    if ((m = /^(?:(\d+)\s*h)\s*(\d+)?\s*(?:m|min|mn)?(?:\s+(.*))?$/i.exec(t))) return ok((+m[1] * 60 + +(m[2] || 0)) * 60000, m[3])
-    if ((m = /^(\d+)\s*(s|sec|m|min|mn)?(?:\s+(.*))?$/i.exec(t))) return ok(+m[1] * (/^s/i.test(m[2] || "") ? 1000 : 60000), m[3])
+    if ((m = /^(\d+)\s*h(?:(?:ou)?rs?|eures?)?\s*(\d+)?\s*(?:m(?:in(?:ute)?s?|n)?)?(?:\s+(.*))?$/i.exec(t))) return ok((+m[1] * 60 + +(m[2] || 0)) * 60000, m[3])
+    if ((m = /^(\d+)\s*(s(?:ec(?:onde?)?s?)?|m(?:in(?:ute)?s?|n)?)?(?:\s+(.*))?$/i.exec(t))) return ok(+m[1] * (/^s/i.test(m[2] || "") ? 1000 : 60000), m[3])
     return null
     function ok(ms, label) { return ms > 0 && ms <= 86400000 ? { ms: ms, label: label || "" } : null }
 }
@@ -68,16 +75,57 @@ function reminders(events, from, to) {
         var r = e.remind === undefined ? -1 : +e.remind; if (!(r >= 0)) return
         var m = minutes(e.time); if (m < 0) m = 540
         // the event may be days after its reminder
-        var d = new Date(from), end = to + r * 60000; d.setHours(0, 0, 0, 0)
+        var d = new Date(from), end = to + r * 60000 + 13 * 3600000; d.setHours(12, 0, 0, 0)       // from noon to noon
         for (var i = 0; i < 400 && d.getTime() <= end; i++) {
             if (occursOn(e, d)) {
-                var at = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, m).getTime(), when = at - r * 60000
+                var at = moment(d, m), when = at - (e.late === dayKey(d) ? 0 : r) * 60000
                 if (when > from && when <= to) out.push({ event: e, at: at, when: when })
             }
             d.setDate(d.getDate() + 1)
         }
     })
     return out.sort(function(a, b) { return a.when - b.when })
+}
+// What fell due at one look. One that repeats and has dates behind it (after sleep) gets one card: that of the next date, else of the
+// last one, with the number of those missed
+function gathered(due, now) {
+    function gone(r) { return Math.round((r.at - now) / 60000) < 0 }
+    return due.reduce(function(out, r) {
+        var all = due.filter(function(x) { return x.event === r.event }), missed = all.filter(gone).length
+        if (all.length < 2 || !missed) out.push(r)
+        else if (r === (all.find(function(x) { return !gone(x) }) || all[all.length - 1])) out.push({ event: r.event, at: r.at, when: r.when, missed: missed })
+        return out
+    }, [])
+}
+
+// ── the files of the calendar and the notebook ──
+// Each thing in them is known by its id. One written by hand without it, or with that of another, gets one: the same at every reading
+function named(l, words) {
+    var ids = {}
+    l.forEach(function(x) { var i = String(x.id || String(x[words] || "").slice(0, 40)); while (!i || ids[i]) i += "'"; ids[i] = true; x.id = i })
+    return l
+}
+// The file was changed from outside before all of ours was in it. base: as both knew it, ours: as it is here, theirs: as it lies there now. Both
+// changes count: what one threw away and the other changed stays, and of a thing that got two wordings there are two, unless ours has all of theirs in it
+function merge(base, ours, theirs) {
+    function by(l) { var m = {}; l.forEach(function(x) { m[x.id] = x }); return m }
+    function same(a, b) { return JSON.stringify(a) === JSON.stringify(b) }
+    function changed(was, x) { return !was || Object.keys(Object.assign({}, was, x)).some(function(k) { return !same(was[k], x[k]) }) }
+    var b = by(base), o = by(ours), t = by(theirs), out = []
+    theirs.forEach(function(x) {
+        var was = b[x.id], m = o[x.id], r = Object.assign({}, x), two = false
+        if (!m) { if (changed(was, x)) out.push(r); return }
+        for (var k in Object.assign({}, was, m)) {
+            if (was && same(was[k], m[k])) { if (!(k in x)) r[k] = undefined }
+            else if (!same(m[k], x[k])) { r[k] = m[k]; if (typeof x[k] === "string" && !(was && was[k] === x[k]) && String(m[k]).indexOf(x[k]) < 0) two = true }
+        }
+        out.push(r); if (two) out.push(Object.assign({}, x, { id: x.id + "'" }))
+    })
+    ours.forEach(function(x, i) {
+        if (t[x.id] || !changed(b[x.id], x)) return
+        out.splice(i ? out.findIndex(function(y) { return y.id === ours[i - 1].id }) + 1 : 0, 0, x)          // where it stands here
+    })
+    return named(out)
 }
 
 // ── the moon ──

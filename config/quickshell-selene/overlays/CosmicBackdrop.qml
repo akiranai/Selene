@@ -29,11 +29,8 @@ ShaderEffect {
     property real  meteorFreq:  1.0           // 0..2 — shooting-star frequency (0 = none)
     property real  nebulaDetail: 1.0          // 0.5..2 — cloud fineness (fBm scale)
     property real  heartSat:    0.55          // 0..1 — magenta spine strength
-    property real  auroraAmt:   0.7           // 0..2 — aurora-ribbon strength (0 = none)
-    property color auroraColor: Theme.aurora  // aurora curtain base tint (teal-green)
     property real  nebulaVibrance: 1.0        // 0..2 — master nebula colour saturation
     property real  vignetteAmt:  1.0          // 0..1 — centre-calm strength
-    property real  auroraSpeed:  1.0          // 0..2 — aurora drift-speed multiplier
     property real  meteorBright: 1.0          // 0..2 — meteor brightness scale
     property real  meteorTrail:  1.0          // 0..2 — meteor tail-length scale
     property real  overlayStrength: 1.0       // 0..2 — nebula opacity over a sky image (overlay mode)

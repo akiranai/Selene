@@ -55,6 +55,18 @@ do
     if f then f:close(); pcall(dofile, mine) end
 end
 
+-- A panel switched off for the shut lid (scripts/lid.sh) stays off when this file is read again
+do
+    local f = io.open((os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/selene-lid-panel-" .. (os.getenv("HYPRLAND_INSTANCE_SIGNATURE") or ""))
+    if f then
+        local panel = (f:read("l") or ""):match("^([%w_.-]+)\t")
+        f:close()
+        for _, m in ipairs(hl.get_monitors() or {}) do
+            if panel and m.name ~= panel and m.name ~= "FALLBACK" then hl.monitor({ output = panel, disabled = true }); break end
+        end
+    end
+end
+
 ---------------------
 ---- MY PROGRAMS ----
 ---------------------
@@ -98,7 +110,6 @@ hl.on("hyprland.start", function()
     -- kill any orphaned renderers so apply-wallpapers.sh can respawn them cleanly.
     hl.exec_cmd("bash -c 'pkill -x hyprpaper; pkill -f \"^[^ ]*linux-wallpaperengine \"; awww-daemon &'")
     hl.exec_cmd("bash -c '~/.config/hypr/scripts/apply-wallpapers.sh'")
-    hl.exec_cmd("xdg-desktop-portal-hyprland")
     -- hypridle: drives idle-lock + lock-on-sleep via Selene's QML lock (was never autostarted →
     -- the session never auto-locked). lock_cmd/before_sleep_cmd live in hypridle.conf.
     hl.exec_cmd("hypridle")
@@ -107,8 +118,8 @@ hl.on("hyprland.start", function()
     -- QSG_RENDER_LOOP=threaded: qs defaulted to the basic loop (render+animations on
     -- the main thread) → choppy "30fps" animations on the NVIDIA/dual-monitor setup.
     -- (Quickshell has its OWN built-in crash recovery — it self-restarts on crash with a <10s
-    -- crash-loop guard — so no external supervisor is needed or wanted here.)
-    hl.exec_cmd("bash -c '~/.config/hypr/scripts/selene-config-guard.sh; exec env QSG_RENDER_LOOP=threaded qs -c selene -n'")  -- -n: never duplicate (duplicates made qs ipc clients hang forever)
+    -- crash-loop guard. selene-run.sh is only for the other end: Hyprland cutting the connection.)
+    hl.exec_cmd("bash -c '~/.config/hypr/scripts/selene-config-guard.sh; r=~/.config/quickshell/selene/scripts/selene-run.sh; [ -f $r ] && exec bash $r; exec env QSG_RENDER_LOOP=threaded qs -c selene -n'")  -- -n: never duplicate (duplicates made qs ipc clients hang forever)
     -- SeleneSync (RGB controller, ~/.local/bin = release build of aki-rgb): spawns its
     -- embedded OpenRGB server, streams the K70/Katana natively, and feeds the bar's
     -- SyncWidget over selenesync.sock. Window closes to tray.
@@ -252,7 +263,7 @@ local okDyn, errDyn = pcall(function()
     end
     -- pointer size from Settings — overrides the static 24 env set above so
     -- XWayland/legacy apps launched this session pick it up
-    local csize = math.floor(num("cursorSize", 24))
+    local csize = math.max(8, math.min(128, math.floor(num("cursorSize", 24))))   -- the range of Config.qml: with 100000 Hyprland ends at login
     hl.env("XCURSOR_SIZE", tostring(csize))
     hl.env("HYPRCURSOR_SIZE", tostring(csize))
 end)
@@ -401,8 +412,10 @@ local okLook, errLook = pcall(function()
     local j = f:read("a"); f:close()
     local function str(k, d) return j:match('"' .. k .. '"%s*:%s*"([%w_]+)"') or d end
     local function boolv(k, d) local v = j:match('"' .. k .. '"%s*:%s*(%a+)'); if v == nil then return d end; return v == "true" end
+    local blur, known = str("blurStyle", "kawase"), " kawase frost acrylic prism water aurora haze drops ripple heat_shimmer fluid_jar "
+    if not known:find(" " .. blur .. " ", 1, true) then blur = "kawase" end      -- a word it does not know is an error on the screen
     hl.config({ decoration = {
-        blur   = { variant = str("blurStyle", "kawase") },
+        blur   = { variant = blur },
         wobble = { enabled = boolv("windowWobble", false) },
     } })
     if boolv("windowGlow", false) then
@@ -567,6 +580,7 @@ hl.config({
         kb_rules     = "",
 
         follow_mouse  = 0,
+        float_switch_override_focus = 0,   -- else a floating window over the middle takes the keyboard from the window just chosen
 
         sensitivity  = 0, -- -1.0 - 1.0, 0 means no modification.
 
@@ -581,14 +595,6 @@ hl.gesture({
     direction = "horizontal",
     action = "workspace"
 })
-
--- Example per-device config
--- See https://wiki.hypr.land/Configuring/Advanced-and-Cool/Devices/ for more
-hl.device({
-    name        = "epic-mouse-v1",
-    sensitivity = -0.5,
-})
-
 
 ---------------------
 ---- KEYBINDINGS ----
@@ -617,7 +623,7 @@ hl.bind(mainMod .. " + SHIFT + N", hl.dsp.workspace.toggle_special("minimized"))
 -- SUPER+L → lock. Goes through logind (`loginctl lock-session`) so the session is marked
 -- locked; hypridle's lock_cmd then engages the Selene QML lock (overlays/LockScreen.qml) via
 -- `qs ipc -c selene call lock lock`. Unlock is PAM-only — there is no password-less escape.
-hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("loginctl lock-session"))
+hl.bind(mainMod .. " + L", hl.dsp.exec_cmd("loginctl lock-session"), { locked = true })
 hl.bind(mainMod .. " + F", hl.dsp.exec_cmd("bash ~/.config/hypr/scripts/focus-under-cursor.sh"))
 
 -- Alt+Tab window cycling — locked flag bypasses game input grabs (works in fullscreen).
@@ -633,7 +639,7 @@ hl.bind(mainMod .. " + SHIFT + V", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene c
 -- Over Quickshell's IPC. Its GlobalShortcut is not used: dispatching to it did nothing here, and Quickshell
 -- crashed taking the shortcuts down when the shell closed.
 hl.bind(mainMod .. " + SPACE", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call launcher toggle"))
-hl.bind(mainMod .. " + ALT + SPACE", hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.config/hypr/scripts/keyboard-layout.sh"))  -- keyboard: Belgian → US → 日本語
+hl.bind(mainMod .. " + ALT + SPACE", hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.config/hypr/scripts/keyboard-layout.sh"), { locked = true })  -- keyboard: Belgian → US → 日本語 (on the locked screen without 日本語)
 hl.bind(mainMod .. " + Tab",   hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call switcher toggle"))
 hl.bind(mainMod .. " + grave", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call console toggle"))
 hl.bind(mainMod .. " + K",     hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call console toggle"))  -- §4.3 spec binding
@@ -652,9 +658,6 @@ hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene c
 hl.bind(mainMod .. " + ALT + R", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call replay save"))   -- save the last seconds of a game (Settings, System)
 hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call notebook toggle"))   -- to-dos and notes
 hl.bind(mainMod .. " + CTRL + R", hl.dsp.exec_cmd("bash " .. os.getenv("HOME") .. "/.config/quickshell/selene/scripts/selene-reload.sh"))  -- safe shell restart (kills strays, relaunches ONE instance)
-
--- Keybind cheatsheet overlay (dead — caelestia no longer running; left for later)
--- hl.bind(mainMod .. " + K", hl.dsp.exec_cmd("qs -c caelestia ipc call drawers toggle keybinds"))
 
 -- Move focus with mainMod + arrow keys
 hl.bind(mainMod .. " + left", hl.dsp.focus({ direction = "left" }))
@@ -782,33 +785,12 @@ hl.window_rule({
 -- })
 -- overlayLayerRule:set_enabled(false)
 
--- Blur mako notification toasts (glass effect)
-hl.layer_rule({
-    name  = "mako-glass",
-    match = { namespace = "^notifications$" },
-    blur  = true,
-    -- ignorezero = true,
-})
-
 -- Wofi launcher glass effect
 hl.layer_rule({
     name  = "wofi-glass",
     match = { namespace = "^wofi$" },
     blur  = true,
 })
-
--- Keybinds float overlay — blur enabled here; BackgroundEffect.blurRegion in
--- KeybindsWindow.qml (kde-blur protocol) restricts it to the popup rect only
-hl.layer_rule({
-    name  = "keybinds-glass",
-    match = { namespace = "^caelestia-keybinds$" },
-    blur  = true,
-})
-
-
--- Caelestia bar / panels glass effect: Hyprland layer blur always blurs the
--- entire layer surface (full screen), so blur = true is not usable here.
--- Semi-transparency is handled by Item opacity (0.65) in ContentWindow.qml.
 
 -- Apps that are glass themselves: they draw their own dark, see-through pane (web pages stay solid), so the fade of the other
 -- windows (0.92/0.85) would only dim their words. xray: the glass shows the wallpaper, never a white page of a window behind it.
@@ -881,7 +863,7 @@ hl.on("window.open", function(w)
     local target = "empty"
     -- a second window from the same game process joins its first window's workspace
     for _, o in ipairs(hl.get_windows()) do
-        if o.pid == w.pid and o.address ~= w.address and o.workspace then
+        if o.pid == w.pid and o.address ~= w.address and o.workspace and not o.workspace.special then
             target = tostring(o.workspace.id); break
         end
     end
@@ -895,8 +877,7 @@ hl.window_rule({
     match           = { class = "^steam_app_0$", title = "^World of Warcraft$" },
     confine_pointer = true,
 })
--- Telegram's media viewer asks for fullscreen; keep it a centred floating window instead
--- (Super+F still fullscreens it on demand).
+-- Telegram's media viewer asks for fullscreen; keep it a centred floating window instead.
 hl.window_rule({
     name           = "telegram-media-viewer",
     match          = { class = "^org\\.telegram\\.desktop$", title = "^Media viewer$" },
@@ -938,12 +919,6 @@ hl.window_rule({
 -- Carousel surfaces are now transparent over the shared selene:backdrop nebula window, so
 -- compositor blur would blur the nebula (and its shooting stars). Blur disabled for them.
 -- hl.layer_rule({ name = "selene-blur-console", ... }) — disabled (see selene:backdrop)
--- selene:launcher: frosted-glass disc. The disc fill is translucent (Theme.discFrostAlpha
--- ~0.62) so blur shows the blurred desktop through it. ignore_alpha 0.5 sits BETWEEN the
--- scrim (Theme.launcherScrim ~0.45, stays sharp → no whole-screen frost) and the disc
--- (~0.62, frosts). When tuning from the settings UI keep: scrim alpha < 0.5 < disc alpha.
--- selene:launcher: full blur now (window-selector style backdrop — scrim is opaque enough
--- that the whole surface frosts the desktop, matching the switcher/console/power-menu).
 -- selene:launcher blur disabled (transparent over shared nebula — see selene:backdrop)
 -- selene:notif reserves a full-height strip on the right for toasts but is transparent when
 -- empty. Without ignore_alpha, blur frosted the whole empty rectangle (a blurred box on the
@@ -960,7 +935,6 @@ hl.layer_rule({ name = "selene-blur-notif",     match = { namespace = "^selene:n
 -- hl.layer_rule selene:astrolabe — disabled
 -- hl.layer_rule selene:skychart  — disabled
 -- hl.layer_rule selene:meteore   — disabled
-hl.layer_rule({ name = "selene-blur-lock",      match = { namespace = "^selene:lock$" },      blur = true })
 -- The night that parts after unlocking (LockDawn.qml). Hyprland does not draw what lies behind a lock, so without
 -- above_lock it was not ready when the lock let go, and the desktop flashed. Empty until the password was right, no input.
 hl.layer_rule({ name = "selene-lockdawn", match = { namespace = "^selene:lockdawn$" }, above_lock = 1, no_anim = true })

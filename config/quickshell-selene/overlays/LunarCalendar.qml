@@ -55,8 +55,8 @@ PanelWindow {
     function close()  { if (closeAnim.running) return; anim.stop(); teller.stop(); ModalState.released("calendar"); closeAnim.start() }
     function toggle() { (visible && !closeAnim.running) ? close() : open() }   // mid-eclipse counts as closed
 
-    function daysInMonth(d) { return new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate() }
-    function dateFor(day)   { return new Date(shownMonth.getFullYear(), shownMonth.getMonth(), day) }
+    function daysInMonth(d) { return new Date(d.getFullYear(), d.getMonth() + 1, 0, 12).getDate() }
+    function dateFor(day)   { return new Date(shownMonth.getFullYear(), shownMonth.getMonth(), day, 12) }       // noon: not every day has a midnight
     function firstOf(d)     { return new Date(d.getFullYear(), d.getMonth(), 1) }
     function sameDay(a, b)  { return a && b && a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate() }
     // choose a day; in another month the ring turns to that one
@@ -69,7 +69,7 @@ PanelWindow {
     }
     function shiftMonth(n)  { var v = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() + n, 1); go(v.getTime() === firstOf(today).getTime() ? today : v) }
     function selectDayNum(day) { go(dateFor(day)) }
-    function stepDay(n)     { var s = new Date(selectedDay); s.setDate(s.getDate() + n); go(s) }
+    function stepDay(n)     { go(new Date(selectedDay.getFullYear(), selectedDay.getMonth(), selectedDay.getDate() + n, 12)) }
     // open over midnight
     Timer { interval: 20000; repeat: true; running: root.visible; onTriggered: { var now = new Date(); if (!root.sameDay(now, root.today)) { root.today = now; AlmanacState.readSky() } } }
 
@@ -253,7 +253,7 @@ PanelWindow {
         Item {
             anchors.centerIn: parent; width: 516; height: 516
             visible: !crown.lake
-            RotationAnimation on rotation { running: root.visible; loops: Animation.Infinite; from: 0; to: 360; duration: 60000 }
+            RotationAnimation on rotation { running: root.visible && Motion.on; loops: Animation.Infinite; from: 0; to: 360; duration: 60000 }
             Repeater {
                 model: 72
                 Rectangle { width: 1; height: index%6===0?6:3; color: Theme.tint(Theme.gold, index%6===0?0.5:0.25); x: 258-width/2; y: 0; transform: Rotation { origin.x: 0.5; origin.y: 258; angle: index*5 } }
@@ -311,6 +311,9 @@ PanelWindow {
         function moonR(day, today) { return today ? 12 : root.faces[day] !== undefined ? 9 : 8 }
 
         // ── day moons orbit (r=222) ──
+        // by the shared slow clock: endless animations have the whole window drawn at the screen's full rate. 0.864: at 144 Hz Qt ran them that much faster than written
+        SlowPhase { id: drift; wrap: false; rate: 1 / 0.864; running: root.visible && Motion.on }      // seconds
+        SlowPhase { id: breath; period: 3600 * 0.864; running: drift.running }
         Repeater {
             model: 31
             Item {
@@ -324,12 +327,7 @@ PanelWindow {
                 property real ang: (day - 1) / root.daysInMonth(root.shownMonth) * 360
                 property real moonR: disc.moonR(day, isToday)
                 // levitation (deterministic per day); a moon in a ring holds still
-                property real lift: 0
-                SequentialAnimation on lift {
-                    running: root.visible; loops: Animation.Infinite
-                    NumberAnimation { to: 4; duration: 2100 + (dm.day*137)%1600; easing.type: Easing.InOutSine }
-                    NumberAnimation { to: -4; duration: 2100 + (dm.day*137)%1600; easing.type: Easing.InOutSine }
-                }
+                readonly property real lift: Motion.on ? 4 * Math.sin(Math.PI * drift.p * 1000 / (2100 + (dm.day*137)%1600)) : 0
                 property real free: isToday || isSel ? 0 : 1
                 Behavior on free { enabled: Motion.on && root.visible; NumberAnimation { duration: 180; easing.type: Easing.InOutSine } }
                 readonly property real entry: root.entry(day)
@@ -345,11 +343,7 @@ PanelWindow {
                     width: dm.moonR*2 + 12; height: width; radius: width/2
                     color: "transparent"; border.color: Theme.gold; border.width: 1.5
                     opacity: 0.9
-                    SequentialAnimation on scale {
-                        running: dm.isToday && root.visible; loops: Animation.Infinite
-                        NumberAnimation { to: 1.06; duration: 1800; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 1.0;  duration: 1800; easing.type: Easing.InOutSine }
-                    }
+                    scale: Motion.on ? 1 + 0.06 * breath.wave : 1
                 }
                 HoverHandler { id: dmHov }
                 // phase moon (painted surface + phase shader)

@@ -185,12 +185,10 @@ def build_world(diam=300):
     return img
 
 
-def build_cloud(seed, pw=520, ph=320, ss=2, stars=True):
+def build_cloud(seed, pw=520, ph=320, ss=2):
     """violet nebula cloud wisp + a few star specks - replaces the big planet
     silhouettes at the scene edges (they read as black holes over the sky).
-    Deterministic per seed so the two clouds differ. stars=False → pure smoke,
-    no baked specks (for the screensaver's drifting overcast haze, where specks
-    sliding with the cloud read as a panning image)."""
+    Deterministic per seed so the two clouds differ."""
     W, H = pw * ss, ph * ss
     rng = ak.rng(seed)
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -213,18 +211,17 @@ def build_cloud(seed, pw=520, ph=320, ss=2, stars=True):
     mask = mask.filter(ImageFilter.GaussianBlur(H * 0.10))
     img.putalpha(ImageChops.multiply(img.getchannel("A"), mask))
     # star specks caught in the cloud (drawn after the blur so they stay crisp)
-    if stars:
-        d = ImageDraw.Draw(img)
-        star = rel("starlight", (225, 238, 255))
-        for i in range(10):
-            sx = W * (0.18 + rng.random() * 0.64)
-            sy = H * (0.18 + rng.random() * 0.64)
-            r = (0.8 + rng.random() * 1.4) * ss
-            a = 120 + int(rng.random() * 110)
-            d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=star + (a,))
-            if i % 3 == 0:
-                img.alpha_composite(ak.point_flare((W, H), (sx, sy), 4 * ss, rel("starlight", (200, 225, 255)), 70))
-                d = ImageDraw.Draw(img)
+    d = ImageDraw.Draw(img)
+    star = rel("starlight", (225, 238, 255))
+    for i in range(10):
+        sx = W * (0.18 + rng.random() * 0.64)
+        sy = H * (0.18 + rng.random() * 0.64)
+        r = (0.8 + rng.random() * 1.4) * ss
+        a = 120 + int(rng.random() * 110)
+        d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=star + (a,))
+        if i % 3 == 0:
+            img.alpha_composite(ak.point_flare((W, H), (sx, sy), 4 * ss, rel("starlight", (200, 225, 255)), 70))
+            d = ImageDraw.Draw(img)
     return img
 
 
@@ -440,8 +437,6 @@ _world = build_world()
 _horiz = build_horizon()
 _cl1   = build_cloud(seed=5)
 _cl2   = build_cloud(seed=11)
-_cls1  = build_cloud(seed=5,  stars=False)   # star-free drifting haze (screensaver overcast)
-_cls2  = build_cloud(seed=11, stars=False)
 _sky, _sky_layers = build_sky()
 _spark, _spark_layers = build_sparkle()
 _arms = build_galaxy_arms()
@@ -456,8 +451,6 @@ ak.save(_world, OUT / "world.png", SS)
 ak.save(_horiz, OUT / "horizon.png", 2)
 ak.save(_cl1,   OUT / "cloud-1.png", 2)
 ak.save(_cl2,   OUT / "cloud-2.png", 2)
-ak.save(_cls1,  OUT / "cloud-soft-1.png", 2)
-ak.save(_cls2,  OUT / "cloud-soft-2.png", 2)
 ak.save(build_mask(312, 750), OUT / "crystal-mask.png", SS)
 ak.save(build_mask(450, 990), OUT / "crystal-mask-focused.png", SS)
 ak.save(_sky,   OUT / "switcher-sky.png", 2)

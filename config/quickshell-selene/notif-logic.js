@@ -54,11 +54,11 @@ function fromDisk(text, days, now, cap) {
               .slice(0, cap)
 }
 
-// A body may carry simple markup (we announce it); anything else in it, pictures above all, goes.
+// A body may carry simple markup (we announce it); any other tag in it, pictures above all, goes. A "<" that begins no tag is text: "I <3 you", "Bob <bob@x.y>"
 function safeBody(text) {
-    return ("" + (text || "")).replace(/<(?!\/?(?:b|i|u)>|br\s*\/?>)[^>]*(?:>|$)/gi, "")
+    return ("" + (text || "")).replace(/<(?!\/?(?:b|i|u)>|br\s*\/?>)(?:\/?[a-z][a-z\d]*(?=[\s\/>]|$)|!--|!doctype|\?xml)[^>]*(?:>|$)/gi, "")
 }
-// the same for a card with room for more than one line: the sender's line breaks count
+// the same for a card with room for more than one line: the sender's line breaks count. Many programs send plain words: a "<" or "&" that means itself is written so that it can be drawn
 function inLines(text) {
-    return safeBody(("" + (text || "")).trim()).replace(/\s*\n\s*/g, "<br/>")
+    return safeBody(("" + (text || "")).trim()).replace(/&(?!(?:#\d+|#x[\da-f]+|[a-z][a-z\d]*);)/gi, "&amp;").replace(/<(?!\/?(?:b|i|u)>|br\s*\/?>)/gi, "&lt;").replace(/<br\s*\/?>/gi, "<br/>").replace(/\s*\n\s*/g, "<br/>")
 }

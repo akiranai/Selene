@@ -90,12 +90,11 @@ PanelWindow {
     // live tick (only while following)
     Timer { interval: 20000; running: root.visible && root.following; repeat: true; onTriggered: SkyData.observerTime = new Date() }
 
-    function shiftMinutes(n) { var t = new Date(SkyData.observerTime); t.setMinutes(t.getMinutes()+n); following = false; SkyData.observerTime = t }
+    function shiftMinutes(n) { following = false; SkyData.observerTime = new Date(SkyData.observerTime.getTime() + n * 60000) }      // real minutes: setMinutes never gets past the night the clocks go forward
     function shiftDays(n)    { var t = new Date(SkyData.observerTime); t.setDate(t.getDate()+n);       following = false; SkyData.observerTime = t }
     function resetNow()      { following = true; SkyData.observerTime = new Date() }
     function setTimeOfDay(frac) {
-        var t = new Date(SkyData.observerTime); t.setHours(0,0,0,0)
-        t.setSeconds(Math.min(86399, Math.round(frac*86400))); following = false; SkyData.observerTime = t
+        var t = new Date(SkyData.observerTime); t.setHours(0, 0, Math.min(86399, Math.round(frac*86400)), 0); following = false; SkyData.observerTime = t
     }
 
     // It opens in turn: the lake, the clock, then what lies on it, its words, last the keys. `tale` runs as long as the clock's own
@@ -247,9 +246,9 @@ PanelWindow {
         x: parent.width/2 + 175; y: parent.height/2 - (crown.lake ? 361 : 337); spacing: 5; opacity: root.prog * root.part(0.40, 0.54) * on
         property real on: root.following ? 1 : 0.35
         Behavior on on { enabled: Motion.on; NumberAnimation { duration: Theme.durFast } }
-        Rectangle { width: 7; height: 7; radius: 3.5; anchors.verticalCenter: parent.verticalCenter; color: Theme.aurora
-            SequentialAnimation on opacity { running: root.visible && root.following && Motion.on; loops: Animation.Infinite
-                NumberAnimation { to: 0.35; duration: 900; easing.type: Easing.InOutSine } NumberAnimation { to: 1; duration: 900; easing.type: Easing.InOutSine } } }
+        // by the shared slow clock: endless animations have the whole window drawn at the screen's full rate. 0.864: at 144 Hz Qt ran them that much faster than written
+        SlowPhase { id: pulse; period: 1800 * 0.864; running: root.visible && root.following && Motion.on }
+        Rectangle { width: 7; height: 7; radius: 3.5; anchors.verticalCenter: parent.verticalCenter; color: Theme.aurora; opacity: Motion.on ? 1 - 0.65 * pulse.wave : 1 }
         Text { text: Config.t("skychart.live"); color: Theme.aurora; font.family: Theme.fontSans; font.pixelSize: Theme.textXS; font.letterSpacing: 1; SoftShade {} }
     }
 
@@ -366,7 +365,7 @@ PanelWindow {
         function under(b) {
             return SkyData.view.lines.reduce(function(sum, l) {
                 function on(k) { var x = l.x + (l.x2 - l.x) * k, y = l.y + (l.y2 - l.y) * k; return x > b.x - 2 && x < b.x + b.w + 2 && y > b.y && y < b.y + b.h }
-                if (!l) return sum
+                if (!l || Math.max(l.x, l.x2) <= b.x - 2 || Math.min(l.x, l.x2) >= b.x + b.w + 2 || Math.max(l.y, l.y2) <= b.y || Math.min(l.y, l.y2) >= b.y + b.h) return sum      // far from the word
                 var c = (on(0) ? 3 : 0) + (on(1) ? 3 : 0)
                 if (!c && root.showLines) for (var k = 0.1; k < 0.95 && !c; k += 0.1) if (on(k)) c = 1
                 return sum + c
@@ -410,14 +409,18 @@ PanelWindow {
                 if (clear) {      // names of stars and figures: where they cover least of the figures. They look for another place only when a star comes under them or another figure is nearer
                     var mid = [0, 0], own = 0
                     if (below) { ways = dome.around(clear, x, y, w, h); V.lines.forEach(function(l) { if (l && l.of === clear) { mid[0] += l.x + l.x2; mid[1] += l.y + l.y2; own += 2 } }) }
-                    var cost = ways.map(function(v) {
+                    function cost(v) {
                         if (!v) return 99
                         var b = { x: x + v[0], y: y + v[1], w: w, h: h }
                         if (!dome.inside(b) || hits(b)) return 99
                         return dome.under(b) + (below ? dome.astray(b, clear) + 0.01 * Math.hypot(b.x + w / 2 - mid[0] / own, b.y + h / 2 - mid[1] / own) : 0)      // near the middle of its figure
-                    }), few = Math.min.apply(null, cost)
-                    if (few === 99) return null
-                    var way = was !== undefined && cost[was] < 99 && (cost[was] < 3 || few >= 3) ? was : cost.indexOf(few)
+                    }
+                    var way = was
+                    if (was === undefined || !(cost(ways[was]) < 3)) {      // a good place it keeps: the others are not even looked at, that was most of the work of a frame
+                        var all = ways.map(cost), few = Math.min.apply(null, all)
+                        if (few === 99) return null
+                        if (was === undefined || !(all[was] < 99) || few < 3) way = all.indexOf(few)
+                    }
                     taken.push({ x: x + ways[way][0], y: y + ways[way][1], w: w, h: h }); root.nameWay[id] = way; return ways[way]
                 }
                 if (was !== undefined && was < ways.length) { var wb = { x: x + ways[was][0], y: y + ways[was][1], w: w, h: h }; if (dome.inside(wb) && !hits(wb)) { taken.push(wb); return ways[was] } }
@@ -651,14 +654,12 @@ PanelWindow {
             ShapePath { strokeColor: Theme.gold; strokeWidth: 1.5; fillColor: "transparent"; capStyle: ShapePath.RoundCap
                 PathAngleArc { centerX: 13; centerY: 13; radiusX: 12.25; radiusY: 12.25; startAngle: ring.gap[0]; sweepAngle: ring.gap[1] } }
             Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 110 } }
-            property real br: 1
-            SequentialAnimation on br { running: root.hovered !== null && Motion.on; loops: Animation.Infinite
-                NumberAnimation { to: 1.25; duration: 700; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 1.0;  duration: 700; easing.type: Easing.InOutSine } }
-            scale: br
+            SlowPhase { id: beat; period: 1400 * 0.864; running: root.visible && root.hovered !== null && Motion.on }
+            scale: Motion.on ? 1 + 0.25 * beat.wave : 1
         }
 
         // ── search target: pulsing gold ring (up) or a mark at the horizon where it stands or will rise (below) ──
+        SlowPhase { id: sought; period: 1600 * 0.864; running: root.visible && root.found !== null && Motion.on }
         Thing {
             id: foundRing
             now: root.foundUp ? root.foundAt : null
@@ -668,11 +669,7 @@ PanelWindow {
             Rectangle {
                 anchors.centerIn: parent; width: 34; height: 34; radius: 17; color: "transparent"
                 border.color: Theme.gold; border.width: 1.5
-                property real br: 1
-                SequentialAnimation on br { running: root.foundUp && Motion.on; loops: Animation.Infinite
-                    NumberAnimation { to: 1.3; duration: 800; easing.type: Easing.InOutSine }
-                    NumberAnimation { to: 1.0; duration: 800; easing.type: Easing.InOutSine } }
-                scale: br * foundRing.entry
+                scale: (Motion.on ? 1 + 0.3 * sought.wave : 1) * foundRing.entry
             }
         }
         Thing {
@@ -684,9 +681,7 @@ PanelWindow {
             Rectangle {
                 anchors.centerIn: parent; width: 7; height: 7; rotation: 45
                 color: Theme.gold; antialiasing: true
-                SequentialAnimation on opacity { running: root.found !== null && !root.foundUp && Motion.on; loops: Animation.Infinite
-                    NumberAnimation { to: 0.35; duration: 800; easing.type: Easing.InOutSine }
-                    NumberAnimation { to: 1.0;  duration: 800; easing.type: Easing.InOutSine } }
+                opacity: Motion.on ? 1 - 0.65 * sought.wave : 1
             }
         }
 

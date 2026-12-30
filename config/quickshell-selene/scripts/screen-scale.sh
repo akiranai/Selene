@@ -8,7 +8,8 @@ mode=$(hyprctl monitors -j | jq -r --arg o "$out" '.[] | select(.name == $o) | "
 [ -n "$mode" ] || { echo "no screen called $out" >&2; exit 1; }
 # it keeps its place, unless its new size would cover a neighbour: then Hyprland places it
 pos=$(hyprctl monitors -j | jq -r --arg o "$out" --argjson s "$scale" '
-    def box(s): {x, y, r: (.x + .width / s), b: (.y + .height / s)};
+    def box(s): (if (.transform // 0) % 2 == 1 then [.height, .width] else [.width, .height] end) as [$w, $h]      # a screen on its side
+        | {x, y, r: (.x + $w / s), b: (.y + $h / s)};
     (.[] | select(.name == $o) | box($s)) as $m
     | if any(.[] | select(.name != $o) | box(.scale); .x < $m.r and $m.x < .r and .y < $m.b and $m.y < .b)
       then "auto" else "\($m.x)x\($m.y)" end')

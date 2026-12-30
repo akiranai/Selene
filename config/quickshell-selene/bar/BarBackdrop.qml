@@ -12,8 +12,14 @@ import QtQuick
 // Stacking: same layer (Top, above windows) as Bar, but instantiated BEFORE Bar in
 // shell.qml so it sits behind the Bar content. exclusiveZone = -1 → it sits at the very
 // top and reserves nothing; Bar keeps the single barHeight reservation.
+//
+// While the bar stands on its three panes this surface is empty and lets every click through. It is
+// not closed: opened again it would lie above the signs.
 PanelWindow {
     id: barbg
+    property var bar: null                               // its Bar
+    readonly property int lift: bar ? bar.lift : 0       // so far the strip is drawn up behind the edge of the screen
+    readonly property bool gone: lift >= Theme.barHeight
     // See Bar.qml — never re-declare 'screen' here; shell.qml writes PanelWindow.screen.
     color: "transparent"
     anchors { top: true; left: true; right: true }
@@ -22,12 +28,16 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.namespace: "selene:barbg"
     // ext-background-effect: the whole 30px strip frosts (formerly a selene:barbg layer rule)
-    BackgroundEffect.blurRegion: Region { item: barbg.contentItem }
+    BackgroundEffect.blurRegion: gone ? null : frost
+    readonly property Region frost: Region { item: strip }
+    mask: gone ? nothing : null
+    readonly property Region nothing: Region {}
 
     // Translucent fill → the selene:barbg blur rule turns this into frosted glass.
     // Tunable: Theme.barFrost.
     Rectangle {
-        anchors.fill: parent
+        id: strip
+        y: -barbg.lift; width: parent.width; height: parent.height; visible: !barbg.gone
         color: Theme.barFrost
     }
 
@@ -36,8 +46,8 @@ PanelWindow {
     // rest and in games. Strength via Config.barSheen (0 = off). ──
     ShaderEffect {
         id: sheen
-        anchors.fill: parent
-        visible: Config.barSheen > 0.001 && !Effects.gamesActive
+        anchors.fill: strip
+        visible: strip.visible && Config.barSheen > 0.001 && !Effects.gamesActive
         property alias iTime: drift.p
         property vector2d iResolution: Qt.vector2d(width, height)
         // tonight's sky at the wall clock's hour (SkyHours.clock, re-read each minute)
@@ -51,8 +61,10 @@ PanelWindow {
         blending: true
         SlowPhase {
             id: drift
+            calm: true
             wrap: false; rate: Math.max(0.25, Config.animSpeed) * Config.barSheenSpeed
             running: sheen.visible && !Motion.covered
         }
+        Timer { interval: 5000; running: Motion.covered && drift.p > 100000; onTriggered: drift.p %= 36000 }      // for the 32 bits of the shader, as the twig (Bar.qml)
     }
 }

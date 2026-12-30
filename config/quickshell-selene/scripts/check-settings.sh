@@ -51,4 +51,16 @@ is "a hyprlock left behind without a lock keeps no new one away" "$(lock) $(cat 
 # ── settings backup and dependency list ──
 is "every dependency line is complete" "$(grep -v '^#' "$here/../deps.list" | awk -F'|' 'NF != 5 || $1 !~ /^(core|reco|opt)$/ || $3 == "" || $4 !~ /^(repo|aur)$/ || $5 == ""')" ""
 is "every tool a feature asks for is listed" "$(cd "$here/.." && grep -rhoE 'Config\.has\("[a-z0-9-]+"\)' --include='*.qml' . | sed 's/.*("\(.*\)").*/\1/' | sort -u | while read -r c; do grep -q "|$c|" deps.list || echo "$c"; done)" ""
+is "a choice on offer is not thrown away at the next start (Config.kinds)" "$(python3 - "$here/.." 2>&1 <<'P'
+import glob, re, sys
+known = re.search(r'var kinds: \(\{(.*?)\}\)', open(sys.argv[1] + '/Config.qml').read(), re.S)[1]
+pages = ''.join(open(f).read() for f in glob.glob(sys.argv[1] + '/overlays/settings/*Page.qml'))
+for key, words in re.findall(r'(\w+): \[(.*?)\]', known, re.S):
+    row = re.search(r'PickRow \{ key: "%s";.*?options: (.*?)\n    \S' % key, pages, re.S)
+    if not row: print(key, 'has no row'); continue
+    offered = re.findall(r'\bkey: "(\w+)"', row[1]) or re.findall(r'"(\w+)"', row[1].split(']')[0])
+    odd = set(offered) - set(re.findall(r'"(\w+)"', words))
+    if odd or not offered: print(key, *sorted(odd) or ['offers nothing'])
+P
+)" ""
 [ $bad = 0 ] && echo "settings: all good"; exit $bad

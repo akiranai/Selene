@@ -179,7 +179,7 @@ PanelWindow {
 
     component Thumb: Image {
         property string path: ""
-        source: WallpaperState.preview(path) || (path ? "file://" + path : "")
+        source: WallpaperState.preview(path) || Config.fileUrl(path)
         sourceSize: Qt.size(208, 117); fillMode: Image.PreserveAspectCrop; asynchronous: true; mipmap: true
     }
 

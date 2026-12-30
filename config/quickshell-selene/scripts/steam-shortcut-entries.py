@@ -11,6 +11,7 @@ ever touches files it created (marked X-Selene-SteamShortcut=true).
     steam-shortcut-entries.py --dry-run  print what a sync would do
     steam-shortcut-entries.py --install  sync + a systemd user path unit that
                                          re-syncs whenever Steam saves shortcuts
+    steam-shortcut-entries.py --again    what that unit runs: sync, and watch new folders too
     steam-shortcut-entries.py --uninstall  remove the unit and the entries
 """
 import glob
@@ -169,34 +170,63 @@ def sync(dry=False, wanted=None):
     return 0
 
 
+def write_units(root):
+    """The service and the folders it watches; True if something in them is new."""
+    # every folder on the way: a first shortcut or a new account is noticed too
+    watch = [os.path.join(root, "userdata")]
+    for deep in ("userdata/*/", "userdata/*/config/"):
+        watch += [p.rstrip("/") for p in sorted(glob.glob(os.path.join(root, deep)))]
+    texts = {
+        # Steam saves many times within seconds: wait until it is done, and never give up because of it
+        ".service": "[Unit]\nDescription=Selene: launcher entries for non-Steam shortcuts\nStartLimitIntervalSec=0\n\n"
+                    "[Service]\nType=oneshot\nExecStartPre=/usr/bin/sleep 2\n"
+                    "ExecStart=/usr/bin/python3 \"%s\" --again\n" % os.path.realpath(__file__),
+        ".path": "[Unit]\nDescription=Selene: watch Steam's shortcut list\n\n"
+                 "[Path]\n%sUnit=%s.service\n\n[Install]\nWantedBy=default.target\n"
+                 % ("".join("PathChanged=%s\n" % p for p in watch), UNIT),
+    }
+    new = False
+    os.makedirs(UNITS, exist_ok=True)
+    for ext, text in texts.items():
+        path = os.path.join(UNITS, UNIT + ext)
+        try:
+            with open(path) as f:
+                same = f.read() == text
+        except OSError:
+            same = False
+        if not same:
+            new = True
+            with open(path, "w") as f:
+                f.write(text)
+    return new
+
+
+def again():
+    if not os.path.exists(os.path.join(UNITS, UNIT + ".path")):
+        return 0          # uninstalled while the service waited
+    root = steam_root()
+    if root and write_units(root):
+        subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
+        subprocess.run(["systemctl", "--user", "restart", UNIT + ".path"], check=False)
+    return sync()
+
+
 def install():
     root = steam_root()
     if not root:
         print("Steam not found", file=sys.stderr)
         return 1
-    os.makedirs(UNITS, exist_ok=True)
-    me = os.path.realpath(__file__)
-    with open(os.path.join(UNITS, UNIT + ".service"), "w") as f:
-        f.write(
-            "[Unit]\nDescription=Selene: launcher entries for non-Steam shortcuts\n\n"
-            "[Service]\nType=oneshot\nExecStart=/usr/bin/python3 %s\n" % me
-        )
-    watch = "".join(
-        "PathChanged=%s\n" % os.path.dirname(p)
-        for p in sorted(glob.glob(os.path.join(root, "userdata/*/config/shortcuts.vdf")))
-    ) or "PathExistsGlob=%s\n" % os.path.join(root, "userdata/*/config/shortcuts.vdf")
-    with open(os.path.join(UNITS, UNIT + ".path"), "w") as f:
-        f.write(
-            "[Unit]\nDescription=Selene: watch Steam's shortcut list\n\n"
-            "[Path]\n%sUnit=%s.service\n\n[Install]\nWantedBy=default.target\n" % (watch, UNIT)
-        )
+    write_units(root)
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
-    subprocess.run(["systemctl", "--user", "enable", "--now", UNIT + ".path"], check=False)
+    subprocess.run(["systemctl", "--user", "reset-failed", UNIT + ".path", UNIT + ".service"], stderr=subprocess.DEVNULL, check=False)
+    subprocess.run(["systemctl", "--user", "enable", UNIT + ".path"], check=False)
+    subprocess.run(["systemctl", "--user", "restart", UNIT + ".path"], check=False)
     return sync()
 
 
 def uninstall():
     subprocess.run(["systemctl", "--user", "disable", "--now", UNIT + ".path"], check=False)
+    subprocess.run(["systemctl", "--user", "stop", UNIT + ".service"], stderr=subprocess.DEVNULL, check=False)
     for ext in (".path", ".service"):
         try:
             os.remove(os.path.join(UNITS, UNIT + ext))
@@ -210,6 +240,8 @@ if __name__ == "__main__":
     arg = sys.argv[1] if len(sys.argv) > 1 else ""
     if arg == "--install":
         sys.exit(install())
+    if arg == "--again":
+        sys.exit(again())
     if arg == "--uninstall":
         sys.exit(uninstall())
     if arg in ("", "--dry-run"):

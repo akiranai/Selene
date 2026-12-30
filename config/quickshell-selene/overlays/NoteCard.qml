@@ -55,10 +55,12 @@ Item {
         if (note === blank) return
         var other = note.id !== d.id
         if (other || note.title !== d.title || note.body !== d.body || note.done !== d.done) rest = 1       // a newer message, or a changed one: its time begins again
-        if (other && Motion.on && sheet.p > 0.5) turn.restart(); else if (!turn.running) d = note
+        if (!other || !Motion.on || sheet.p <= 0.5) d = note
+        else if (!turn.running || d.id !== turn.from) { turn.from = d.id; turn.restart() }       // the old words are still going: what comes now is taken along
     }
     SequentialAnimation {
         id: turn
+        property int from: -1                   // whose words go
         NumberAnimation { target: lines; property: "opacity"; to: 0; duration: 90; easing.type: Easing.InOutSine }
         ScriptAction { script: { card.d = card.note; lines.come = 14 } }
         ParallelAnimation {

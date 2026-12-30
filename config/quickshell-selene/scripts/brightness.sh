@@ -51,11 +51,12 @@ case "${1:-}" in
     n=$2; [ "$n" -gt 100 ] && n=100
     # never all the way dark on a built-in panel: there may be no other screen to undo it on
     panel && brightnessctl -c backlight -q set "$(level panel)%" >/dev/null &
-    bs="$(buses)"; [ ${#trims[@]} -gt 0 ] && detect
+    # names for the corrections; buses() has just looked unless the numbers were given
+    bs="$(buses)"; [ ${#trims[@]} -gt 0 ] && [ -n "${SELENE_DDC_BUSES:-}" ] && detect
     for b in $bs; do ddcutil --bus "$b" setvcp 10 "$(level "$(name_of "$b")")" >/dev/null 2>&1 & done
     wait ;;
   screens)
     panel && echo panel
-    detect; for b in $(buses); do name_of "$b"; done ;;
+    bs="$(buses)"; [ -n "${SELENE_DDC_BUSES:-}" ] && detect; for b in $bs; do name_of "$b"; done ;;
   *) echo "usage: brightness.sh get | set <0-100> [screen:±n …] | screens" >&2; exit 2 ;;
 esac

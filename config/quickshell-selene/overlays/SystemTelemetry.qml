@@ -21,17 +21,13 @@ QtObject {
     property var storage: []      // [{mount, cap_gb, used_pct}]
     property var net: []          // [{iface, rx_mbps, tx_mbps, up}]
     property real cpuTemp: 0
-    property var load: [0, 0, 0]
     property string uptime: ""
-    property int procs: 0
-    property int zombie: 0
     property var top: []          // [{name, pct, pid}] pct: part of the whole PC, or of its memory
     property string topBy: ""     // the order this list really has: cpu | mem
     property var temps: []        // [{name, c}] one per device; name: a known kind (cpu, drive …) or the chip's own name
     property string host: "selene"
     property int gpuPct: -1       // -1 = unavailable
     property int batPct: -1       // -1 = no battery
-    property bool live: false
     property bool known: false    // there are figures, and they are not from an earlier look
     property var ended: []        // ended from the menu; the list is looked up every few seconds, they would stand in it until then
     function gone(pid) { ended = ended.concat([pid]); top = top.filter(function(p) { return p.pid !== pid }) }
@@ -60,7 +56,7 @@ QtObject {
         if (Date.now() - _last > 6000 * Math.max(1, Config.astrolabeRefresh)) { cpuHist = []; ramHist = []; swapHist = []; netHist = []; diskHist = []; tempHist = []; gpuHist = []; batHist = []; top = []; known = false }
         ended = []; _active = true; feed.running = true
     }
-    function stop()  { _active = false; feed.running = false; live = false }
+    function stop()  { _active = false; feed.running = false }
     // the feed ended by itself while the menu is open: start it again a little later
     property Timer _bounceTimer: Timer { id: bounceTimer; interval: 400; onTriggered: if (t._active) feed.running = true }
     property Connections _cfg: Connections {
@@ -108,8 +104,8 @@ QtObject {
         onTriggered: ipProc.running = true
     }
     property Process ipProc: Process {
-        command: ["sh", "-c", "ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1"]
-        stdout: SplitParser { onRead: function(l) { if (l.trim()) t.ipv4 = l.trim() } }
+        command: ["ip", "-4", "-o", "addr", "show", "scope", "global"]
+        stdout: StdioCollector { onStreamFinished: t.ipv4 = (text.match(/ inet ([\d.]+)/) || ["", ""])[1] }      // nothing: no network any more
     }
 
     property Process feed: Process {
@@ -133,10 +129,7 @@ QtObject {
                     t.storage = d.storage  || []
                     t.net     = d.net      || []
                     t.cpuTemp = d.cpu_temp || 0
-                    t.load    = d.load     || [0, 0, 0]
                     t.uptime  = d.uptime   || ""
-                    t.procs   = d.procs    || 0
-                    t.zombie  = d.zombie   || 0
                     t.temps   = d.temps    || []
                     t.host    = d.host     || "selene"
                     t.gpuPct  = (d.gpu_pct === undefined ? -1 : d.gpu_pct)
@@ -168,12 +161,11 @@ QtObject {
                     t.gpuHist  = t.gpuPct < 0 ? [] : t._push(t.gpuHist, t.gpuPct)
                     t.batHist  = t.batPct < 0 ? [] : t._push(t.batHist, t.batPct)
 
-                    t.live = true; t.known = true; t._last = Date.now()
+                    t.known = true; t._last = Date.now()
                 } catch (e) { /* partial line — ignore */ }
             }
         }
-        // telemetry.sh died while the panel is still open → show an honest "disconnected" state and
-        // re-arm the feed via the existing bounce timer (stop() handles the deliberate close path).
-        onExited: { if (t._active) { t.live = false; bounceTimer.restart() } }
+        // telemetry.sh died while the panel is still open → re-arm the feed (stop() handles the deliberate close path)
+        onExited: if (t._active) bounceTimer.restart()
     }
 }

@@ -1,4 +1,3 @@
-import Quickshell
 import Quickshell.Io
 import QtQuick
 import "almanac-logic.js" as Almanac
@@ -7,7 +6,7 @@ import "almanac-logic.js" as Almanac
 // real lunar phase (new = deep indigo, full = silver-blue) and cascades to apps; the palette stays.
 // Off by default; picking a palette or an accent by hand turns it off. Toggle via the
 // `lunaison` IPC or SeleneControl.
-// Instantiated once in shell.qml.
+// Instantiated once in Later.qml.
 QtObject {
     id: root
 

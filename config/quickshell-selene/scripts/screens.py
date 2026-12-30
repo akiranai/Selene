@@ -23,7 +23,8 @@ HOME = os.path.expanduser("~")
 CONF = os.environ.get("SELENE_SCREENS_DIR", HOME + "/.config/selene")
 RUN = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 KEPT, LUA, TRIAL = CONF + "/screens.json", CONF + "/screens.lua", RUN + "/selene-screens-trial.json"
-LID = RUN + "/selene-lid-panel"          # lid.sh: the panel is off because the lid is shut
+HERE = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+LID = RUN + "/selene-lid-panel-" + HERE          # lid.sh: the panel is off because the lid is shut
 UNIT, SECONDS = "selene-screens-revert", 15
 
 
@@ -212,6 +213,25 @@ def find(all_):
     return None
 
 
+def lit(r):
+    return dict(r, on=True, mode="preferred", mirror="", scale=r["scale"] or 1, auto=True)
+
+
+def settle(all_, now, old):
+    """the layout kept for the screens plugged in; none kept: like `old`"""
+    layout = find(all_)
+    if layout is None:
+        # screens never arranged together: none may stay dark or show a copy because of another set's layout
+        layout = [r if r["on"] and not r["mirror"] else lit(r) for r in old]
+    shut = os.path.exists(LID) and os.path.getsize(LID) > 0
+    lid = [r["name"] for r in layout if shut and re.match(r"eDP|LVDS|DSI", r["name"])]
+    if lid and any(r["on"] and r["name"] not in lid for r in layout):
+        layout = [r for r in layout if r["name"] not in lid]          # lid.sh has the panel
+    by = {r["name"]: r for r in now}
+    write_lua(layout)
+    use([r for r in layout if not same(r, by[r["name"]])])          # one time only: right after it Hyprland still tells the old state
+
+
 def timer(on):
     subprocess.run(["systemctl", "--user", "stop", UNIT + ".timer"], capture_output=True)
     if not on:
@@ -223,9 +243,10 @@ def timer(on):
 
 def trial():
     try:
-        return json.load(open(TRIAL))
+        t = json.load(open(TRIAL))
     except (OSError, ValueError):
         return None
+    return t if t.get("of") == HERE else None          # it ended with the Hyprland it was made in
 
 
 def main(what, given=""):
@@ -243,7 +264,7 @@ def main(what, given=""):
         except ValueError:
             fail("not a layout")
         old = trial()
-        write(TRIAL, json.dumps({"before": old["before"] if old else now, "new": layout}))
+        write(TRIAL, json.dumps({"of": HERE, "before": old["before"] if old else now, "new": layout}))
         if not timer(True):
             os.remove(TRIAL)
             fail("the safety timer did not start, so nothing was changed")
@@ -253,15 +274,24 @@ def main(what, given=""):
         t = trial()
         if not t:
             fail("nothing is being tried")
+        try:
+            layout = check(t["new"], all_)
+        except SystemExit:          # a screen came or went: said, and back at once
+            main("revert")
+            raise
         timer(False)
         os.remove(TRIAL)
-        store(check(t["new"], all_), all_)
+        store(layout, all_)
     elif what == "revert":
         t = trial()
         if t:
             os.remove(TRIAL)
-            here = {m["name"] for m in all_}
-            use([r for r in t["before"] if r["name"] in here])
+            was = {r["name"]: r for r in t["before"]}
+            back = [was[r["name"]] for r in now if r["name"] in was]
+            if len(back) == len(was) == len(now) or not os.path.exists(LUA):
+                use(back if any(r["on"] and not r["mirror"] for r in back) else map(lit, back))          # those that were on are gone
+            else:          # a screen came or went, and `apply` left it to us
+                settle(all_, now, [was.get(r["name"], r) for r in now])
         timer(False)
     elif what == "main":
         if trial():
@@ -273,17 +303,7 @@ def main(what, given=""):
     elif what == "apply":
         if trial() or not os.path.exists(LUA):
             return
-        layout = find(all_)
-        if layout is None:
-            # screens never arranged together: none may stay dark or show a copy because of another set's layout
-            layout = [r if r["on"] and not r["mirror"] else dict(r, on=True, mode="preferred", mirror="", scale=r["scale"] or 1, auto=True) for r in now]
-        shut = os.path.exists(LID) and os.path.getsize(LID) > 0
-        lid = [r["name"] for r in layout if shut and re.match(r"eDP|LVDS|DSI", r["name"])]
-        if lid and any(r["on"] and r["name"] not in lid for r in layout):
-            layout = [r for r in layout if r["name"] not in lid]          # lid.sh has the panel
-        by = {r["name"]: r for r in now}
-        write_lua(layout)
-        use([r for r in layout if not same(r, by[r["name"]])])
+        settle(all_, now, now)
     else:
         fail(__doc__)
 

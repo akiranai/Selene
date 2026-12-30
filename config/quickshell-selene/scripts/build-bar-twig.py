@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """build-bar-twig.py [folder] - the blossoming twigs of the bar (assets/painted/bar-twig-mid, -end, -front.png), drawn from curves and the
-blossom of the lock screen; shaders/bar-twig.frag colours them. Channels: r tone, g petal, b gold, a coverage. Twice the size on the screen."""
+blossom of the lock screen; shaders/bar-twig.frag colours them. Channels: r tone, g petal, b gold, a coverage. Twice the size on the screen.
+The line of the bar is the row of pixels from y = 0 to 1 in every piece: there each branch ends, one pixel thin, and passes into the line."""
 import math, os, random, sys
 import numpy as np
 from PIL import Image, ImageFilter
@@ -19,20 +20,26 @@ def spline(pts, step=0.12):
     return np.array(out)
 
 class Piece:
-    def __init__(s, w, h, ox, oy, seed):
-        s.w, s.h, s.ox, s.oy = w, h, ox, oy; s.H = np.zeros((h * K, w * K), np.float32); s.r = random.Random(seed); s.n = np.random.default_rng(seed); s.blooms = []; s.buds = []
+    def __init__(s, w, h, ox, oy, seed, clear=0.0):
+        s.w, s.h, s.ox, s.oy, s.clear = w, h, ox, oy, clear; s.H = np.zeros((h * K, w * K), np.float32); s.r = random.Random(seed); s.n = np.random.default_rng(seed); s.blooms = []; s.buds = []; s.fade = np.ones(w * K, np.float32)
     def dot(s, x, y, r):
         X, Y, R = (x + s.ox) * K, (y + s.oy) * K, r * K; x0, x1, y0, y1 = int(X - R - 1), int(X + R + 2), int(Y - R - 1), int(Y + R + 2)
         x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, s.w * K), min(y1, s.h * K)
         if x1 <= x0 or y1 <= y0: return
         yy, xx = np.mgrid[y0:y1, x0:x1]; d = R * R - (xx + 0.5 - X) ** 2 - (yy + 0.5 - Y) ** 2; np.maximum(s.H[y0:y1, x0:x1], np.sqrt(np.maximum(d, 0)), out=s.H[y0:y1, x0:x1])
-    def limb(s, pts, r0, r1, rough=0.12, shoots=0, long=(9, 20), down=0.5):
+    def limb(s, pts, r0, r1, rough=0.12, shoots=0, long=(9, 20), down=0.5, land=None):
         c = spline(pts); n = len(c); wob = np.cumsum(s.n.normal(0, 1, n)); wob -= np.linspace(wob[0], wob[-1], n); wob = wob / (np.abs(wob).max() + 1e-6)
         knots = [(s.r.random(), s.r.uniform(0.15, 0.45)) for _ in range(int(n * 0.12 / 26))]
+        on = np.zeros(n)                                                                    # land = from where it glides down, where it lies on the line, where it ends
+        if land:
+            q = np.clip((c[:, 0] - land[0]) / (land[1] - land[0]), 0, 1); on = q * q * (3 - 2 * q); c[:, 1] = c[:, 1] * (1 - on) + 0.5 * on; wob = wob * (1 - on)
         for i, (x, y) in enumerate(c):
             t = i / n; r = r0 + (r1 - r0) * t ** 0.8; r *= 1 + rough * math.sin(i * 0.031) * 0.6 + rough * 0.5 * math.sin(i * 0.013 + 2)
             for k, g in knots: r *= 1 + g * math.exp(-((t - k) * n * 0.12 / 1.5) ** 2)
-            s.dot(x, y + 0.7 * wob[i], max(r, 0.5))
+            s.dot(x, y + 0.7 * wob[i], max(r, 0.5) * (1 - on[i]) + 0.5 * on[i])
+        if land:
+            for x in np.arange(c[-1][0], land[2], math.copysign(0.12, land[2])): s.dot(x, 0.5, 0.5)
+            X = (np.arange(s.w * K) + 0.5) / K - s.ox; q = np.clip((X - land[3]) / (land[2] - land[3]), 0, 1); s.fade *= 1 - q * q * (3 - 2 * q)
         ends = []
         for j in range(shoots):
             t = (j + s.r.uniform(0.25, 0.75)) / shoots; i = min(n - 2, int(t * n)); x, y = c[i]; y += 0.7 * wob[i]; dx, dy = c[min(n - 1, i + 6)] - c[i]; a = math.atan2(dy, dx) + (1 if s.r.random() < down else -1) * (1 if dx >= 0 else -1) * math.radians(s.r.uniform(28, 62)); L = s.r.uniform(*long) * (1 - 0.35 * t); bend = s.r.uniform(-0.25, 0.25)
@@ -47,7 +54,9 @@ class Piece:
     def make(s):
         H = s.H; gy, gx = np.gradient(H); nz = 1.0 / np.sqrt(gx * gx + gy * gy + 1); lam = (-gx * -0.42 + -gy * -0.80 + 0.45) * nz       # light from the upper left
         grain = np.asarray(Image.fromarray((s.n.random((H.shape[0] // 6, H.shape[1] // 46)) * 255).astype('uint8')).resize((H.shape[1], H.shape[0]), Image.BICUBIC), np.float32) / 255
-        tone = np.clip(0.12 + 0.62 * np.clip(lam, 0, 1.2) + (grain - 0.5) * 0.22, 0.02, 0.92); a = (H > 0).astype(np.float32); petal = np.zeros_like(a); gold = np.zeros_like(a)
+        tone = 0.12 + 0.62 * np.clip(lam, 0, 1.2) + (grain - 0.5) * 0.22
+        if s.clear: near = Image.fromarray(np.clip(H * 8, 0, 255).astype('uint8')).filter(ImageFilter.MaxFilter(2 * K + 1)); tone = tone + s.clear * np.clip(1.25 - np.asarray(near, np.float32) / 8 / K, 0, 1)      # a thin twig is lighter, else one sees only the buds at its end
+        tone = np.clip(tone, 0.02, 0.92); a = (H > 0) * s.fade; petal = np.zeros_like(a); gold = np.zeros_like(a)
         L = lambda v: Image.fromarray((np.clip(v, 0, 1) * 255).astype('uint8'))
         T, G, B, A = L(tone), L(petal), L(gold), L(a)
         for x, y, ang, d in s.buds:         # a bud: a closed drop with a little sepal
@@ -67,15 +76,15 @@ class Piece:
 
 def middle():
     s = Piece(700, 70, 350, 30, 11)
-    for e in s.limb([(-8, 14), (-34, 9), (-70, 0.5), (-108, 3.4), (-150, 1), (-196, -2.6), (-250, 1.6), (-300, -0.6), (-336, -2.4)], 3.1, 0.62, shoots=10, down=1): s.bud_at(*e, 3.0) if s.r.random() < 0.75 else s.bloom_at(e[0], e[1], s.r.uniform(6, 8.5))
-    for e in s.limb([(8, 13), (34, 7), (66, 1), (112, 4), (160, -1.4), (214, 2.2), (262, -1.2), (300, -2.8)], 2.8, 0.62, shoots=9, down=1): s.bud_at(*e, 3.0) if s.r.random() < 0.75 else s.bloom_at(e[0], e[1], s.r.uniform(6, 8.5))
+    for e in s.limb([(-8, 14), (-34, 9), (-70, 0.5), (-108, 3.4), (-150, 1), (-196, -2.6), (-250, 1.6), (-300, -0.6), (-336, -2.4)], 3.1, 0.62, shoots=10, down=1, land=(-256, -312, -349, -318)): s.bud_at(*e, 3.0) if s.r.random() < 0.75 else s.bloom_at(e[0], e[1], s.r.uniform(6, 8.5))
+    for e in s.limb([(8, 13), (34, 7), (66, 1), (112, 4), (160, -1.4), (214, 2.2), (262, -1.2), (300, -2.8)], 2.8, 0.62, shoots=9, down=1, land=(232, 292, 349, 298)): s.bud_at(*e, 3.0) if s.r.random() < 0.75 else s.bloom_at(e[0], e[1], s.r.uniform(6, 8.5))
     s.limb([(-26, 9), (-31, 18), (-28, 27), (-33, 33)], 1.1, 0.4)
     for b in [(-47, 9, 12, 1), (-36, 5, 14), (-31, 14, 11.5, 1), (-34, 24, 9.5), (-60, 1, 10.5), (-69, 4.5, 8, 1), (-104, 1, 9.5), (-152, 1.5, 11), (-161, 5, 7.5, 1), (-238, 0.6, 8.5), (-300, 0, 6.5),
               (24, 12, 14.5), (34.5, 5, 11.5, 1), (19, 20.5, 9.5, 1), (62, 5, 8.5), (118, 1, 11), (128, 4.5, 7.5, 1), (202, 2, 9), (262, 0.5, 7)]: s.bloom_at(*b)
     return s.make()
 def end():
     s = Piece(380, 60, 0, 26, 23)
-    for e in s.limb([(-12, 7), (22, -1), (62, 0.6), (104, -3.6), (150, -1), (198, -4), (250, -1.4), (306, -3.6), (366, -4.6)], 3.5, 0.62, shoots=12, down=1): s.bud_at(*e, 3.0) if s.r.random() < 0.72 else s.bloom_at(e[0], e[1], s.r.uniform(6, 8.5))
+    for e in s.limb([(-12, 7), (22, -1), (62, 0.6), (104, -3.6), (150, -1), (198, -4), (250, -1.4), (306, -3.6), (366, -4.6)], 3.5, 0.62, shoots=12, down=1, land=(262, 340, 379, 350)): s.bud_at(*e, 3.0) if s.r.random() < 0.72 else s.bloom_at(e[0], e[1], s.r.uniform(6, 8.5))
     s.limb([(12, 2), (17, 10), (15, 18), (21, 26)], 1.2, 0.4)
     for b in [(-1, 1, 12, 1), (4, 10, 16), (15, 4, 12.5), (20, 23.5, 9.5), (13, 17, 8, 1), (60, 2, 9), (118, 1, 9.5), (128, -1.5, 7, 1), (192, 1.5, 8.5), (252, -1, 8), (330, -1, 6.5)]: s.bloom_at(*b)
     return s.make()

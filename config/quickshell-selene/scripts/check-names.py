@@ -24,7 +24,7 @@ if lint:
         for f, found in zip(files, pool.map(ask, files)):
             for w in found:
                 m = re.match(r'Member "(\w+)" not found on type "?(\w+)"?$', w['message']) if w['id'] == 'missing-property' else None
-                if w.get('own') or m and m.group(2) in ours:
+                if w.get('own') or w['id'] == 'duplicated-name' or m and m.group(2) in ours:      # a function and a property with one name: the call throws
                     bad.append(f"{f}:{w['line']}: " + (f'{m.group(2)} has no "{m.group(1)}"' if m else w['message']))
 else:
     print('  qmllint is not here: names are not checked')

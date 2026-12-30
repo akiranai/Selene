@@ -31,7 +31,7 @@ Variants {
             Connections { target: slot; function onPathChanged() { if (slot.path && slot.path !== win.pic) { rise.stop(); over.stop(); win.p = 0; win.pic = slot.path } } }
             Image {
                 id: img; anchors.fill: parent; visible: false; asynchronous: true; cache: false
-                source: win.pic ? "file://" + win.pic : ""; fillMode: Image.PreserveAspectCrop; sourceSize: Qt.size(win.width * win.screen.devicePixelRatio, 0)
+                source: win.pic ? "file://" + win.pic.split("/").map(encodeURIComponent).join("/") : ""; fillMode: Image.PreserveAspectCrop; sourceSize: Qt.size(win.width * win.screen.devicePixelRatio, 0)
                 onStatusChanged: { if (status === Image.Ready) rise.restart(); else if (status === Image.Error) { WallpaperState.settle(win.pic, win.screen.name, "fade"); WallpaperState.arrived(win.screen.name) } }
             }
             ShaderEffect {

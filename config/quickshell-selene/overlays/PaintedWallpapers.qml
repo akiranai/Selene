@@ -37,7 +37,7 @@ Variants {
             WlrLayershell.namespace: "selene:wallpaper"
 
             readonly property var monitor: Hyprland.monitorFor(win.screen)
-            readonly property bool hidden: Motion.covered || Painted.hides(win.screen.name) || !!(monitor && monitor.activeWorkspace && monitor.activeWorkspace.hasFullscreen)
+            readonly property bool hidden: (Motion.covered && !IdleState.coming) || Painted.hides(win.screen.name) || !!(monitor && monitor.activeWorkspace && monitor.activeWorkspace.hasFullscreen)
             // (while the lock closes a picture of the desktop lies over it, and Hyprland takes that away for some frames: both must show the same)
             readonly property bool still: hidden || Painted.closing || !Motion.on || Motion.light || Effects.gamesActive
             // a tiled window leaves only the gaps of the lake to be seen: fewer steps are enough there (with 30 on two large screens the card drew 40 W more)
@@ -47,12 +47,17 @@ Variants {
             property double wall: Date.now()       // for season and wind, which the lock screen reads at the same clock
             property real time: 0
             Component.onCompleted: { time = Painted.lakeTime(); worn = Config.activePalette; wear() }
+            // the mist is a small picture of its own: 15 steps were 23 pictures. Not while a scene comes or goes, or new colours are on their way
+            StepOnly { id: once; panel: win; on: pace.running && pane.opacity === 1 && !hues.busy && scenes.count === 1 && !!scenes.itemAt(0) && scenes.itemAt(0).opacity === 1 }
             Timer {
+                id: pace
                 property double last: 0
                 interval: Math.round(1000 / win.steps); repeat: true; running: !win.still
                 onRunningChanged: { last = 0; if (running) win.wall = Date.now() }      // after a long rest: the season it is now, from the first picture on
-                onTriggered: { var n = Date.now(); win.time += last ? Math.min(0.2, (n - last) / 1000) : interval / 1000; last = n; win.wall = n }
+                onTriggered: { var n = Date.now(); win.time += last ? Math.min(0.2, (n - last) / 1000) : interval / 1000; last = n; win.wall = n; once.step() }
             }
+            // the shader counts in 32 bits: after a few days without a restart its steps would grow to jerks. Back it goes while nobody can see it
+            Timer { interval: 5000; running: Motion.covered && win.time > 100000; onTriggered: win.time %= 36000 }
             // the palette in use; when another is taken, its light spreads out from the moon. While Vision only tries colours, the lake follows them quietly.
             LightTurn { id: hues; gentle: !win.still; Component.onCompleted: be(Painted.night) }
             property string worn: ""               // its name; a plain value, no binding: dye() compares
@@ -63,11 +68,13 @@ Variants {
             function wear() { if (slot.shown !== "" && (!lakes.count || lakes.get(lakes.count - 1).lake !== slot.shown)) lakes.append({ lake: slot.shown }) }
             Connections { target: slot; function onShownChanged() { win.wear() } }
             Item {
+                id: pane
                 anchors.fill: parent
                 opacity: slot.fading ? 0 : 1
                 Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: WallpaperState.rising[win.screen.name] ? 300 : 1000; easing.type: Easing.InOutSine } }      // short under the one that covers it
                 onOpacityChanged: if (opacity === 0) Qt.callLater(slot.gone)
                 Repeater {
+                    id: scenes
                     model: lakes
                     PaintedLake {
                         id: scene

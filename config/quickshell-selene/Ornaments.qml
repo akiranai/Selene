@@ -23,15 +23,7 @@ QtObject {
     readonly property color hi:   Qt.rgba(Theme.gold.r, Theme.gold.g, Theme.gold.b, 1)
     readonly property color pale: _mix(Theme.gold, Theme.moonstone, 0.60)
 
-    // workspace marks: the current one is full, occupied ones a first quarter, empty ones new
-    function wsPhase(active, windows) { return active ? 4 : (windows > 0 ? 2 : 0) }
-
     // 0 new, 0.5 full
     function phaseFrac(d) { return Almanac.phaseAt(d.getTime()) }
-    function phaseIndex(d) { return Math.round(phaseFrac(d) * 8) % 8 }
-    property int today: phaseIndex(new Date())
-    property Timer _tick: Timer {
-        interval: 3600000; running: true; repeat: true
-        onTriggered: root.today = root.phaseIndex(new Date())
-    }
+
 }

@@ -29,6 +29,7 @@ Singleton {
     property string taken: ""
     function bluetooth(name) { return name.indexOf("bluez_output") === 0 }
     onSinksChanged: settle.restart()
+    onCurrentChanged: settle.restart()
     Timer {
         id: settle
         interval: 700       // a card shows several profiles for a moment while it connects
@@ -44,7 +45,7 @@ Singleton {
                     var back = root.sinks.find(function(n) { return n.name === root.before })
                     root.taken = ""
                     if (back) root.use(back)
-                }
+                } else if (root.current && root.current.name !== root.taken) root.taken = ""      // another one was chosen by hand meanwhile: that one stays
             }
             root.known = names
         }

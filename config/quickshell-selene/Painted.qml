@@ -32,7 +32,7 @@ Singleton {
     // Settings: Lock and sleep. "tree" the painted night, "picture" the user's own picture with the same clock and login,
     // "nebula" the earlier lock screen.
     readonly property string lockScene: Config.lockScene === "nebula" ? "nebula" : Config.lockScene === "picture" && Config.lockPicture !== "" ? "picture" : "tree"
-    readonly property string lockPicture: Config.lockPicture === "" ? "" : "file://" + Config.lockPicture.replace(/^~(?=\/)/, Quickshell.env("HOME")).split("/").map(encodeURIComponent).join("/")
+    readonly property string lockPicture: Config.fileUrl(Config.lockPicture)
     // Unlocking: a locked screen never shows what is behind it, so the lock lets go at once and LockDawn.qml
     // (an ordinary click-through layer with the same lake) parts above the real desktop.
     signal parted()
@@ -46,7 +46,13 @@ Singleton {
     function cover(screen, on) { var c = Object.assign({}, covers); c[screen] = on; covers = c }
     readonly property bool covered: lockScene === "nebula" || !Config.animations || Object.keys(covers).every(function(s) { return covers[s] })
     property var farewells: ({})          // screen name → what was on its lock screen (LockFarewell)
-    function leave(screen, what) { var f = Object.assign({}, farewells); f[screen] = what; farewells = f }
+    // The pictures from before are let go by hand: each one holds its callback and that one the list the picture is kept in, a ring nothing
+    // would ever sweep up. They are as large as the screen: 30 to 70 MB stayed behind at every unlock.
+    function leave(screen, what) {
+        var old = farewells[screen], f = Object.assign({}, farewells)
+        f[screen] = what; farewells = f
+        if (old) old.parts.splice(0).forEach(function(p) { p.keep.destroy() })
+    }
     // Locking, the same the other way round: LockDawn takes a still picture of every screen, the lock comes on beneath it,
     // and the night closes over the picture. "closing" is true until the lock screen itself is to be seen.
     readonly property bool gentle: lockScene !== "nebula" && Config.animations
@@ -71,13 +77,19 @@ Singleton {
     // The night of the lock screen and the screensaver has that clock too, less what it has slept. On battery the lake comes to rest when
     // nobody has touched keys or mouse for a while: nothing falls any more, the wind dies down, and then nothing is drawn at all.
     property int nights: 0                // painted nights that run now (PaintedNight)
+    property int seen: 0                  // and those of them on a screen that is not dark
     property bool resting: false
     property bool hushed: false           // it has come to a stop
     property real flow: 1                 // how fast it moves
     property var _drift: ({ at: 0, flow: 1, lost: 0 })
+    // from here the seconds of the scene are counted, for all nights that run: when each began to count for itself, the one that parts
+    // over the desktop stood ten hours beside the lock. It moves on while nobody sees a night, and after a day in any case: a shader
+    // has no fine steps left for a longer time.
+    property double nightFrom: 0
     function nightNow() {                 // ms; to be asked by timers, not in bindings
         _drift = Paint.drift(_drift, Date.now(), resting, 7000, 1400); flow = _drift.flow; hushed = resting && flow === 0
-        return _drift.at - _drift.lost
+        var n = _drift.at - _drift.lost; if (!seen || n - nightFrom > 1e8) nightFrom = 36e6 * Math.floor(n / 36e6)
+        return n
     }
     IdleMonitor { id: hands; enabled: root.nights > 0 && Motion.light; timeout: 1; respectInhibitors: false; onIsIdleChanged: if (!isIdle) root._wake() }
     Timer { interval: 20000; running: hands.enabled && hands.isIdle; onTriggered: root.resting = true }

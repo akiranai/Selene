@@ -1,5 +1,5 @@
+import "."
 import QtQuick
-import "../.."
 
 // A picture laid along the path of the pointer: 64 points of it as sixteen matrices (shaders/trail-path.glsl)
 ShaderEffect {
@@ -26,12 +26,14 @@ ShaderEffect {
     property matrix4x4 p13
     property matrix4x4 p14
     property matrix4x4 p15
-    property color shade: Painted.tones[0]
-    property color middle: Painted.tones[1]
-    property color light: Painted.tones[2]
-    property color low: Painted.sky[3]
-    property color high: Painted.sky[4]
-    property color warm: Painted.warm
+    property var ink: Tint.trail
+    property color shade: ink.shade
+    property color middle: ink.middle
+    property color light: ink.light
+    property color low: ink.low
+    property color high: ink.high
+    property color warm: ink.warm
+    property color gold: ink.gold
     visible: count > 1
     function four(a, k) { var z = a.length - 1, o = [a[Math.min(k, z)], a[Math.min(k + 1, z)], a[Math.min(k + 2, z)], a[Math.min(k + 3, z)]]
         return Qt.matrix4x4(o[0].x, o[1].x, o[2].x, o[3].x, o[0].y, o[1].y, o[2].y, o[3].y, o[0].t, o[1].t, o[2].t, o[3].t, o[0].s, o[1].s, o[2].s, o[3].s) }

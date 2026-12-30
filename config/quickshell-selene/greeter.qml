@@ -53,6 +53,7 @@ ShellRoot {
     property bool unlocking: false
     property bool busy: false
     property string _pending: ""
+    property string _wait: ""
     signal cleared()
 
     // preview: run inside a normal session (no greetd socket) to look at it; Ctrl+Q quits
@@ -62,18 +63,20 @@ ShellRoot {
         if (preview) { status = Config.t("greeter.preview"); failed = true; cleared(); return }
         if (busy || unlocking || user === "" || pw === "") return
         busy = true; failed = false; status = Config.t("greeter.signingIn")
-        _pending = pw
+        _pending = pw; _wait = ""
         Greetd.createSession(user)
+        return true
     }
     Connections {
         target: Greetd
         function onAuthMessage(message, error, responseRequired, echoResponse) {
-            if (responseRequired) { Greetd.respond(root._pending); root._pending = "" }
-            else { if (error) root.status = message; Greetd.respond("") }
+            if (responseRequired) Greetd.respond(root._pending)      // every question: some stacks ask twice
+            else if (/^[(（].*\d.*[)）]$/.test(message)) root._wait = " " + message      // pam_faillock has shut the account: "(10 minutes left to unlock)"
+            else if (error) root.status = message                    // Quickshell itself answers what is only a message
         }
         function onAuthFailure(message) {
             root._pending = ""; root.busy = false; root.failed = true
-            root.status = Config.t("lock.wrong")
+            root.status = Config.t(root._wait ? "lock.maxtries" : "lock.wrong") + root._wait
             root.cleared()
         }
         function onError(error) {
@@ -82,7 +85,7 @@ ShellRoot {
             root.cleared()
         }
         function onReadyToLaunch() {
-            root.status = ""
+            root._pending = ""; root.status = ""
             root.unlocking = true          // the lock screen's dawn/unlock bloom
             launchTimer.start()
         }
@@ -103,6 +106,7 @@ ShellRoot {
             required property var modelData
             screen: modelData
             readonly property bool primary: modelData === Quickshell.screens[0]
+            onPrimaryChanged: if (primary && face.item) face.item.focusField()      // the first screen was unplugged
             anchors { top: true; bottom: true; left: true; right: true }
             exclusiveZone: -1
             color: Theme.void_
@@ -127,8 +131,8 @@ ShellRoot {
                         return root.preview ? Config.t("greeter.previewHint")
                              : root.users.length > 1 ? Config.t("greeter.hintMulti") : Config.t("lock.hint")
                     })
-                    item.submitted.connect(function() { root.login(item.password) })
-                    item.userCycle.connect(function(step) { root.cycleUser(step); item.clearField() })
+                    item.submitted.connect(function() { if (root.login(item.password)) item.sent = item.password.length })
+                    item.userCycle.connect(function(step) { if (root.busy) return; root.cycleUser(step); item.clearField() })
                     if (win.primary) item.focusField()
                 }
             }

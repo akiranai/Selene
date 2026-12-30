@@ -1,5 +1,4 @@
 pragma Singleton
-import Quickshell
 import Quickshell.Io
 import QtQuick
 import "StarCatalog.js" as Stars

@@ -31,8 +31,11 @@ Singleton {
         if (old && (done >= 0 || old.summary === entry.summary && entry.category !== "message" && entry.time - old.time < 600000)) {
             entries = entries.map(function(e) { return e === old ? Object.assign(entry, { uid: old.uid, time: old.time, read: done >= 0 && old.read }) : e })
         } else { entry.uid = ++_uid; entries = [entry].concat(entries).slice(0, cap) }
-        save.restart(); return entry.uid
+        if (!save.running) _since = Date.now()
+        if (Date.now() - _since < 30000) save.restart()       // something that tells how far it is every second must not put it off for ever
+        return entry.uid
     }
+    property double _since: 0
     function isRead(uid) { var e = entries.find(function(x) { return x.uid === uid }); return !e || e.read }      // read, or thrown away
     function markRead(uids) {                    // without a list: all of them
         if (!entries.some(function(e) { return !e.read && (!uids || uids.indexOf(e.uid) >= 0) })) return

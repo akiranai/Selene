@@ -1,9 +1,15 @@
+singleton Tint 1.0 Tint.qml
 PathArt 1.0 PathArt.qml
+Falling 1.0 Falling.qml
 Puffs 1.0 Puffs.qml
-Aurora 1.0 Aurora.qml
+North 1.0 North.qml
+Veil 1.0 Veil.qml
 Again 1.0 Again.qml
 Mist 1.0 Mist.qml
 Blossom 1.0 Blossom.qml
 Fireflies 1.0 Fireflies.qml
 Twig 1.0 Twig.qml
-Classic 1.0 Classic.qml
+Lines 1.0 Lines.qml
+Sparks 1.0 Sparks.qml
+Touch 1.0 Touch.qml
+Shaken 1.0 Shaken.qml

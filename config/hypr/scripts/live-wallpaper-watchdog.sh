@@ -18,6 +18,7 @@ command -v linux-wallpaperengine >/dev/null 2>&1 || exit 0
 
 # connected outputs as the awww daemon sees them (space-padded for word-boundary matching)
 connected=" $(awww query 2>/dev/null | grep -oE '^: [^:]+' | sed 's/^: //' | tr '\n' ' ') "
+[ -n "${connected// /}" ] || exit 0          # the daemon does not answer: which screens there are is not known, so nothing is stopped
 
 # 1) restart missing renderers for connected we:<id> outputs
 for out in $connected; do

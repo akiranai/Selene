@@ -20,7 +20,7 @@ Column {
     readonly property bool changed: plan.length > 0 && !Logic.same(now, plan)
     readonly property string script: Quickshell.shellPath("scripts/screens.py")
     spacing: 10
-    onShownChanged: if (shown && secs === 0) { note = ""; lister.running = true }
+    onShownChanged: if (shown && secs === 0) { note = ""; plan = now; lister.running = true }
     function label(s) { return s.panel ? Config.t("screens.panel") : s.title }
     function set(what) { note = ""; plan = Logic.change(plan, pick, what) }
     function run(step, input) { if (doer.running) return; note = ""; doer.step = step; doer.input = input || ""; doer.running = true }
@@ -29,7 +29,11 @@ Column {
     Timer { id: settle; interval: 3000; onTriggered: lister.running = true }
     Process { id: lister; command: ["python3", root.script, "list"]
         stdout: StdioCollector { onStreamFinished: { var l; try { l = JSON.parse(text) } catch (e) { return }
-            root.now = l; root.plan = l; if (!l.some(function(s) { return s.name === root.pick })) root.pick = (l.find(function(s) { return s.on }) || l[0] || { name: "" }).name } } }
+            if (root.secs || doer.running) return        // a trial: what is there now is not what it goes back to; asked again after it
+            var mine = root.changed && l.length === root.plan.length && root.plan.every(function(p) { return l.some(function(s) { return s.name === p.name }) })
+            root.now = l
+            root.plan = !mine ? l : root.plan.map(function(p) { return Object.assign({}, p, { main: l.find(function(s) { return s.name === p.name }).main }) })        // moved since it was asked: that stays
+            if (!l.some(function(s) { return s.name === root.pick })) root.pick = (l.find(function(s) { return s.on }) || l[0] || { name: "" }).name } } }
     Process {
         id: doer
         property string step: ""
@@ -157,7 +161,7 @@ Column {
             value: root.sel ? root.sel.mirror : ""; onPicked: function(k) { root.set({ mirror: k }) } }
         Column { visible: !!root.sel && root.sel.on; width: parent.width; spacing: 8
             Head { text: Config.t("screens.resolution") }
-            Picks { options: root.sel ? Logic.resolutions(root.sel).slice(0, 8).map(function(r) { return { key: r, label: r.replace("x", " × ") } }) : []
+            Picks { options: root.sel ? Logic.resolutions(root.sel).filter(function(r, i) { return i < 8 || r === Logic.res(Logic.modeOf(root.sel)) }).map(function(r) { return { key: r, label: r.replace("x", " × ") } }) : []
                 value: root.sel ? Logic.res(Logic.modeOf(root.sel)) : ""; onPicked: function(k) { root.set({ mode: Logic.best(root.sel, k), scale: 1 }) } }
             Head { text: Config.t("screens.rate") }
             Picks { options: root.sel ? Logic.rates(root.sel, Logic.res(Logic.modeOf(root.sel))).map(function(r) { return { key: r, label: r.replace(/\.?0+$/, "") + " Hz" } }) : []

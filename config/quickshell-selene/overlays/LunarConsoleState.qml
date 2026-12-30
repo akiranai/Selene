@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import Quickshell.Networking
 import Quickshell.Bluetooth
 import Quickshell.Services.Pipewire
 import Quickshell.Services.Mpris
@@ -17,10 +16,6 @@ import "../sound-logic.js" as Sound
 // strings that are cheaper to poll (ssid) come from small processes.
 QtObject {
     id: state
-
-    // set by LunarConsole (Binding on visible) — gates the console-only pollers
-    // (ssid); their triggeredOnStart refreshes them the moment the disc opens
-    property bool consoleOpen: false
 
     // ── identity ──────────────────────────────────────────────────────────
     property string username: "user"
@@ -63,13 +58,10 @@ QtObject {
     // ── night light (gammastep) — mode-driven: off | manual | auto | custom ──
     // nightAvailable is detected at runtime, so the console tile lights up the moment
     // gammastep is on PATH — no code change needed once it's installed.
-    //   manual → one-shot warm now; off → reset.
-    //   auto   → a persistent gammastep daemon does real sunset→sunrise transitions from
-    //            the weather location (gammastep owns the gamma; the Process `running:`
-    //            binding tears it down on mode change — gammastep resets gamma on exit).
-    //   custom → the shared scheduler flips warm/neutral one-shots at nightStart/nightEnd.
-    // Only ONE gammastep ever runs: the auto daemon is alive only in auto mode; manual/custom
-    // use transient one-shots (-O/-x exit immediately). The console tile is a manual quick-toggle.
+    // One gammastep for every mode, started and ended by reconcileNight(). On Wayland it holds the colours for as long as it lives and
+    // gives them back when it ends; a second one is refused meanwhile, and its -O and -x do not end by themselves there either.
+    //   auto            its own sunset and sunrise from the weather's place, slowly: told to end, it takes four seconds
+    //   manual, custom  the same warmth day and night, at once (-r); custom: from nightStart to nightEnd
     property bool nightAvailable: false
     property Process nightDetect: Process {
         running: true
@@ -78,20 +70,12 @@ QtObject {
     }
     onNightAvailableChanged: if (nightAvailable) reconcileTimer.restart()
 
-    // auto: real solar transitions from the weather lat/lon (gammastep does the ephemeris)
-    property Process nightDaemon: Process {
-        running: state.nightAvailable && Config.nightMode === "auto" && !state._nightAgain
-        onExited: state._nightAgain = false
-        command: ["gammastep", "-l", Config.weatherLat + ":" + Config.weatherLon,
-                  "-t", "6500:" + Config.nightTemp, "-m", "wayland"]
-    }
-    // another warmth or another place while the light is warm: at once
-    property bool _nightAgain: false          // gammastep takes new numbers only when it starts
-    property Connections nightWatch: Connections { target: Config; function onNightTempChanged() { nightChange.restart() } function onWeatherLatChanged() { nightChange.restart() } }
-    property Timer nightChange: Timer { interval: 250; onTriggered: if (state.nightDaemon.running) state._nightAgain = true; else { state._nightWarmApplied = false; state.reconcileNight() } }
-    // manual/custom: transient one-shots
-    property Process nightOneShot: Process {}
-    property bool _nightWarmApplied: false
+    property Process nightDaemon: Process { onExited: if (state._nightEnds) { state._nightEnds = false; state.reconcileNight() } }
+    property bool _nightEnds: false           // it was told to end
+    property string _nightRuns: ""            // the numbers it was started with: it takes no others
+    property Connections nightWatch: Connections { target: Config
+        function onNightModeChanged() { state.reconcileTimer.restart() } function onNightTempChanged() { state.reconcileTimer.restart() }
+        function onWeatherLatChanged() { state.reconcileTimer.restart() } function onWeatherLonChanged() { state.reconcileTimer.restart() } }
     readonly property bool nightCustomActive: { clockTick; return Config.nightMode === "custom" && withinWindow(new Date(), Config.nightStart, Config.nightEnd) }
     readonly property bool nightShouldWarm: Config.nightMode === "manual" || nightCustomActive
     onNightShouldWarmChanged: reconcileTimer.restart()
@@ -99,14 +83,15 @@ QtObject {
     readonly property bool nightOn: Config.nightMode === "auto" ? nightAvailable : nightShouldWarm
     property Timer reconcileTimer: Timer { interval: 280; onTriggered: state.reconcileNight() }
     function reconcileNight() {
-        if (!nightAvailable) return
-        if (Config.nightMode === "auto") { state._nightWarmApplied = false; return }   // daemon owns gamma
-        if (nightShouldWarm === state._nightWarmApplied) return                          // no change → no flicker
-        state._nightWarmApplied = nightShouldWarm
-        nightOneShot.command = nightShouldWarm
-            ? ["gammastep", "-P", "-O", String(Config.nightTemp)]   // reset+warm one-shot
-            : ["gammastep", "-x"]                                   // neutral
-        nightOneShot.running = true
+        var t = Config.nightTemp, hand = Config.nightMode !== "auto", p = nightDaemon
+        var want = !nightAvailable || !nightOn ? "" : hand ? "-r -l 0:0 -t " + t + ":" + t : "-l " + Config.weatherLat + ":" + Config.weatherLon + " -t 6500:" + t
+        if (!p.running) {
+            if (!want) return
+            _nightRuns = want; p.command = ["setpriv", "--pdeathsig", "KILL", "gammastep", "-m", "wayland"].concat(want.split(" ")); p.running = true; return
+        }
+        if (want === _nightRuns && !_nightEnds) return
+        if (!_nightEnds) { _nightEnds = true; p.running = false; reconcileTimer.restart() }
+        else if (want && hand) p.signal(15)        // told a second time it ends at once
     }
     // console tile: manual quick-toggle (manual ↔ off); auto/custom are chosen in Settings.
     function toggleNight() {
@@ -164,6 +149,8 @@ QtObject {
         running: state.keepAwake
         command: ["systemd-inhibit", "--what=idle", "--who=Selene",
                   "--why=Selene keep-awake", "--mode=block", "sleep", "infinity"]
+        // refused, or ended by itself: the switch must not say "on"
+        onRunningChanged: if (!running && state.keepAwake) Qt.callLater(function() { if (!state.inhibitProc.running) state.keepAwake = false })
     }
 
     // ── screen recording (gpu-screen-recorder via scripts/record.sh) ────────
@@ -198,7 +185,7 @@ QtObject {
         _recArm = true; recArmTimer.restart()
         recPoll.running = true                   // optimistic re-poll
     }
-    // IPC lives here (not shell.qml): this singleton isn't in shell.qml's root scope.
+    // IPC lives here (not Later.qml): this singleton isn't in Later.qml's root scope.
     //   qs ipc -c selene call record toggle   ·   qs ipc -c selene call keepawake toggle
     property IpcHandler recordIpc: IpcHandler {
         target: "record"
@@ -401,7 +388,7 @@ QtObject {
     readonly property bool   mediaPlaying: mediaActive && player.playbackState === MprisPlaybackState.Playing
     // in the bar only while there is something to go on with: a film at its end, a stopped player or one that has been silent
     // for ten minutes leaves it. The Console and the media keys still reach it.
-    readonly property bool   mediaOver:    mediaActive && !mediaPlaying && (player.playbackState === MprisPlaybackState.Stopped || player.length > 0 && player.position >= player.length - 1.5)
+    readonly property bool   mediaOver:    mediaActive && !mediaPlaying && (player.playbackState === MprisPlaybackState.Stopped || player.lengthSupported && player.length > 0 && player.position >= player.length - 1.5)
     property bool            mediaSilent:  false
     readonly property bool   mediaShown:   mediaActive && !mediaOver && !mediaSilent
     readonly property bool   _quiet:       mediaActive && !mediaPlaying
@@ -409,7 +396,7 @@ QtObject {
     property Timer _silence: Timer { interval: 600000; running: state._quiet; onTriggered: state.mediaSilent = true }
     readonly property string mediaTitle:   mediaActive ? (player.trackTitle  || "") : ""
     readonly property string mediaArtist:  mediaActive ? (player.trackArtist || "") : ""
-    readonly property real   mediaProgress: { _mediaTick; return (mediaActive && player.length > 0) ? Math.max(0, Math.min(1, player.position / player.length)) : 0 }
+    readonly property real   mediaProgress: { _mediaTick; return (mediaActive && player.lengthSupported && player.length > 0) ? Math.max(0, Math.min(1, player.position / player.length)) : 0 }
 
     // ── moon phase ── 0 new … 0.5 full … 1 new
     function phaseAt(date) { return Almanac.phaseAt(date.getTime()) }

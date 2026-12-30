@@ -57,7 +57,6 @@ Item {
             property size size: Qt.size(width, height)
             property color ink: Qt.tint(Painted.ink, sheet.tone)
             property color light: Painted.sky[4]
-            property color glass: Painted.sky[0]
         }
         Rectangle {
             x: sheet.room; y: sheet.room; width: sheet.width; height: sheet.height

@@ -17,6 +17,11 @@ PanelWindow {
     visible: card.there
     color: "transparent"
     screen: spot
+    // its screen is gone, and the window with it: no farewell, the next one begins anew
+    Connections {
+        target: Quickshell
+        function onScreensChanged() { if (!root.wanted || !root.spot || Quickshell.screens.indexOf(root.spot) >= 0) return; card.atOnce = true; PopoverManager.close(); card.atOnce = false }
+    }
     anchors { top: true; left: true; right: true; bottom: true }
     exclusiveZone: 0
     mask: Region { item: root.wanted ? around : null }      // on its way out it is no longer in the way of a click
@@ -30,7 +35,7 @@ PanelWindow {
         target: "popover"
         function toggle(kind: string): string {
             var k = ({ bluetooth: "bt", sound: "audio", drives: "drive" })[kind] || kind; if (PopoverManager.kinds.indexOf(k) < 0) return "unknown, there are: " + PopoverManager.kinds.join(" ")
-            PopoverManager.toggle(k, -1, null); return "ok"
+            PopoverManager.toggle(k, -1, Quickshell.screens.find(function(s) { return Hyprland.focusedMonitor && s.name === Hyprland.focusedMonitor.name }) || null); return "ok"
         }
     }
     // the keyboard goes back to the window that had it (OnDemand alone leaves it with the dying surface)
@@ -61,6 +66,7 @@ PanelWindow {
     function anew() { card.opacity = 1; page.opacity = 1; drift = 0; if (wanted) { aim(); kind = target } }
     Connections {
         target: PopoverManager
+        function onScreenChanged() { if (!root.wanted && card.p === 0) root.spot = PopoverManager.screen }      // before it opens: else the window was made on the last screen, and again on this one
         function onActiveChanged() {
             if (!root.wanted) return
             root.picking = ""; root.forgetting = ""
@@ -227,8 +233,9 @@ PanelWindow {
                     }
                 }
                 Card {
-                    id: devicesCard; name: "devices"; empty: Config.t("status.no_device")
-                    rows: !live ? [] : Devices.batteries.map(function(b) { return { key: b.name, icon: b.bt ? "\ue1a7" : "\ue323", tint: b.pct <= 10 ? "rose" : b.pct <= 20 ? "gold" : "cyan", title: b.name, sub: b.charging ? Config.t("laptop.charging") : "", end: b.pct + "%", endTint: b.charging ? "aurora" : b.pct <= 10 ? "rose" : b.pct <= 20 ? "gold" : "moonstone", dead: true } })
+                    id: devicesCard; name: "devices"; empty: Config.t("status.no_device"); steady: true
+                    onLiveChanged: if (live) Devices.look()
+                    rows: !live ? [] : Devices.batteries.map(function(b) { return { key: b.id, icon: b.bt ? "\ue1a7" : b.kind === "headset" ? "\uf01f" : "\ue323", tint: b.pct <= 10 ? "rose" : b.pct <= 20 ? "gold" : "cyan", title: b.name, sub: b.charging ? Config.t("laptop.charging") : "", end: b.pct + "%", endTint: b.charging ? "aurora" : b.pct <= 10 ? "rose" : b.pct <= 20 ? "gold" : "moonstone", dead: true } })
                 }
                 Card {
                     id: hiddenCard; name: "hidden"; empty: Config.t("hidden.none"); steady: true
@@ -253,7 +260,7 @@ PanelWindow {
         function onFailedChanged() {
             if (NetState.failed === "") return
             if (NetState.badKey && PopoverManager.active === "wifi") wifiCard.asking = NetState.failed
-            else Quickshell.execDetached(["notify-send", "-a", "Selene", "--", Config.t("status.wifi_failed").replace("%1", NetState.failed), NetState.badKey ? Config.t("status.wifi_bad_key") : ""])
+            else Quickshell.execDetached(["notify-send", "-a", "Selene", "--", Config.t("status.wifi_failed").replace("%1", function() { return NetState.failed }), NetState.badKey ? Config.t("status.wifi_bad_key") : ""])
         }
     }
 

@@ -50,7 +50,8 @@ float petal(vec2 d, float sz, float soft) { float yy = abs(d.y) / (sz * 0.55), x
 
 // a branch over the water. at: its place, size in heights, u0: 0..1 inside its picture
 vec4 branch(sampler2D t, vec2 u, float lod) { if (any(lessThan(u, vec2(0.0))) || any(greaterThan(u, vec2(1.0)))) return vec4(0.0); return texture(t, u, lod); }
-vec2 swayed(vec2 u, vec2 root, float sp) { float far = clamp(length(u - root) - 0.10, 0.0, 1.0);
+vec2 swayed(vec2 u, vec2 root, float sp) { if (any(lessThan(u, vec2(-0.06))) || any(greaterThan(u, vec2(1.08)))) return u;      // neither the branch nor its shadow
+    float far = clamp(length(u - root) - 0.10, 0.0, 1.0);
     return u + vec2(sin(time * 0.42 * sp + u.y * 4.0), 0.7 * sin(time * 0.33 * sp + u.x * 5.0 + 1.0)) * far * far * 0.011 + (vec2(vn(u * 30.0 + time * 0.4), vn(u * 30.0 + 30.0 - time * 0.35)) - 0.5) * far * 0.0025; }
 vec2 atA(vec2 p, float asp) { float hh = 0.70, ww = hh * 1.3333; return (p - vec2(asp - ww * 0.80, -hh * 0.17) - lean * 0.010) / vec2(ww, hh); }
 vec2 atB(vec2 p, float asp) { float hh = 0.70, ww = hh * 1.3333; return (p - vec2(-ww * 0.30, 0.635) + lean * -0.014) / vec2(ww, hh); }
@@ -67,7 +68,7 @@ void main() {
     vec2 swell = vec2(vn(p * 2.6 + vec2(time * 0.09, -time * 0.05)), vn(p * 2.6 + vec2(40.0 - time * 0.06, time * 0.08))) - 0.5;
     vec2 rip = vec2(vn(p * vec2(9.0, 15.0) + vec2(time * 0.22, time * 0.13)), vn(p * vec2(9.0, 15.0) + vec2(-time * 0.17, 20.0 + time * 0.20))) - 0.5;
     float line = 0.0, bend = 0.0;
-    for (int i = 0; i < 3; i++) { float f = fract(time / 15.0 + float(i) / 3.0), rr = calm.z * 1.02 + 0.80 * f, w = (rc - rr) / (0.0035 + 0.0055 * f), k = (1.0 - f) * (1.0 - f) * smoothstep(0.0, 0.10, f) * (0.55 + 0.45 * vn(dc / max(rc, 1e-4) * 1.9 + vec2(float(i) * 9.0, time * 0.1))); line += exp(-w * w) * k; bend += -w * exp(-w * w) * k; }
+    for (int i = 0; i < 3; i++) { float f = fract(time / 15.0 + float(i) / 3.0), rr = calm.z * 1.02 + 0.80 * f, w = (rc - rr) / (0.0035 + 0.0055 * f); if (abs(w) > 4.0) continue; float k = (1.0 - f) * (1.0 - f) * smoothstep(0.0, 0.10, f) * (0.55 + 0.45 * vn(dc / max(rc, 1e-4) * 1.9 + vec2(float(i) * 9.0, time * 0.1))); line += exp(-w * w) * k; bend += -w * exp(-w * w) * k; }
     vec2 dt = p - touch.xy; float rt = length(dt), tb = 0.0;
     if (touch.z > 0.0 && touch.z < 1.0) for (int i = 0; i < 3; i++) { float f = clamp(touch.z * 1.25 - 0.12 * float(i), 0.0, 1.0), w = (rt - 0.62 * f) / (0.004 + 0.008 * f), k = pow(1.0 - f, 1.6) * smoothstep(0.0, 0.05, f) * touch.w * (1.0 - 0.25 * float(i)); line += 1.5 * exp(-w * w) * k; tb += -w * exp(-w * w) * k; }
     vec2 s = p + swell * 0.050 + rip * 0.012 + dc / max(rc, 0.01) * bend * 0.012 + dt / max(rt, 0.01) * tb * 0.012 - lean * 0.006;
@@ -76,29 +77,36 @@ void main() {
     float far = length((qt_TexCoord0 - vec2(0.5)) * vec2(1.0, 0.85)) * 1.6, deep = fbm(s * 1.1 + vec2(time * 0.006, 3.0));
     vec3 c = mix(skyTop.rgb, skyLow.rgb, clamp(0.10 + 0.75 * far * far * (0.45 + deep), 0.0, 1.0)); c += haze.rgb * 0.10 * far * smoothstep(0.35, 0.8, deep);
     vec2 cq = s * vec2(1.25, 2.3) + vec2(time * 0.012, time * 0.004); vec2 cw = vec2(fbm(cq + 5.0), fbm(cq + 11.0)) - 0.5; float cl = 0.80 * fbm(cq + cw * 0.7) + 0.20 * fbm(cq * 4.0 + cw * 2.0 + 31.0), body = smoothstep(0.40, 0.78, cl);
-    float up = smoothstep(0.46, 0.76, fbm(cq + cw * 0.7 + vec2(-0.05, 0.11)));      // light from the moon's side
+    float up = body > 0.0 ? smoothstep(0.46, 0.76, fbm(cq + cw * 0.7 + vec2(-0.05, 0.11))) : 0.0;      // light from the moon's side
     c = mix(c, mix(mix(shade.rgb, mid.rgb, 0.45), mix(mid.rgb, haze.rgb, 0.55), clamp(body - up * 0.6, 0.0, 1.0)), body * 0.50 * (0.25 + 0.75 * out_));
     float st = stars(s * 1080.0, 46.0, 0.42, 0.9, 1.0) * 0.8 + stars(s * 1080.0, 150.0, 0.55, 1.6, 2.0); c += mix(light.rgb, vec3(1.0), 0.4) * st * (1.0 - 0.75 * body) * (0.35 + 0.65 * out_);
+
+    // tonight's moon, further down; the glitter of its path is that of the aurora too, and it is dear: once, and only where one of them is
+    vec2 M = vec2(0.165 * asp, 0.235), dm = p - lean * 0.004 - M; float R = 0.082, r = length(dm) / R, illum = 0.35 + 0.65 * (0.5 - 0.5 * cos(phase * TAU));
+    float path = exp(-length((p - M) * vec2(3.4, 1.5)) * 2.4) * 0.42 * illum * smoothstep(0.95, 1.15, r), shine = path > 0.002 ? glint(p, time) : -1.0;
 
     // aurora: a torn crown round the disc, its foot sharp, its light running outwards in rays, cut by the ripple
     if (aurora > 0.0) { vec2 da = s - C; da.y *= 1.12; float ra = length(da), an = atan(da.y, da.x); vec3 au = vec3(0.0);
         for (int i = 0; i < 2; i++) { float fi = float(i); vec2 dir = vec2(cos(an), sin(an)); float wob = fbm(dir * (1.3 + 0.5 * fi) + vec2(time * 0.020 + fi * 9.0, -time * 0.014));
-            float foot = calm.z * (1.16 + 0.40 * fi) + (wob - 0.42) * 0.70, v = (ra - foot) / (0.42 + 0.25 * wob), part = smoothstep(0.36, 0.74, 0.55 * fbm(dir * 0.95 + vec2(fi * 5.0 - time * 0.012, time * 0.010 + 2.0)) + 0.45 * (0.5 + 0.5 * cos(2.0 * an + 1.6 + fi * 1.3 - time * 0.021 + 3.0 * (wob - 0.5))));     // two wandering bands, never none
+            float foot = calm.z * (1.16 + 0.40 * fi) + (wob - 0.42) * 0.70, v = (ra - foot) / (0.42 + 0.25 * wob); if (v <= -0.16) continue;
+            float part = smoothstep(0.36, 0.74, 0.55 * fbm(dir * 0.95 + vec2(fi * 5.0 - time * 0.012, time * 0.010 + 2.0)) + 0.45 * (0.5 + 0.5 * cos(2.0 * an + 1.6 + fi * 1.3 - time * 0.021 + 3.0 * (wob - 0.5))));     // two wandering bands, never none
+            if (part <= 0.0) continue;
             float bendy = an + 0.10 * wob + 0.05 * v, ray = 0.62 + rays(bendy, wob, fi); if (an > 2.94) ray = mix(ray, 0.62 + rays(bendy - TAU, wob, fi), smoothstep(2.94, 0.5 * TAU, an));      // the angle starts over at the left: no cut there
             float g = smoothstep(-0.16, 0.10, v) * exp(-max(v, 0.0) * 1.75); vec3 k = mix(auroraLow.rgb, mix(auroraHigh.rgb, haze.rgb, 0.45) * 1.25, smoothstep(0.08, 0.70, v)); au += (k * ray + light.rgb * 0.20 * exp(-pow((v - 0.02) / 0.09, 2.0))) * g * part * (1.0 - 0.30 * fi); }
-        c += au * aurora * (0.60 + 0.42 * glint(p, time)) * (1.0 - 0.45 * body); }
+        if (au.r + au.g + au.b > 0.002) { if (shine < 0.0) shine = glint(p, time); c += au * aurora * (0.60 + 0.42 * shine) * (1.0 - 0.45 * body); } }
 
-    // tonight's moon: it lies perfectly still, only its path of light glitters
-    vec2 M = vec2(0.165 * asp, 0.235), dm = p - lean * 0.004 - M; float R = 0.082, r = length(dm) / R, illum = 0.35 + 0.65 * (0.5 - 0.5 * cos(phase * TAU));
+    // it lies perfectly still, only its path of light glitters
     c += (light.rgb * 0.22 * exp(-max(r - 1.0, 0.0) * 1.5) + haze.rgb * 0.20 * exp(-max(r - 1.0, 0.0) * 0.45)) * illum;
     if (r < 1.08) { vec2 q = dm / R; float z = sqrt(max(1.0 - r * r, 0.0)), an = phase * TAU, sun = q.x * sin(an) - z * cos(an), lit = smoothstep(-0.05, 0.30, sun), t = texture(moonTex, 0.5 + q * 0.4925).r; vec3 mc = mix(light.rgb * 0.62, mix(light.rgb, vec3(1.0, 0.985, 0.95), 0.6), smoothstep(0.25, 0.97, t)); c = mix(c, mc, smoothstep(1.008, 0.985, r) * lit * 0.96); }
-    c += mix(haze.rgb, light.rgb, 0.7) * glint(p, time) * exp(-length((p - M) * vec2(3.4, 1.5)) * 2.4) * 0.42 * illum * smoothstep(0.95, 1.15, r);
+    if (path > 0.002) c += mix(haze.rgb, light.rgb, 0.7) * shine * path;
 
     c += mix(haze.rgb, light.rgb, 0.6) * line * 0.24;
 
     // petals resting on the water, turning round the disc with it, each with its shadow
-    for (int i = 0; i < 3; i++) { float fi = float(i), cell = 0.088 + 0.034 * fi; vec2 w = rot(time * (0.0042 - 0.0008 * fi) + fi) * (dc + swell * 0.020) / cell + fi * 17.3, id = floor(w); float k = h1(id + fi * 9.0), dense = 0.03 + 0.42 * smoothstep(0.50, 0.74, fbm(id * 0.17 + 3.0 + fi)); if (k > dense) continue;
-        vec2 d = (fract(w) - 0.5 - 0.34 * (h2(id) - 0.5) - 0.05 * vec2(sin(time * 0.3 + k * 50.0), cos(time * 0.24 + k * 70.0))) * cell * 1080.0; float an = h1(id + 3.0) * TAU + 0.25 * sin(time * 0.22 + k * 90.0), sz = 3.0 + 6.5 * pow(h1(id + 2.0), 1.8); mat2 m = rot(an); float keep = smoothstep(calm.z * 0.93, calm.z * 1.18, rc);
+    for (int i = 0; i < 3; i++) { float fi = float(i), cell = 0.088 + 0.034 * fi; vec2 w = rot(time * (0.0042 - 0.0008 * fi) + fi) * (dc + swell * 0.020) / cell + fi * 17.3, id = floor(w); float k = h1(id + fi * 9.0); if (k > 0.45) continue;
+        vec2 d = (fract(w) - 0.5 - 0.34 * (h2(id) - 0.5) - 0.05 * vec2(sin(time * 0.3 + k * 50.0), cos(time * 0.24 + k * 70.0))) * cell * 1080.0; if (dot(d, d) > 576.0) continue;      // neither it nor its shadow
+        float dense = 0.03 + 0.42 * smoothstep(0.50, 0.74, fbm(id * 0.17 + 3.0 + fi)); if (k > dense) continue;
+        float an = h1(id + 3.0) * TAU + 0.25 * sin(time * 0.22 + k * 90.0), sz = 3.0 + 6.5 * pow(h1(id + 2.0), 1.8); mat2 m = rot(an); float keep = smoothstep(calm.z * 0.93, calm.z * 1.18, rc);
         c *= 1.0 - 0.20 * petal(m * (d - vec2(1.5, 3.0)), sz * 1.5, 0.9) * keep; vec2 e = m * d; float lit = 0.62 + 0.34 * smoothstep(-0.9, 0.9, e.x / sz) + 0.20 * (h1(id + 8.0) - 0.5);
         c = mix(c, mix(mix(mid.rgb, light.rgb, 0.45), mix(light.rgb, warm.rgb, 0.16), lit) * (0.52 + 0.42 * exp(-length(p - M) * 0.9)), petal(e, sz, 0.02) * 0.94 * keep); }
 

@@ -16,9 +16,10 @@ Column {
     SliderRow { key: "idleScreensaverMin"; live: Config.screensaver; label: Config.t("control.idleScreensaverDelay"); hint: Config.idleScreensaverMin >= Config.idleLockMin ? Config.t("control.idleScreensaverLate") : ""; from: 1; to: 30; step: 1; suffix: " min" }
     SliderRow { key: "idleLockMin"; label: Config.t("control.idleLockDelay"); from: 1; to: 60; step: 1; suffix: " min" }
     SliderRow { key: "idleDpmsMin"; label: Config.t("control.idleDpmsDelay"); from: 1; to: 60; step: 1; suffix: " min" }
+    ToggleRow { key: "idleGameHold"; label: Config.t("control.idleGame"); hint: Config.t("control.idleGameHint") }
     PickRow { key: "idleSuspendMin"; number: true; label: Config.t("control.idleSuspend"); hint: Config.idleSuspendMin > 0 && Config.idleSuspendMin <= Config.idleLockMin ? Config.t("control.idleSuspendLate") : ""; options: [{ key: "0", label: Config.t("control.idleSuspendNever") }, { key: "20", label: "20 min" }, { key: "45", label: "45 min" }, { key: "90", label: "1 h 30" }] }
     ToggleRow { label: Config.t("control.keepAwakeLabel"); hint: LunarConsoleState.keepAwakeText ? Config.t("control.keepAwakeLeft").replace("%1", LunarConsoleState.keepAwakeText) : Config.t("control.keepAwakeHint"); value: LunarConsoleState.keepAwake; onChanged: function(v) { LunarConsoleState.keepAwake = v } }
-    PickRow { label: Config.t("control.keepAwakeFor"); options: [{ key: "30", label: "30 min" }, { key: "60", label: "1 h" }, { key: "120", label: "2 h" }, { key: "240", label: "4 h" }]; onPicked: function(k) { LunarConsoleState.keepAwakeFor(+k) } }
+    PickRow { holds: true; label: Config.t("control.keepAwakeFor"); options: [{ key: "30", label: "30 min" }, { key: "60", label: "1 h" }, { key: "120", label: "2 h" }, { key: "240", label: "4 h" }]; onPicked: function(k) { LunarConsoleState.keepAwakeFor(+k) } }
 
     Head { text: Config.t("control.lockTitle") }
     PickRow { key: "lockScene"; label: Config.t("control.lockScene"); hint: Config.t(page.tree ? "control.lockSceneTreeHint" : Config.lockScene === "picture" ? "control.lockScenePictureHint" : "control.lockSceneNebulaHint")

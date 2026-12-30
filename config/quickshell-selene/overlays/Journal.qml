@@ -56,6 +56,11 @@ PanelWindow {
     property bool still: false               // the rows change without a movement
     property double now: Date.now()
     Timer { interval: 15000; repeat: true; running: root.shown; onTriggered: { var d = new Date(root.now).getDate(); root.now = Date.now(); if (new Date().getDate() !== d) root.refresh(false) } }
+    // a message as one reads it, for the search: "AT&amp;T" is AT&T, and a word stays one when half of it is bold
+    function plain(t) {
+        return !/[<&]/.test(t) ? t || "" : Logic.safeBody(t).replace(/<br\s*\/?>/gi, "\n").replace(/<\/?[biu]>/gi, "")
+            .replace(/&(lt|gt|quot|apos|#39|nbsp|amp);/g, function(m, n) { return ({ lt: "<", gt: ">", quot: '"', nbsp: " ", amp: "&" })[n] || "'" })
+    }
     // fresh: another list, from its top. Nothing changes any more once it closes
     function refresh(fresh) {
         if (!JournalState.open) return
@@ -64,7 +69,7 @@ PanelWindow {
             if (root.filter === "unread" && e.read && !root.touched[e.uid]) return
             var ago = JournalState.daysAgo(e.time, t)
             if (root.filter === "today" && ago > 0) return
-            if (q !== "" && (e.appName + "\n" + e.summary + "\n" + Logic.safeBody(e.body)).toLowerCase().indexOf(q) < 0) return
+            if (q !== "" && (e.appName + "\n" + e.summary + "\n" + root.plain(e.body)).toLowerCase().indexOf(q) < 0) return
             var d = new Date(e.time).toDateString()
             if (d !== day && !out.some(function(r) { return r.uid === d }))
                 out.push({ uid: d, day: ago < 1 ? Config.t("journal.filter_today") : ago === 1 ? Config.t("journal.yesterday") : new Date(e.time).toLocaleDateString(JournalState.tongue, "dddd d MMMM"), at: e.time })
@@ -143,8 +148,8 @@ PanelWindow {
     // The clock runs from 0 to `whole` seconds, and back when the journal goes. A light leaves the bar's twig under the bell, bends down and goes on
     // beside the list; the branch is drawn behind it, and what hangs on it has its turn as the light goes by (`due`: when that is).
     readonly property real large: Theme.menuScale("journal")
-    readonly property real drop: alone ? head : 0      // everything hangs as far down as under the bar
-    readonly property real tall: (height - drop) / large
+    readonly property real lower: alone ? head : 0     // everything hangs as far down as under the bar
+    readonly property real tall: (height - lower) / large
     readonly property bool there: shown || clock > 0
     property real clock: 0
     property real words: 1                   // they go first
@@ -194,7 +199,7 @@ PanelWindow {
     }
     readonly property real head: Theme.barHeight
     Night { visible: root.there && root.alone; x: root.width - width; width: under.implicitWidth; height: root.height }
-    MouseArea { x: page.x + (page.stem - 32) * root.large; width: root.width - x; height: Math.min(root.height, root.drop + (page.stemTop + page.stemLong + 70) * root.large); acceptedButtons: Qt.AllButtons; enabled: root.there; onWheel: function(w) { w.accepted = true } }
+    MouseArea { x: page.x + (page.stem - 32) * root.large; width: root.width - x; height: Math.min(root.height, root.lower + (page.stemTop + page.stemLong + 70) * root.large); acceptedButtons: Qt.AllButtons; enabled: root.there; onWheel: function(w) { w.accepted = true } }
     // there the bar and its twig are not seen either: the end of the twig comes along, for the branch to grow out of
     ShaderEffect {
         id: end
@@ -208,7 +213,7 @@ PanelWindow {
         property real time: 200 + page.time
         property real flash: 0
         property real far: 9000
-        property real grown: page.wood
+        property real grown: page.wood; property real tip: 338
         property color shade: Painted.tones[0]
         property color mid: Painted.tones[1]
         property color light: Painted.tones[2]
@@ -246,7 +251,6 @@ PanelWindow {
         property real more: 0
         property vector4d part: Qt.vector4d(0, 0, 1, 1)
         property color shade: Painted.tones[0]
-        property color mid: Painted.tones[1]
         property color light: Painted.tones[2]
         property color glass: Painted.sky[0]
         property color haze: Painted.sky[2]
@@ -262,7 +266,7 @@ PanelWindow {
     Item {
         id: page
         visible: root.there
-        width: 600; height: root.tall; x: root.width - width * root.large; y: root.drop; scale: root.large; transformOrigin: Item.TopLeft
+        width: 600; height: root.tall; x: root.width - width * root.large; y: root.lower; scale: root.large; transformOrigin: Item.TopLeft
         readonly property real stem: 44                                     // the line on which the branch hangs
         readonly property real stemTop: 159
         readonly property real seat: stem + 44                              // the middle of the round glasses

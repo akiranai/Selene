@@ -48,7 +48,7 @@ float hemAt(float u, float o, float sp) {
 void main() {
     float u = qt_TexCoord0.x, v = qt_TexCoord0.y;
     vec3 col = vec3(0.0);
-    float H = res.y, asp = res.x / res.y;
+    float asp = res.x / res.y;
 
     // rays lean outward as they rise
     float uf = clamp(u + (v - 0.95) * 0.34 * (u - 0.5), 0.0, 0.999);

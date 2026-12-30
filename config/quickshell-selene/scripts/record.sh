@@ -54,13 +54,15 @@ focused_mon() { hyprctl monitors -j 2>/dev/null | jq -r '.[] | select(.focused==
 # Resolve the gpu-screen-recorder source token (-w):
 #   focused → the active monitor's name (robust per-output capture under Hyprland)
 #   all     → "screen" (every output)
-#   region  → slurp selection → "region -region WxH+X+Y" (experimental; falls back to focused)
+#   region  → slurp selection → "region -region WxH+X+Y" (experimental); Escape there: nothing is recorded
+#             (without slurp installed: focused)
 region_arg=()
 case "$target" in
   all)    w="screen" ;;
   chosen) w="region"; region_arg=(-region "$SELENE_REC_REGION") ;;
   region)
-    if command -v slurp >/dev/null && geom=$(slurp 2>/dev/null) && [ -n "$geom" ]; then
+    if command -v slurp >/dev/null; then
+      geom=$(slurp 2>/dev/null) && [ -n "$geom" ] || exit 0      # Escape: not the whole screen instead
       xy="${geom%% *}"; wh="${geom##* }"          # slurp: "X,Y WxH"
       w="region"; region_arg=(-region "${wh}+${xy%,*}+${xy#*,}")   # → "WxH+X+Y"
     else

@@ -17,7 +17,7 @@ out, seen, laptop = [], set(), []
 
 def choices(text, page):
     """the keys of what a row lets one choose, also those built from a list: ["a", "b"].map(… "x." + k)"""
-    if "page.ways" in text: text += re.search(r"property var ways:.*", page)[0]
+    for name in re.findall(r"(?<=concat\(page\.)\w+(?=\))|(?<=page\.)ways\b", text): text += re.search(rf"property var {name}: .*", page)[0]
     keys = re.findall(r'\{ ?key: [^,{}]*, label: ' + T, text) + re.findall(r'(?<=\[)"[\w.]+", ' + T, text)
     for names, start in re.findall(r'(\[[^\[\]]*\]|\w+\.names)(?:\)?\.concat\()?\.map\(function\(k\) \{ return \{ key: [^{}]*?label: Config\.t\("([^"]+)" \+ k\)', text):
         if names[0] != "[": names = re.search(r"property var names: (\[[^\]]+\])", (here / (names.split(".")[0] + ".qml")).read_text())[1]

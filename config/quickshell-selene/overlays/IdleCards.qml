@@ -2,7 +2,6 @@ import "."
 import ".."
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Wayland
 import QtQuick
 
 // The screensaver "Orbit": every open window leaves its place on the desktop, turns into a card of Super+Tab on its way and circles round the
@@ -11,7 +10,6 @@ Item {
     id: root
     property bool on: true
     property bool running: true
-    property real shut: 0             // 0 the desktop, 1 the night
     property real late: 0             // the clock comes when everything has its place
     property var screen: null
 
@@ -21,8 +19,9 @@ Item {
     property real time: Painted.lakeTime()
     readonly property real run: time - begun                              // seconds since they set out
     Connections { target: Motion; enabled: root.running; function onAmbientTick(dt) { root.time += dt } }
+    // every card has come to rest on its ring: from here on only the steps move anything
+    readonly property bool settled: { if (!on || cover < 1 || late < 1) return false; for (var i = 0; i < tileList.count; i++) { var t = tileList.itemAt(i); if (!t || t.landed < 9) return false } return true }
     function ease(a, b, x) { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x) }
-    function mix(a, b, t) { return a + (b - a) * t }
 
     // ── which windows ──────────────────────────────────────────────────────
     // those on this screen first, with the place they leave; then the others, up to eight. Read once: nothing changes its place meanwhile
@@ -107,11 +106,12 @@ Item {
         readonly property int ins: root.inside(n)
         property real high: root.high
         property real time: root.run
-        property real grow: root.on ? root.ease(1.0, 5.2, root.run) : root.cover
+        property real grow: root.gathered ? root.ease(1.0, 5.2, root.run) * (root.on ? 1 : root.cover) : 0      // not before the windows are known: `run` counts from there
         property real squash: 0.30
         property vector4d a: Qt.vector4d(root.hub.x, root.hub.y + 0.02, ins ? 0.40 * root.roomy : 0, 0.16)
         property vector4d b: Qt.vector4d(root.hub.x, root.hub.y + 0.02, 0.71 * root.roomy, -0.13)
-        property vector4d gone: Qt.vector4d(2 * Math.PI * root.first * 1.7 + root.run * 0.058, root.run > 3 ? ins : 0, 2 * Math.PI * root.first + root.run * 0.038, root.run > 3 ? n - ins : 0)
+        property vector4d gone: Qt.vector4d(2 * Math.PI * root.first * 1.7 + root.run * 0.058, ins, 2 * Math.PI * root.first + root.run * 0.038, n - ins)
+        property real wake: root.ease(2.9, 4.4, root.run)      // the dust lights up behind the cards while they arrive
         property color gold: Theme.gold
         property color light: Painted.ink
     }
@@ -170,25 +170,30 @@ Item {
                 readonly property real middle: 0.44 * (2 * hh + 0.52) - 0.26 - hh
                 readonly property vector4d box: Qt.vector4d(0.76, Math.min(1.40, 0.76 / a), middle, 10 / (it.w / 1.52))
                 // where it leaves: the window exactly where it is
-                readonly property real w0: it.from ? it.w / 1.52 / root.high : s[2] * 0.8
-                readonly property real x0: it.from ? (it.from[0] + it.w / 2) / root.high : s[0]
-                readonly property real y0: it.from ? (it.from[1] + it.h / 2) / root.high - middle * w0 : s[1] + 0.05
+                readonly property var from: pic.item && !pic.item.win ? null : it.from      // its window has ended: it goes where it hangs, like those of other spaces
+                readonly property real w0: from ? it.w / 1.52 / root.high : s[2] * 0.8
+                readonly property real x0: from ? (from[0] + it.w / 2) / root.high : s[0]
+                readonly property real y0: from ? (from[1] + it.h / 2) / root.high - middle * w0 : s[1] + 0.05
                 readonly property real wide: w0 * Math.pow(s[2] / w0, way)
                 readonly property real u: Math.abs(s[2] - w0) < 1e-4 ? way : (wide - w0) / (s[2] - w0) * 0.5 + way * 0.5
-                readonly property real bow: (it.from ? 0.055 : 0) * Math.sin(Math.PI * way)
+                readonly property real bow: (from ? 0.055 : 0) * Math.sin(Math.PI * way)
                 readonly property real cx: x0 + (s[0] - x0) * u
                 readonly property real cy: y0 + (s[1] - y0) * u - bow
                 readonly property real lean: root.ease(0.25, 1, way)
-                readonly property real flash: landed > 0 ? Math.exp(-1.5 * landed) : 0
+                readonly property real flash: landed > 0 ? 1.2 * (1 - Math.exp(-28 * landed)) * Math.exp(-1.5 * landed) * go : 0      // the light swells within a tenth of a second and dies away; * go: called home right after it came, it goes out on the way
                 z: go < 1 ? 20 - index * 0.1 : s[6]
-                opacity: (it.from ? 1 : root.ease(0.45, 0.95, go)) * (root.on || it.from ? 1 : Math.min(1, root.cover))
+                opacity: (from ? 1 : root.ease(0.45, 0.95, go)) * (root.on || from ? 1 : Math.min(1, root.cover))
 
-                Loader { id: pic; visible: false; width: tile.it.w * (tile.it.from ? 1 : 0.5); height: tile.it.h * (tile.it.from ? 1 : 0.5); source: Qt.resolvedUrl("ArcanumPreview.qml"); layer.enabled: true; layer.smooth: true; layer.mipmap: true
-                    onLoaded: { item.plain = true; item.win = Qt.binding(function() { return tile.it.win }); item.revealed = true } }
+                Loader { id: pic; visible: false; width: tile.it.w * (tile.it.from ? 1 : 0.5); height: tile.it.h * (tile.it.from ? 1 : 0.5); layer.enabled: true; layer.smooth: true; layer.mipmap: true
+                    Component.onCompleted: setSource(Qt.resolvedUrl("ArcanumPreview.qml"), { plain: true })      // from its first moment: told later, the picture fades in from nothing, and every window blinks
+                    onLoaded: { item.win = Qt.binding(function() { return tile.it.win }); item.revealed = true } }
                 readonly property bool shows: !!pic.item && pic.item.showing || blank
                 property bool blank: false        // no picture to be had: the sign of its program alone
                 Timer { interval: 800; running: !tile.shows; onTriggered: tile.blank = true }
-                onShowsChanged: if (shows) root.look_()
+                onShowsChanged: if (shows) { blank = true; comesOver.start(); root.look_() }      // from here on the card stays, also when its window ends
+                // It comes softly over its window, which lies right below and shows the same: the glass of a see-through window is darker here
+                property real seen: 0
+                NumberAnimation { id: comesOver; target: tile; property: "seen"; to: 1; duration: Motion.on ? 360 : 0; easing.type: Easing.InOutSine }
 
                 // the card itself, made of the parts of Super+Tab
                 Item {
@@ -278,6 +283,7 @@ Item {
                 ShaderEffectSource { id: shot; sourceItem: art; hideSource: true; visible: false; live: true; smooth: true; mipmap: true; width: art.width; height: art.height }
                 ShaderEffect {      // the card as it hangs in space, or still the window
                     visible: tile.shows; width: 8; height: 8
+                    opacity: tile.from ? tile.seen : 1
                     property var card: shot
                     property var win: pic
                     property real high: root.high
@@ -292,7 +298,6 @@ Item {
                     property real px: 1 / Math.max(1, tile.wide * root.high)
                     property real power: tile.flash * 0.9
                     property vector4d box: tile.box
-                    property color deep: Painted.tones[1]
                     property color glow: Painted.fire[0]
                     property color hot: Painted.fire[1]
                     property color glass: Painted.sky[0]
@@ -312,7 +317,7 @@ Item {
 
     // ── the time ───────────────────────────────────────────────────────────
     Column {
-        opacity: root.late; spacing: 0
+        opacity: root.late * root.cover; spacing: 0
         x: root.hub.x * root.high - width / 2; y: 0.790 * root.high + 14 * (1 - root.late)
         Words { anchors.horizontalCenter: parent.horizontalCenter; text: clock.hh + ":" + clock.mm; font.pixelSize: Math.round(0.108 * root.high) }
         Words { anchors.horizontalCenter: parent.horizontalCenter; text: clock.day + "  ·  " + clock.sky; font.pixelSize: Math.round(0.021 * root.high) }

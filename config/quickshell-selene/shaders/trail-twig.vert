@@ -28,11 +28,14 @@ layout(std140, binding = 0) uniform buf {
     mat4  p13;
     mat4  p14;
     mat4  p15;
-    vec4  shade; vec4 middle; vec4 light; vec4 low; vec4 high; vec4 warm;
+    vec4  shade; vec4 middle; vec4 light; vec4 gold; vec4 deep; vec4 pale;      // the wood, the thread of light it grows out of, its frost
+    float size;        // 1 = as it was drawn
+    float quick;       // how much faster it grows when it has only a short time to stand
+    float frost;       // 0..1.6
 };
 #include "trail-path.glsl"
 #include "trail-twig.glsl"
 void main() {
-    vec4 p; vec2 d; float open; curve(min(qt_MultiTexCoord0.x * 63.0, count - 1.0), p, d, open); float a = max(time - p.z, 0.0), w = thick(p.w, a) * open, y = (qt_MultiTexCoord0.y * 2.0 - 1.0) * open * (thick(p.w, a) + 1.2 + 2.6 * (1.0 - smoothstep(0.25, 0.75, a)));
-    vec2 o = vec2(-d.y, d.x); at_ = vec4(y, a, p.w, w); out_ = o; gl_Position = qt_Matrix * vec4(p.xy + o * (bend(p.w, a) + y), 0.0, 1.0);
+    vec4 p; vec2 d; float open; curve(min(qt_MultiTexCoord0.x * 63.0, count - 1.0), p, d, open); float a = max(time - p.z, 0.0), g = a * quick, w = thick(p.w, g) * open, y = (qt_MultiTexCoord0.y * 2.0 - 1.0) * open * (thick(p.w, g) + max(size, 1.0) * 1.2 + size * max(2.6 * (1.0 - smoothstep(0.25, 0.75, g)), 3.6 * min(frost, 1.0)));
+    vec2 o = vec2(-d.y, d.x); at_ = vec4(y, a, p.w, w); out_ = o; gl_Position = qt_Matrix * vec4(p.xy + o * (bend(p.w, g) + y), 0.0, 1.0);
 }

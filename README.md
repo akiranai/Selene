@@ -4,7 +4,7 @@ A moonlit desktop for [Hyprland](https://hypr.land), built with [Quickshell](htt
 
 <a href="https://akiranai.github.io/Selene/"><img src="art/screenshots/preview.webp" alt="Selene in motion" width="100%"></a>
 
-**[▶ Watch the film](https://akiranai.github.io/Selene/)** (1½ minutes, with sound)
+**[▶ Watch the film](https://akiranai.github.io/Selene/)** (1¾ minutes, with sound)
 
 Bar, launcher, window switcher, notifications, lock screen, screensaver and settings: one night at
 the lake, painted and always in motion. Change the colours and everything follows.

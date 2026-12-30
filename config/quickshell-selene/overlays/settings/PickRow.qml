@@ -1,7 +1,7 @@
 import ".."
 import QtQuick
 
-// one of a few: options [{ key, label }]; `number` when the setting is a number
+// one of a few: options [{ key, label }]; `number` when the setting is a number; `holds` when none is ever the chosen one: then the keys go from button to button
 SetRow {
     id: pr
     property var options: []

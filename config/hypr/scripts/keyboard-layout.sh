@@ -13,21 +13,27 @@
 #   keyboard-layout.sh <mode>     jump to a mode: a layout code (be, us…) or ja
 #   keyboard-layout.sh --current  print the current mode
 #   keyboard-layout.sh --list     every mode: code, name, 1 for the current one (tabs between)
+#   keyboard-layout.sh --sign     for the locked screen: the layout that is on, with its variant ("us intl"); nothing when it is the only one
 #   keyboard-layout.sh --setup    (re)write the fcitx5 profile to match kb_layout
+#
+# On the locked screen Japanese rests: a password is typed key by key, never composed. The key goes round the plain layouts only.
 set -u
 
 PROFILE="$HOME/.config/fcitx5/profile"
 FCONF="$HOME/.config/fcitx5/config"
 STATE="${XDG_RUNTIME_DIR:-/tmp}/selene-kbd-notify-id"
 
-layouts() {  # the main keyboard's comma list, e.g. "be,us"
-    hyprctl devices -j 2>/dev/null | jq -r '[.keyboards[] | select(.main)][0].layout // empty'
+# The main keyboard, but never one that a program made up: while a text field is in use fcitx5's own is the main one, and until the first key it
+# says "first layout", whichever is on. The keyboard plugged in for the longest time has followed every change.
+keyboard() {
+    hyprctl devices -j 2>/dev/null | jq -r "[.keyboards[] | select(.name | startswith(\"hl-virtual-keyboard\") | not)] as \$own
+        | ((\$own | map(select(.main))) + \$own + [.keyboards[] | select(.main)])[0] | $1"
 }
-layout_index() {
-    hyprctl devices -j 2>/dev/null | jq -r '[.keyboards[] | select(.main)][0].active_layout_index // 0'
-}
+layouts() { keyboard '.layout // empty'; }      # its comma list, e.g. "be,us"
+layout_index() { keyboard '.active_layout_index // 0'; }
+locked() { hyprctl -j locked 2>/dev/null | grep -q 'locked.*true'; }
 have_ja() {
-    command -v fcitx5-remote >/dev/null 2>&1 && fcitx5-remote --check >/dev/null 2>&1 \
+    ! locked && command -v fcitx5-remote >/dev/null 2>&1 && fcitx5-remote --check >/dev/null 2>&1 \
         && [ -f "$PROFILE" ] && grep -qx 'Name=mozc' "$PROFILE"
 }
 
@@ -46,8 +52,8 @@ current() {
     echo "${L[$(layout_index)]:-${L[0]:-us}}"
 }
 
-notify() {  # one toast that replaces itself; never over a fullscreen game
-    command -v notify-send >/dev/null 2>&1 || return 0
+notify() {  # one toast that replaces itself; never over a fullscreen game, nor on the locked screen, which shows the layout itself
+    command -v notify-send >/dev/null 2>&1 && ! locked || return 0
     [ "$(hyprctl activewindow -j 2>/dev/null | jq -r '.fullscreen // 0')" = 0 ] || return 0
     local prev; prev=$(cat "$STATE" 2>/dev/null)
     notify-send -a Selene -t 1400 -p ${prev:+-r "$prev"} "Keyboard" "$(label "$1")" >"$STATE" 2>/dev/null
@@ -148,7 +154,9 @@ case "${1:-}" in
     --current)  current ;;
     --list)     cur="$(current)"; IFS=',' read -r -a M <<<"$(layouts)"; have_ja && M+=(ja)
                 for m in "${M[@]}"; do printf '%s\t%s\t%s\n' "$m" "$(label "$m")" "$([ "$m" = "$cur" ] && echo 1 || echo 0)"; done ;;
+    --sign)     keyboard '((.layout // "") | split(",")) as $l | .active_layout_index as $i | select(($l | length) > 1)
+                    | "\($l[$i]) \((.variant // "") | split(",")[$i] // "")" | gsub("[()_ ]+"; " ")' ;;
     --setup)    setup ;;
-    -h|--help)  sed -n '2,17p' "$0" ;;
+    -h|--help)  sed -n '2,19p' "$0" ;;
     *)          set_mode "$1" ;;
 esac

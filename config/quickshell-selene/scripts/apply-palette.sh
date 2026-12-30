@@ -12,6 +12,11 @@ set -u
 SELJSON="$HOME/.config/selene/selene.json"
 SDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # for templates/
 command -v jq >/dev/null || { echo "jq required"; exit 1; }
+# one at a time: a second change while the first is still at work waits, so the last choice is the one that stays
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/selene-palette.lock"; flock -w 60 9      # one that hangs does not hold up the rest for good
+
+# a file that cannot be read would give empty colours to every program: then nothing is touched
+jq -e 'type == "object"' "$SELJSON" >/dev/null 2>&1 || { echo "apply-palette: cannot read $SELJSON, nothing changed" >&2; exit 1; }
 
 # read a token with the Theme.qml default as fallback (empty paletteTokens = Selene defaults)
 tok() { jq -r --arg k "$1" --arg d "$2" '.paletteTokens[$k] // $d' "$SELJSON" 2>/dev/null; }
@@ -25,11 +30,7 @@ DEEPGOLD=$(tok deepgold "#b8923f");   MOONSTONE=$(tok moonstone "#f5ede4")
 ROSE=$(tok rose "#d4899a");           TEAL=$(tok teal "#6abfbf")
 AURORA=$(tok aurora "#7fdcb0")
 
-# hex "#rrggbb" -> "R,G,B" (for rgba())
-rgb() { local h=${1#\#}; printf '%d,%d,%d' "0x${h:0:2}" "0x${h:2:2}" "0x${h:4:2}"; }
-ACCENT_RGB=$(rgb "$ACCENT")
-
-# mix two hexes: mix <hexA> <hexB> <pct-of-B>  (midnight's 1..5 chroma ladders)
+# mix two hexes: mix <hexA> <hexB> <pct-of-B>
 mix() {
   local a=${1#\#} b=${2#\#} p=$3
   printf '#%02x%02x%02x' \
@@ -37,13 +38,17 @@ mix() {
     $(( (0x${a:2:2}*(100-p) + 0x${b:2:2}*p)/100 )) \
     $(( (0x${a:4:2}*(100-p) + 0x${b:4:2}*p)/100 ))
 }
+# edit <sed script> <file>: a link of your own stays a link; where its target cannot be changed (a package's theme) it becomes a copy
+edit() {
+  local real; real="$(readlink -f "$2")"
+  if [ -w "$real" ] && [ -w "${real%/*}" ]; then sed -i --follow-symlinks "$1" "$2"; return; fi
+  if [ -L "$2" ]; then sed -i "$1" "$2" && chmod u+w "$2"; else sed -i "$1" "$2"; fi
+}
 # two derived roles, the same ones Theme.qml uses for quiet words and thin lines, so a skin never
 # has to guess: "muted" is Theme.textSecondary over a panel, "lavender" a pale violet for borders
 if [ "$(jq -r '.paletteTokens.starlight // empty' "$SELJSON" 2>/dev/null)" ]; then MIST=$(mix "$STARLIGHT" "$MOONSTONE" 35); else MIST="#bfd1ff"; fi
 MUTED=$(mix "$MIST" "$MIDNIGHT" 22)
 LAVENDER=$(mix "$ASTRAL" "#ffffff" 45)
-# ladder <base>: emits the 5 shades (light → dark, base at step 2)
-ladder() { echo "$(mix "$1" "#ffffff" 30) $1 $(mix "$1" "#000000" 13) $(mix "$1" "#000000" 26) $(mix "$1" "#000000" 40)"; }
 
 # recolor a default-hex template on stdin → stdout: each Selene default token hex → the
 # active palette's hex. Used for templates that reference the built-in palette (Zed).
@@ -161,7 +166,7 @@ EOF
 }
 for gc in "$HOME/.config/gtk-3.0/gtk.css" "$HOME/.config/gtk-4.0/gtk.css"; do
   [ -f "$gc" ] || { mkdir -p "$(dirname "$gc")"; : > "$gc"; }
-  sed -i '/SELENE-PALETTE-START/,/SELENE-PALETTE-END/d' "$gc"   # drop old block (preserve the rest)
+  edit '/SELENE-PALETTE-START/,/SELENE-PALETTE-END/d' "$gc"   # drop old block (preserve the rest)
   [ -s "$gc" ] && [ -n "$(tail -c1 "$gc")" ] && printf '\n' >> "$gc"   # ensure trailing newline (never glue)
   case "$gc" in *gtk-4*) gtk_block 4 ;; *) gtk_block 3 ;; esac >> "$gc"
 done

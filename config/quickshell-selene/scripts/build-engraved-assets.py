@@ -3,14 +3,14 @@
 
 Direction A of the 2026-12-05 ornament rework (spec: docs/dev/superpowers/specs/
 2026-12-05-engraved-ornaments-design.md): hairline double rules, tick scales,
-four-point star glints, moon-phase marks, mini dials - the launcher dial's language
-carried to every panel, toast, popover and the bar.
+four-point star glints - the launcher dial's language
+carried to every panel.
 
 Gold pieces are baked as TONE maps (RGB = grey tone, A = coverage). Tone 40 cut
 shadow, 110 deep, 170 gold body, 215 highlight, 255 pale crown. The runtime shader
 (shaders/engrave-tint.frag) maps tone -> Theme golds, so the set follows the accent
 colour live; the files are palette-independent and always load from the bundle.
-Star pieces (glint-*, moon-*) are cold colour and never tinted.
+Star pieces (glint-*) are cold colour and never tinted.
 
 Linework drawn at SS x then LANCZOS to target, bloom at target resolution.
 Run: python3 scripts/build-engraved-assets.py && python3 scripts/check-engraved-assets.py
@@ -141,23 +141,8 @@ def panel_frame(PF_R=PF_R):
     return save(bloom(cv.finish()), f"panel-frame-{PF_R}")
 
 
-# ── 2. small frame nine-patch (toasts, popovers, cards) ─────────────────────
-SF_M, SF_R, SF_B, SF_T = 5, 12, 30, 16
-def small_frame(SF_R=SF_R):
-    S = SF_B * 2 + SF_T
-    cv = Cv(S, S, 1, 8)
-    e0, e1 = SF_M + 0.5, S - SF_M - 0.5
-    i0, i1 = SF_M + 3.5, S - SF_M - 3.5
-    hair(cv, rrect_path(i0, i0, i1, i1, SF_R - 3), 0.4, 110)
-    engraved(cv, rrect_path(e0, e0, e1, e1, SF_R), 0.9)
-    for (cx, cy, sx, sy) in ((e0, e0, 1, 1), (e1, e0, -1, 1), (e0, e1, 1, -1), (e1, e1, -1, -1)):
-        ox = cx + sx * (SF_R - SF_R / math.sqrt(2)); oy = cy + sy * (SF_R - SF_R / math.sqrt(2))
-        cv.dot(ox - sx * 0.2, oy - sy * 0.2, 0.75, T_PALE)
-    return save(bloom(cv.finish(), ((1.0, 0.5), (3, 0.3), (7, 0.14))), f"small-frame-{SF_R}")
-
-
-# ── 3. star glint (colour, 2x) ──────────────────────────────────────────────
-def glint_piece(size, name, minor=True):
+# ── 2. star glint (colour, 2x) ──────────────────────────────────────────────
+def glint_piece(size, name):
     S = size
     im = Image.new("RGBA", (S * 16, S * 16), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -171,7 +156,7 @@ def glint_piece(size, name, minor=True):
             hw = L * hw_k
             d.polygon([(c - uy * hw, c + ux * hw), (c + uy * hw, c - ux * hw), (c + ux * Ld, c + uy * Ld)], fill=core + (a,))
     spikes(S * 7.2, 0.085, -math.pi / 2, 255)
-    if minor: spikes(S * 2.6, 0.12, -math.pi / 4, 200)
+    spikes(S * 2.6, 0.12, -math.pi / 4, 200)
     d.ellipse([c - S * 1.1, c - S * 1.1, c + S * 1.1, c + S * 1.1], fill=(255, 255, 255, 255))
     im = im.resize((S * 2, S * 2), Image.LANCZOS)
     # cold halo
@@ -183,107 +168,7 @@ def glint_piece(size, name, minor=True):
     return save(out, name)
 
 
-# ── 4. moon phase discs (colour, 2x), 8 phases ──────────────────────────────
-def moon_phase(phase_i, size=22):
-    """phase_i 0..7: new, waxing crescent, first quarter, gibbous, full, ..."""
-    S = size * 2; ss = 8
-    W = S * ss
-    im = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    c = W / 2; r = W * 0.36
-    lit = pal.mix("moonstone", "starlight", 30)
-    dark = pal.mix("void", "midnight", 60)
-    earth = pal.mix("midnight", "starlight", 12)
-    d = ImageDraw.Draw(im)
-    d.ellipse([c - r, c - r, c + r, c + r], fill=earth + (255,))
-    # terminator: lit = right half (waxing) ∪/∖ ellipse of half-width |k|
-    f = phase_i / 8.0                      # 0 new .. 0.5 full .. 1 new
-    illum = (1 - math.cos(f * TAU)) / 2    # 0..1
-    mask = Image.new("L", (W, W), 0); md = ImageDraw.Draw(mask)
-    waxing = f <= 0.5
-    if illum > 0.02:
-        half_box = [c, c - r, c + r, c + r] if waxing else [c - r, c - r, c, c + r]
-        md.rectangle(half_box, fill=255)
-        md.pieslice([c - r, c - r, c + r, c + r], -90 if waxing else 90, 90 if waxing else 270, fill=255)
-        k = abs(1 - 2 * illum) * r
-        if illum < 0.5:   # crescent: subtract ellipse on lit side
-            md.ellipse([c - k, c - r, c + k, c + r], fill=0)
-            md.rectangle([c - r, c - r, c, c + r] if waxing else [c, c - r, c + r, c + r], fill=0)
-        else:             # gibbous: add ellipse on dark side
-            md.ellipse([c - k, c - r, c + k, c + r], fill=255)
-        circ = Image.new("L", (W, W), 0); ImageDraw.Draw(circ).ellipse([c - r, c - r, c + r, c + r], fill=255)
-        mask = ImageChops.multiply(mask, circ)
-        litim = Image.new("RGBA", (W, W), lit + (255,))
-        # soft terminator
-        mask = mask.filter(ImageFilter.GaussianBlur(W * 0.012))
-        im.paste(litim, (0, 0), mask)
-    # maria (faint)
-    limb = Image.new("L", (W, W), 0)
-    ImageDraw.Draw(limb).ellipse([c - r, c - r, c + r, c + r], outline=90, width=int(r * 0.22))
-    limb = limb.filter(ImageFilter.GaussianBlur(r * 0.12))
-    circ = Image.new("L", (W, W), 0); ImageDraw.Draw(circ).ellipse([c - r, c - r, c + r, c + r], fill=255)
-    shade = Image.new("RGBA", (W, W), dark + (0,)); shade.putalpha(ImageChops.multiply(limb, circ))
-    im.alpha_composite(shade)
-    im = im.resize((S, S), Image.LANCZOS)
-    # glow by illumination
-    out = bloom(im, ((2, 0.25 * illum + 0.03), (6, 0.2 * illum)))
-    return save(out, f"moon-{phase_i}")
-
-
-# ── 5. engraved well ring (gold tone, 2x) — moon/workspace bezel, mini dial ─
-def well_ring(size, name, ticks=0, cardinal=False):
-    cv = Cv(size, size, 2, 6)
-    c = size / 2
-    R = size / 2 - 2.5
-    if ticks:
-        for i in range(ticks):
-            a = -math.pi / 2 + TAU * i / ticks
-            big = cardinal and i % (ticks // 4) == 0
-            mid = i % (ticks // 8 if ticks >= 8 else 1) == 0
-            L = 3.0 if big else (1.9 if mid else 1.1)
-            hair(cv, [(c + (R - 1.6) * math.cos(a), c + (R - 1.6) * math.sin(a)),
-                      (c + (R - 1.6 - L) * math.cos(a), c + (R - 1.6 - L) * math.sin(a))], 0.5 if not big else 0.7, 200 if big or mid else 140)
-        cv.ring(c, c, R - 1.6 - 3.6, 0.35, T_GOLD, 120)
-    engraved(cv, [(c + R * math.cos(TAU * i / 160), c + R * math.sin(TAU * i / 160)) for i in range(161)], 0.85)
-    if cardinal:
-        for i in range(4):
-            a = -math.pi / 2 + TAU * i / 4
-            kite(cv, c + (R + 0.6) * math.cos(a), c + (R + 0.6) * math.sin(a), a, 0.6, 2.8, 1.0, T_HI)
-    return save(bloom(cv.finish(), ((1.0, 0.5), (3, 0.28))), name)
-
-
-# ── 6. divider rule (1x, horizontal nine-patch 200x16, borders 70) ─────────
-def divider_rule():
-    W, H = 200, 16
-    cv = Cv(W, H, 1, 8)
-    y = H / 2 - 0.5            # pixel centre: a crisp 1-px hairline, not two half rows
-    # fade-in caps drawn as many short segments with rising alpha
-    n = 70
-    for i in range(n):
-        a = 220 * (i / n) ** 1.6
-        hair(cv, [(i, y), (i + 1.05, y)], 0.8, a, T_HI)
-        hair(cv, [(W - i - 1.05, y), (W - i, y)], 0.8, a, T_HI)
-    hair(cv, [(70, y), (130, y)], 0.8, 220, T_HI)
-    for x in range(72, 130, 6):
-        L = 2.4 if (x - 72) % 18 == 0 else 1.2
-        hair(cv, [(x, y + 0.9), (x, y + 0.9 + L)], 0.45, 150)
-    return save(bloom(cv.finish(), ((1.0, 0.4), (3, 0.22))), "divider-rule")
-
-
-def divider_medallion():
-    """centre jewel: engraved ring + three pearls each side; the moon phase sits in the well."""
-    W, H = 96, 28
-    cv = Cv(W, H, 2, 6)
-    c, y = W / 2, H / 2
-    for s in (-1, 1):
-        for k, (dx, r) in enumerate(((15.5, 1.15), (20.5, 0.8), (24.5, 0.55))):
-            cv.dot(c + s * dx, y, r, T_HI if k == 0 else T_GOLD, 255 - 50 * k)
-        kite(cv, c + s * 12.2, y, 0 if s > 0 else math.pi, 0.4, 2.6, 0.9, T_HI)
-    engraved(cv, [(c + 10 * math.cos(TAU * i / 120), y + 10 * math.sin(TAU * i / 120)) for i in range(121)], 0.8)
-    cv.ring(c, y, 7.4, 0.35, T_GOLD, 130)
-    return save(bloom(cv.finish(), ((1.0, 0.5), (3, 0.28))), "divider-medallion")
-
-
-# ── 7. title cartouche (1x horizontal nine-patch 120x34, borders 44) ────────
+# ── 3. title cartouche (1x horizontal nine-patch 120x34, borders 44) ────────
 def cartouche():
     W, H = 120, 40
     cv = Cv(W, H, 1, 8)
@@ -301,9 +186,6 @@ def cartouche():
 
 if __name__ == "__main__":
     for r in (10, 12, 18): panel_frame(r)          # match the host panel's corner radius
-    for r in (10, 12): small_frame(r)
-    cartouche(); divider_rule(); divider_medallion()
-    glint_piece(12, "glint-12"); glint_piece(8, "glint-8"); glint_piece(5, "glint-5", minor=False)
-    for i in range(8): moon_phase(i)
-    well_ring(30, "well-30"); well_ring(44, "dial-44", ticks=48, cardinal=True)
+    cartouche()
+    glint_piece(12, "glint-12"); glint_piece(8, "glint-8")
     print("pieces ok")

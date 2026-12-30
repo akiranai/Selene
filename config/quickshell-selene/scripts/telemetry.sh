@@ -30,7 +30,7 @@ p_when=0
 read -r host < /proc/sys/kernel/hostname || host=selene
 page=$(getconf PAGESIZE 2>/dev/null || echo 4096)
 
-storage='[]'; by_cpu='[]'; by_mem='[]'; procs=0; zombie=0
+storage='[]'; by_cpu='[]'; by_mem='[]'
 gpu=-1                             # graphics card in use, %; -1: not known
 gpu_c=0                            # its temperature where only its own tool says it
 bat=-1                             # battery, %; -1: none
@@ -94,7 +94,7 @@ read_programs() {
             split(substr($0, n + 2), f, " "); ticks = f[12] + f[13]; id = $1 ":" f[20]
             m++; pid[m] = $1; nm = substr($0, i + 1, n - i - 1); gsub(/[\\"]|[[:cntrl:]]/, "", nm); name[m] = nm
             used[m] = fresh ? ticks - ((id in was) ? was[id] : 0) : 0; if (used[m] < 0) used[m] = 0
-            old[m] = ticks; rss[m] = f[22]; if (f[1] == "Z") z++
+            old[m] = ticks; rss[m] = f[22]
             left = left id " " ticks "\n"
         }
         function list(kind,   j, q, best, out, taken) {
@@ -110,10 +110,9 @@ read_programs() {
             }
             return out "]"
         }
-        END { print list("cpu"); print list("mem"); print m + 0, z + 0; printf "%s", left }')
+        END { print list("cpu"); print list("mem"); printf "%s", left }')
     by_cpu=${out%%$'\n'*}; out=${out#*$'\n'}
-    by_mem=${out%%$'\n'*}; out=${out#*$'\n'}
-    read -r procs zombie <<< "${out%%$'\n'*}"
+    by_mem=${out%%$'\n'*}
     snap=${out#*$'\n'}; snap_at=$all
 }
 
@@ -186,11 +185,20 @@ read_cpu_temp() {
     [[ $v =~ ^[0-9]+$ ]] && temp=$(( (v + 500) / 1000 ))
 }
 
+# A network drive that is gone holds df for ever: from then on only the PC's own drives are asked, and if one of those
+# does not answer either, none. Asked again with each new start.
+drives=''
 read_storage() {
     # one row per device (btrfs subvolumes share one), named after its shortest mount point, so / wins over /home
-    storage=$(df -P -B1 -x tmpfs -x devtmpfs -x efivarfs -x squashfs -x overlay \
-        -x proc -x sysfs -x cgroup -x cgroup2 -x fuse.portal 2>/dev/null \
-    | awk 'NR>1 && $2+0>0 {
+    [ "$drives" != none ] || return
+    local rows
+    rows=$(timeout 3 df -P -B1 $drives -x tmpfs -x devtmpfs -x efivarfs -x squashfs -x overlay \
+        -x proc -x sysfs -x cgroup -x cgroup2 -x fuse.portal 2>/dev/null)
+    if [ $? -eq 124 ]; then
+        if [ -z "$drives" ]; then drives=-l; read_storage; else drives=none; fi
+        return
+    fi
+    storage=$(awk 'NR>1 && $2+0>0 {
         src=$1; m=$0; sub(/^([^ ]+ +){5}/, "", m); gsub(/[\\"]/, "", m);     # a mount point may hold spaces
         if (!(src in seen)) order[++n]=src
         if (!(src in seen) || length(m) < length(mnt[src])) { mnt[src]=m }
@@ -202,16 +210,16 @@ read_storage() {
                    (i>1?",":""), mnt[s], cap[s]/1073741824, int(usd[s]*100/cap[s]);
         }
         printf "]";
-    }')
+    }' <<< "$rows")
 }
 
 emit() {                           # emit [true]: true = the same figures again, only the list has another order
-    local l1 l5 l15 _ up top
-    read -r l1 l5 l15 _ < /proc/loadavg; read -r up _ < /proc/uptime; up=${up%%.*}
+    local up top
+    read -r up _ < /proc/uptime; up=${up%%.*}
     [ "$sort_mode" = mem ] && top=$by_mem || top=$by_cpu
-    printf '{"cores":%s,"ram_pct":%d,"swap_pct":%d,"ram_gb":%s,"used_gb":%s,"storage":%s,"net":%s,"cpu_temp":%d,"load":[%s,%s,%s],"uptime":"%s","procs":%s,"zombie":%s,"top":%s,"top_by":"%s","again":%s,"host":"%s","gpu_pct":%s,"bat_pct":%s,"temps":%s}\n' \
-        "$cores" "$rp" "$sp" "$ram_gb" "$used_gb" "$storage" "$net" "$temp" "$l1" "$l5" "$l15" \
-        "$((up/86400))j $((up%86400/3600))h $((up%3600/60))m" "$procs" "$zombie" "$top" "$sort_mode" "${1:-false}" "$host" "$gpu" "$bat" "$temps"
+    printf '{"cores":%s,"ram_pct":%d,"swap_pct":%d,"ram_gb":%s,"used_gb":%s,"storage":%s,"net":%s,"cpu_temp":%d,"uptime":"%s","top":%s,"top_by":"%s","again":%s,"host":"%s","gpu_pct":%s,"bat_pct":%s,"temps":%s}\n' \
+        "$cores" "$rp" "$sp" "$ram_gb" "$used_gb" "$storage" "$net" "$temp" \
+        "$((up/86400))j $((up%86400/3600))h $((up%3600/60))m" "$top" "$sort_mode" "${1:-false}" "$host" "$gpu" "$bat" "$temps"
 }
 
 rest() {                           # until the next beat, listening
