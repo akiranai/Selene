@@ -11,7 +11,7 @@ LOOK = """accent activePalette paletteTokens fontSerif fontSans fontMono fontSca
 animFps barClock24 cosmicBackdrop cosmicIntensity cosmicDrift cosmicStars cosmicStarDensity cosmicMeteors cosmicDetail
 cosmicHeart cosmicAurora cosmicAuroraColor cosmicAuroraSpeed cosmicVibrance cosmicVignette cosmicMeteorBright
 cosmicMeteorTrail moonGlow moonHaloSpeed moonPulse moonMaria moonEarthshine moonGlowColor lockBackdropBright lockScene
-lockSeason lockSurprises lockFireflies lightScenes ornaments""".split()
+lockSeason lockSurprises lockFireflies lightScenes""".split()
 
 src, out = sys.argv[1:]
 env = os.environ

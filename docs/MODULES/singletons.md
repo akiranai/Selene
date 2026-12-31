@@ -6,7 +6,7 @@ In the main folder unless a folder is named.
 |---|---|---|
 | `Config.qml` | User prefs (accent, fonts, bar modules, palettes, decor pack, i18n) — hot-reloads `~/.config/selene/selene.json` via FileView | decor scan + icon-resolve processes (one-shot, debounced) |
 | `Theme.qml` | Palette tokens, sizes, corners; 420ms global color crossfade. `textXS…textLG`, `textCard/Panel/Title` are already scaled by the text-size setting; any other size goes through `cfs()`. `mist` (quiet words), `ink`, `panelFill`, `radius/radiusCard/radiusSm/radiusTab` | — |
-| `Ornaments.qml` | The engraved ornament set's tints and the classic/engraved switch | — |
+| `Ornaments.qml` | The colours of the engraved ornaments | — |
 | `NetState.qml` | Network status for the bar, the console and the Wi-Fi card | NetworkManager events, no polling |
 | `AlmanacState.qml` | Local events, timers, stopwatch, focus sessions. Stored in `calendar-local.json` | one timer to the next moment |
 | `CaptureState.qml` | Pictures, films, text and codes taken from the screen | `capture.sh`, only while capturing |

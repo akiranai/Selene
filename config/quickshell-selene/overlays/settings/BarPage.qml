@@ -22,7 +22,7 @@ Column {
     ToggleRow { key: "barClockSeconds"; label: Config.t("control.barClockSeconds") }
 
     Head { text: Config.t("control.barLook") }
-    PickRow { key: "barShape"; shown: Ornaments.engraved; label: Config.t("control.barShape"); hint: Config.t("control.barShapeHint"); options: [{ key: "line", label: Config.t("control.barShapeLine") }, { key: "panes", label: Config.t("control.barShapePanes") }] }
+    PickRow { key: "barShape"; label: Config.t("control.barShape"); hint: Config.t("control.barShapeHint"); options: [{ key: "line", label: Config.t("control.barShapeLine") }, { key: "panes", label: Config.t("control.barShapePanes") }] }
     SliderRow { key: "barAlpha"; label: Config.t("hypr.bar"); hint: Config.t("control.solidHint"); from: 0.1; to: 1; step: 0.01; shows: 100; suffix: " %" }
     SliderRow { key: "barSheen"; label: Config.t("control.barSheen"); shows: 100; suffix: " %" }
     SliderRow { key: "barSheenSpeed"; live: Config.barSheen > 0; label: Config.t("control.barSheenSpeed"); to: 2; suffix: "×" }

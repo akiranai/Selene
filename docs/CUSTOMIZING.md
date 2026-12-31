@@ -71,11 +71,11 @@ Besides the colours of the table they hold `muted` (quiet words) and `lavender` 
 
 ## Ornaments
 
-A folder of PNGs. Any of the four is enough, Selene draws what is missing:
+A folder of PNGs. Any of the three is enough, Selene draws what is missing:
 
 ```
 ~/.config/selene/decor/<name>/
-    disc-frame.png   rune-ring.png   moon-cradle.png   sky.png
+    disc-frame.png   rune-ring.png   sky.png
 ```
 
 Then choose it in Settings, Menus, *Ornaments*.

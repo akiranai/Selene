@@ -116,9 +116,9 @@ PanelWindow {
 
         Row { id: title
             x: panel.pad; y: 20; spacing: 8
-            Glint { visible: Ornaments.engraved; size: 8; seed: 61; anchors.verticalCenter: parent.verticalCenter }
+            Glint { size: 8; seed: 61; anchors.verticalCenter: parent.verticalCenter }
             Text { id: name; textFormat: Text.PlainText
-                text: (Ornaments.engraved ? "" : "✧ ") + Config.t("shortcuts.title")
+                text: Config.t("shortcuts.title")
                 color: Theme.moonstone; font.family: Theme.fontSerif; font.pixelSize: Theme.textPanel; font.weight: Theme.serifTitleWeight
             }
             Text { textFormat: Text.PlainText

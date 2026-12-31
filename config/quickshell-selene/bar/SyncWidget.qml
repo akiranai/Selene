@@ -7,7 +7,7 @@ import QtQuick
 // lays the hand on it (click: play/pause, wheel: brightness) and shows its tip.
 // Collapses to zero width while the app is away, like the media comet, so the bar
 // never shows a husk.
-Rectangle {
+Item {
     id: pill
     property color ink: Theme.moonstone
     property bool nameless: false      // no room for the name: only the gem
@@ -18,11 +18,8 @@ Rectangle {
 
     visible: width > 1
     width: goal
-    height: 16; radius: 3
+    height: 16
     clip: true
-    color: Ornaments.engraved ? "transparent" : Theme.tint(Theme.gold, 0.10)   // engraved set: no chip boxes
-    border.color: Theme.tint(Theme.gold, SeleneSyncState.playing ? 0.45 : 0.25)
-    border.width: Ornaments.engraved ? 0 : 1
     Behavior on width { enabled: Motion.on; NumberAnimation { duration: Motion.pace(260); easing.type: Easing.OutCubic } }
 
     Row {

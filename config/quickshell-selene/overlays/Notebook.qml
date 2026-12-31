@@ -104,7 +104,7 @@ PanelWindow {
         property alias text: name.text
         property alias seed: star.seed
         spacing: 8
-        Glint { id: star; visible: Ornaments.engraved; size: 8; anchors.verticalCenter: parent.verticalCenter }
+        Glint { id: star; size: 8; anchors.verticalCenter: parent.verticalCenter }
         Text { id: name; textFormat: Text.PlainText; color: Theme.moonstone; font.family: Theme.fontSerif; font.pixelSize: Theme.textPanel; font.weight: Theme.serifTitleWeight }
     }
     component Quiet: Text { textFormat: Text.PlainText; color: Theme.textSecondary; font.family: Theme.fontSans; font.pixelSize: Theme.textMD }

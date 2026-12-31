@@ -107,7 +107,7 @@ Column {
                     HoverHandler { id: near }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: pack.press() }
                     Column { anchors.centerIn: parent; spacing: 5
-                        Row { visible: pack.modelData !== ""; anchors.horizontalCenter: parent.horizontalCenter; spacing: 8; Piece { pack: pack.modelData; file: "moon-cradle" } Piece { pack: pack.modelData; file: "rune-ring" } }
+                        Row { visible: pack.modelData !== ""; anchors.horizontalCenter: parent.horizontalCenter; spacing: 8; Piece { pack: pack.modelData; file: "disc-frame" } Piece { pack: pack.modelData; file: "rune-ring" } }
                         Text { visible: !pack.modelData; anchors.horizontalCenter: parent.horizontalCenter; text: "∅"; color: Theme.textSecondary; font.pixelSize: 24 }
                         Text { textFormat: Text.PlainText; anchors.horizontalCenter: parent.horizontalCenter; width: pack.width - 10; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; text: pack.modelData || Config.t("control.decorNone"); color: pack.on ? Theme.gold : Theme.moonstone; font.family: Theme.fontSans; font.pixelSize: Theme.textXS } } } } }
     }

@@ -4,15 +4,13 @@ import QtQuick
 import "almanac-logic.js" as Almanac
 import "."
 
-// Ornaments — the engraved ornament set's shared state.
+// Ornaments — the colours of the engraved ornaments.
 // Gold pieces in assets/ui/engraved/ are TONE maps; Engraved.qml tints them with the four
 // colours below (derived from Theme, so the set follows the accent live). Star pieces
 // (glint-*, moon-*) are cold colour. Pieces always load from the bundle: they're palette-
 // independent, and a themed-assets dir made before this set has none of them.
-// Config.ornaments: "engraved" (default) | "classic" (the older decor, unchanged).
 QtObject {
     id: root
-    readonly property bool engraved: Config.ornaments !== "classic"
 
     function url(name) { return "file://" + Quickshell.shellPath("assets/ui/engraved/" + name + ".png") }
 

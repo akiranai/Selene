@@ -9,7 +9,6 @@ Slots & display contexts (PNGs are 2x assets; canvas = display*2, SS=4 inside):
   disc-frame.png       867   DiscDecor frame, shown at discSize*1.12 (578) so the
                              rim lands on the 520-family radius 258 with margin
                              for outward glow/knobs/finial
-  moon-cradle.png      248   bar moon pendant ring, shown at 62, rotating
 
 Run once: python3 scripts/build-decor-assets.py   (replaces build-decor.sh)
 """
@@ -166,29 +165,6 @@ def build_disc_frame():
     return img
 
 
-# ── moon-cradle: crescent arcs hugging the bar pendant ───────────────────
-def build_moon_cradle():
-    png = 248                        # shown at 62, ring hugs radius ~27
-    W = png * SS
-    c = W / 2
-    scale = W / 62
-    r = 27 * scale
-    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-
-    for a0, a1 in [(30, 150), (210, 330)]:
-        img.alpha_composite(ak.ring_glow((W, W), (c, c), r, GOLD, int(1.5 * scale),
-                                         [(1.5 * scale, 90), (5 * scale, 45)], arc=(a0, a1)))
-        d = ImageDraw.Draw(img)
-        d.arc([c - r, c - r, c + r, c + r], a0, a1,
-              fill=GOLD + (220,), width=max(1, int(1.1 * scale)))
-        for ang in (a0, a1):
-            x = c + r * math.cos(math.radians(ang))
-            y = c + r * math.sin(math.radians(ang))
-            diamond(d, x, y, 1.8 * scale, GOLD_BRIGHT + (235,))
-    img.alpha_composite(ak.point_flare((W, W), (c, c - r), 4 * scale, IVORY, 110))
-    return img
-
-
 ak.save(build_rune_ring(), OUT / "rune-ring.png", SS)
 def build_sky():
     """1920x1080 painted nebula skyscape for the optional `sky` decor slot -
@@ -226,6 +202,5 @@ def build_sky():
 
 
 ak.save(build_disc_frame(), OUT / "disc-frame.png", SS)
-ak.save(build_moon_cradle(), OUT / "moon-cradle.png", SS)
 _sky, _sky_ss = build_sky()
 ak.save(_sky, OUT / "sky.png", _sky_ss)

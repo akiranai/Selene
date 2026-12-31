@@ -895,7 +895,6 @@ for p in sorted(glob.glob(glob.escape(sys.argv[1]) + "/*/project.json")):
             openMs: CarouselManager.styled ? CarouselManager.styleDur * 0.64 : Math.round(Motion.summonDur * 1.6)
             closeMs: CarouselManager.styled ? CarouselManager.styleDur * 0.32 : Math.round(Motion.eclipseDur * 1.6)
             plate: Theme.tint(Theme.ink, 0.95)
-            Rectangle { anchors.fill: parent; anchors.margins: 5; radius: 8; color: "transparent"; border.color: Theme.tint(Theme.gold, 0.51); border.width: 1; visible: !Ornaments.engraved && Config.menuScene === "nebula" }   // the engraved frame draws its own inner rule
 
             // (no card header: the spine names the codex, each page has its own title plate)
 

@@ -57,7 +57,7 @@ PanelWindow {
 
     // ── one line, or three panes of glass (BarPanes.qml): what is there goes, the strip draws up behind the edge of the screen or comes down from
     // there, and the other one comes. Nothing changes its place while it can be seen ──
-    readonly property bool wanted: twigs && Config.barShape === "panes"
+    readonly property bool wanted: Config.barShape === "panes"
     property bool panes: false           // what stands there now
     property real ground: 1              // the strip: 1 in its place, 0 out of sight
     readonly property int lift: Math.round((1 - ground) * (Theme.barHeight + 9))
@@ -253,9 +253,7 @@ PanelWindow {
         }
     }
 
-    // ── the strip. Its frosted ground is a surface of its own (BarBackdrop.qml); along its lower edge runs a blossoming twig.
-    // With the classic ornaments it is a fine golden line instead. ──
-    readonly property bool twigs: Ornaments.engraved
+    // ── the strip. Its frosted ground is a surface of its own (BarBackdrop.qml); along its lower edge runs a blossoming twig. ──
     readonly property color calm: Painted.ink      // signs at rest; gold: on, rose: needs you
     readonly property color faint: Qt.alpha(calm, 0.42)
     // the panes hang a little lower than the strip does; the windows stay where they are
@@ -268,22 +266,10 @@ PanelWindow {
         anchors { top: parent.top; left: parent.left; right: parent.right }
         height: Theme.barHeight; color: "transparent"
         MouseArea { width: parent.width; height: bar.paneLow; enabled: PopoverManager.active !== "" || TrayMenuState.open; onClicked: { PopoverManager.close(); TrayMenuState.close() } }     // beside the icons: what hangs from the bar closes
-        Rectangle {
-            visible: !bar.twigs && bar.ground > 0
-            y: parent.height - 1 - bar.lift; width: parent.width; height: 1
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0;  color: Theme.tint(Theme.gold, 0.12) }
-                GradientStop { position: 0.32; color: Theme.tint(Theme.gold, 0.35) }
-                GradientStop { position: 0.5;  color: Theme.tint(Theme.gold, 0.9) }
-                GradientStop { position: 0.68; color: Theme.tint(Theme.gold, 0.35) }
-                GradientStop { position: 1.0;  color: Theme.tint(Theme.gold, 0.12) }
-            }
-        }
     }
     // under the twig: the shadow of the strip's edge, and the edge itself, light where the moon hangs
     Rectangle {
-        visible: bar.twigs && bar.ground > 0; z: -5; y: Theme.barHeight - 1 - bar.lift; width: parent.width; height: 9
+        visible: bar.ground > 0; z: -5; y: Theme.barHeight - 1 - bar.lift; width: parent.width; height: 9
         gradient: Gradient {
             GradientStop { position: 0.0; color: "transparent" }
             GradientStop { position: 0.14; color: Qt.alpha(Painted.sky[0], 0.36) }
@@ -295,7 +281,7 @@ PanelWindow {
         id: rim
         readonly property color pale: Qt.tint(Painted.sky[2], Qt.alpha(Painted.tones[2], 0.45))
         readonly property real near: 260 / Math.max(1, width)       // how far the moon's light reaches
-        visible: bar.twigs && bar.ground > 0; z: -5; y: Theme.barHeight - bar.lift; width: parent.width; height: 1
+        visible: bar.ground > 0; z: -5; y: Theme.barHeight - bar.lift; width: parent.width; height: 1
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0.0; color: Qt.alpha(rim.pale, 0.10) }
@@ -309,7 +295,7 @@ PanelWindow {
     }
 
     // the twig: out of the moon to both sides, and in from both ends of the bar. Blossoms hang before the moon too. News runs along it as a light.
-    SlowPhase { id: tide; calm: true; wrap: false; rate: 1; running: bar.twigs && !Effects.gamesActive && !Motion.covered }
+    SlowPhase { id: tide; calm: true; wrap: false; rate: 1; running: !Effects.gamesActive && !Motion.covered }
     Timer { interval: 5000; running: Motion.covered && tide.p > 100000; onTriggered: tide.p %= 43000 }      // the shader counts in 32 bits: after some days its steps grew to jerks. Back it goes while nobody sees it, by whole rounds of the petal
     property real gleam: 0
     property color news: Theme.gold
@@ -336,7 +322,7 @@ PanelWindow {
         property color gold: Theme.gold
         property color ink: bar.calm
         property color news: bar.news
-        visible: bar.twigs && !bar.panes; z: -4; opacity: change.running ? bar.wakeP(1) : 1      // with the moon, or one sees where it is cut off behind it
+        visible: !bar.panes; z: -4; opacity: change.running ? bar.wakeP(1) : 1      // with the moon, or one sees where it is cut off behind it
         fragmentShader: Quickshell.shellPath("shaders/bar-twig.frag.qsb")
     }
     Twig { piece: "mid"; width: 700; height: 70; x: Math.round(bar.width / 2 - 350); root: 0.5; tip: 290 }
@@ -349,7 +335,7 @@ PanelWindow {
         readonly property int turn: Math.floor(tide.p / 43)
         readonly property var spots: [-104, 118, 40 - bar.width / 2, -152, bar.width / 2 - 190, 202, 190 - bar.width / 2, bar.width / 2 - 60]
         SlowPhase { id: breeze; calm: true; period: 43000; running: tide.running && Motion.on }
-        visible: bar.twigs && !bar.panes && p < 1 && p > 0; z: -3; width: 5.4; height: 3; radius: 1.5; antialiasing: true; color: Painted.tones[2]
+        visible: !bar.panes && p < 1 && p > 0; z: -3; width: 5.4; height: 3; radius: 1.5; antialiasing: true; color: Painted.tones[2]
         x: bar.width / 2 + spots[turn % spots.length] - 16 * p + 5 * Math.sin(p * 8); y: Theme.barHeight + 3 + 32 * p * (0.4 + 0.6 * p); rotation: 20 + 260 * p; opacity: Math.min(1, p * 9) * (1 - p) * 1.4
         transform: Scale { origin.y: 1.5; yScale: 0.4 + 0.6 * Math.abs(Math.cos(8 * breeze.p * 11)) }
     }
@@ -403,12 +389,6 @@ PanelWindow {
                     Workspaces.go(list[i].id)
                 }
             }
-            // classic ornaments: moons, and a ring round the one you are at, which glides to the next
-            Rectangle {
-                readonly property int i: spaces.all.findIndex(function(w) { return w.id === spaces.now })
-                visible: !bar.twigs && i >= 0; width: 24; height: 24; radius: 12; color: "transparent"; border.color: Theme.tint(Theme.gold, 0.7); border.width: 1; antialiasing: true
-                x: Math.max(0, i) * spaces.each + 10 - 12; Behavior on x { enabled: Motion.on && bar.wake >= 1; NumberAnimation { duration: Motion.pace(420); easing.type: Easing.InOutCubic } }
-            }
             Repeater {
                 model: ScriptModel { values: spaces.all; objectProp: "id" }      // a new list made every mark anew: they jumped instead of opening and closing
                 Item {
@@ -421,9 +401,7 @@ PanelWindow {
                     readonly property real full: fresh ? 0 : act ? 1 : modelData.windows > 0 ? 0.5 : 0
                     x: index * spaces.each; width: 20; height: 24
                     Behavior on x { enabled: Motion.on; NumberAnimation { duration: Motion.pace(260); easing.type: Easing.OutCubic } }
-                    Loader { anchors.centerIn: parent; sourceComponent: bar.twigs ? bloomMark : moonMark }
-                    Component { id: moonMark; MoonWidget { size: place.act ? 17 : 15; Behavior on size { enabled: Motion.on; NumberAnimation { duration: Motion.pace(420); easing.type: Easing.InOutCubic } } autoPhase: false; glow: false; phase: place.full * 0.5; opacity: place.act ? 1 : place.modelData.windows > 0 ? 0.92 : 0.60 } }
-                    Component { id: bloomMark; BarBloom { open: place.full; index: place.index } }
+                    BarBloom { anchors.centerIn: parent; open: place.full; index: place.index }
                     HoverHalo { hovered: dotMa.containsMouse; pressed: dotMa.pressed; tint: bar.calm; pad: 5; strength: 0.26 }
                     Text { textFormat: Text.PlainText; anchors.centerIn: parent; visible: dotMa.containsMouse; text: place.modelData.name; style: Text.Outline; styleColor: Theme.void_; color: bar.calm; font.family: Theme.fontSans; font.pixelSize: Theme.textXS; font.weight: Font.Bold }
                     MouseArea { id: dotMa; anchors { fill: parent; topMargin: -3; bottomMargin: -3; leftMargin: (20 - spaces.each) / 2; rightMargin: anchors.leftMargin }
@@ -614,16 +592,6 @@ PanelWindow {
                 }
             }
             Touch { wide: 8; tint: Theme.gold; strength: 0.24; tip: Config.t("bar.clockTip"); onAct: bar.call("calendar"); onOther: bar.call("console") }       // calendar, right click: console
-        }
-        // classic ornaments: the ring of the decor pack
-        Image {
-            id: cradle
-            readonly property string url: bar.twigs ? "" : Config.decorUrl("moon-cradle")
-            anchors.centerIn: moonWidget; width: 62; height: 62; z: 50
-            source: url; visible: url !== ""; asynchronous: true; smooth: true; mipmap: true; opacity: 0.55
-            // the id matters: a bare `visible` in here means the WINDOW's, so the hidden ring kept spinning and redrew the whole bar
-            SlowPhase { id: spin; calm: true; period: 240000; running: cradle.visible && !Effects.gamesActive && !Motion.covered }
-            rotation: -360 * spin.p
         }
         MoonWidget {
             id: moonWidget

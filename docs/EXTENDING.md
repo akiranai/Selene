@@ -98,7 +98,7 @@ Write `shaders/x.frag`, bake it and load the `.qsb` in a `ShaderEffect`: [shader
 
 - **Word:** the key in `strings/fr.json` and in `config/selene/lexicon.en.json`, then `Config.t("my.key")`.
 - **Sound:** `assets/sounds/name.wav`, then `Sounds.play("name")`.
-- **Ornaments:** a folder with `disc-frame.png`, `rune-ring.png`, `moon-cradle.png`, `sky.png`, as in [CUSTOMIZING](CUSTOMIZING.md#ornaments).
+- **Ornaments:** a folder with `disc-frame.png`, `rune-ring.png`, `sky.png`, as in [CUSTOMIZING](CUSTOMIZING.md#ornaments).
 
 ## Before you are done
 

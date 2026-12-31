@@ -198,11 +198,11 @@ PanelWindow {
         width: Math.min(root.width - 32, Theme.cfs(520)); height: foot.y + foot.height + 18; radius: Theme.radius
         x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
 
-        Row { id: title      // engraved set: a star glint leads the title (classic keeps the ✦ glyph)
+        Row { id: title
             x: panel.pad; y: 18; spacing: 8
-            Glint { visible: Ornaments.engraved; size: 8; seed: 61; anchors.verticalCenter: parent.verticalCenter }
+            Glint { size: 8; seed: 61; anchors.verticalCenter: parent.verticalCenter }
             Text { textFormat: Text.PlainText
-                text: (Ornaments.engraved ? "" : "✦ ") + Config.t("clipboard.title")
+                text: Config.t("clipboard.title")
                 color: Theme.moonstone; font.family: Theme.fontSerif; font.pixelSize: Theme.textPanel; font.weight: Theme.serifTitleWeight
             }
         }

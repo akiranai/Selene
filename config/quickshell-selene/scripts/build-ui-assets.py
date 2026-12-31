@@ -10,9 +10,6 @@ Outputs (2x assets; display geometry noted per builder):
                                       58px gem body under the QML accent ring)
   house-seat.png / house-seat-selected.png   launcher app tiles (76x76 display,
                                       46px rounded-square body under QML borders)
-  panel-frame.png    nine-patch (1x, 144x144, border 48) for PanelFrame.qml -
-                     gold filament tracing a radius-12 panel edge, filigree
-                     corners with gem studs; edge strips uniform for stretching
   vision-gem.png     88x88 display: upright faceted moon-crystal diamond for
                      Vision palette cards (accent halo stays procedural)
 Run once: python3 scripts/build-ui-assets.py
@@ -42,7 +39,6 @@ OUT.mkdir(parents=True, exist_ok=True)
 pal = load_palette()
 GOLD        = pal.gold                               # filament
 GOLD_SOFT   = pal.tint("gold", 5)                    # ~ (230,192,116)
-GOLD_HI     = pal.tint("gold", 10)                   # ~ (240,206,132)
 GOLD_PALE   = pal.tint("gold", 42)                   # ~ (240,225,190) tip flare
 CRYSTAL     = pal.crystal
 CYAN        = pal.cyan
@@ -216,51 +212,6 @@ def build_house_seat(selected):
     return img
 
 
-def build_panel_frame():
-    png = 144                        # 1x nine-patch (BorderImage draws 1:1)
-    W = png * SS
-    inset = 2.5 * SS
-    rad = 12 * SS
-    box = [inset, inset, W - inset, W - inset]
-    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-
-    # gold filament tracing the panel edge + soft glow + inner echo
-    glow = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    from PIL import ImageFilter, ImageChops
-    for r, a in [(1.2 * SS, 80), (4 * SS, 40)]:
-        layer = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-        ImageDraw.Draw(layer).rounded_rectangle(box, radius=rad,
-                                                outline=GOLD + (a,), width=2 * SS)
-        glow = ImageChops.add(glow, layer.filter(ImageFilter.GaussianBlur(r)))
-    img.alpha_composite(glow)
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle(box, radius=rad, outline=GOLD_HI + (230,), width=int(1.1 * SS))
-    echo = [inset + 5 * SS] * 2 + [W - inset - 5 * SS] * 2
-    d.rounded_rectangle(echo, radius=rad * 0.7, outline=GOLD + (75,), width=SS)
-
-    # filigree corners: small spiral curl + gem stud (all four, rotated copies)
-    corner = Image.new("RGBA", (48 * SS, 48 * SS), (0, 0, 0, 0))
-    curl = ak.curl_points(26 * SS, 26 * SS, 8.5 * SS, 1.8 * SS,
-                          turns=1.35, n=48, rot=math.radians(225))
-    pts = [(9 * SS, 9 * SS), (15 * SS, 14 * SS), (19 * SS, 19 * SS)] + curl
-    corner.alpha_composite(ak.glow_line((48 * SS, 48 * SS), pts, GOLD,
-                                        int(2.4 * SS), [(1.2 * SS, 60), (4 * SS, 30)],
-                                        closed=False))
-    ImageDraw.Draw(corner).line(pts, fill=GOLD_SOFT + (220,), width=int(1.2 * SS),
-                                joint="curve")
-    dc = ImageDraw.Draw(corner)
-    gx = gy = 8 * SS
-    dc.polygon([(gx, gy - 3.4 * SS), (gx + 3.4 * SS, gy), (gx, gy + 3.4 * SS),
-                (gx - 3.4 * SS, gy)], fill=ICE + (240,),
-               outline=GOLD_HI + (255,), width=SS)
-    corner.alpha_composite(ak.point_flare((48 * SS, 48 * SS), (gx, gy), 5 * SS,
-                                          CYAN, 100))
-    for rot, (px, py) in [(0, (0, 0)), (270, (W - 48 * SS, 0)),
-                          (180, (W - 48 * SS, W - 48 * SS)), (90, (0, W - 48 * SS))]:
-        img.alpha_composite(corner.rotate(rot), (px, py))
-    return img
-
-
 def build_vision_gem():
     png = 176                        # shown at 88; gem body ~62 + glow margin
     W = png * SS
@@ -383,7 +334,6 @@ ak.save(build_orb_seat(False), OUT / "orb-seat.png", SS)
 ak.save(build_orb_seat(True), OUT / "orb-seat-armed.png", SS)
 ak.save(build_house_seat(False), OUT / "house-seat.png", SS)
 ak.save(build_house_seat(True), OUT / "house-seat-selected.png", SS)
-ak.save(build_panel_frame(), OUT / "panel-frame.png", SS)
 ak.save(build_vision_gem(), OUT / "vision-gem.png", SS)
 ak.save(build_stardust_spark(), OUT / "stardust-spark.png", SS)
 ak.save(build_disc_guides(78, True), OUT / "console-guides.png", SS)

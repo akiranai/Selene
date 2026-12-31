@@ -243,7 +243,6 @@ QtObject {
     property alias cosmicOverlayStrength: data.cosmicOverlayStrength // nebula strength over a custom sky 0..2
     property alias lockBackdropBright: data.lockBackdropBright  // lock-screen nebula/backdrop brightness 0.4–1.6
     property alias decorPack:        data.decorPack        // active decor pack name ("" = procedural drawing only)
-    property alias ornaments:        data.ornaments        // "engraved" (default) | "classic" — panel/bar/toast ornament set
     property alias barShape:         data.barShape         // "line" (default) | "panes": the bar on three panes of glass
     property alias barNet:           data.barNet           // bar net-rate pill (↓/↑ + IP on hover)
     property alias barClaude:        data.barClaude        // bar marks for the Claude sessions on this PC
@@ -490,7 +489,6 @@ QtObject {
         property real   cosmicOverlayStrength: 1.0  // nebula strength over a custom sky 0..2
         property real   lockBackdropBright: 1.0      // lock nebula/backdrop brightness 0.4–1.6
         property string decorPack: ""               // decor pack name ("" = none/procedural)
-        property string ornaments: "engraved"       // ornament set: "engraved" | "classic"
         property string barShape: "line"            // the bar: "line" | "panes"
         property bool   barNet: false               // bar net-rate pill
         property bool   barClaude: true             // marks for Claude sessions (nothing shows without any)
@@ -615,17 +613,17 @@ QtObject {
             save()
             return
         }
-        if (themedRegenProc.running) themedRegenProc.again = true; else themedRegenProc.running = true
+        if (themedRegenProc.running) themedRegenProc.anew = true; else themedRegenProc.running = true
     }
     // a theme whose pictures were never finished (the shell was stopped while they were made)
     function finishThemed() { if (!data.themedAssetsReady && Object.keys(data.paletteTokens || {}).length > 0) regenThemedAssets() }
     property Process themedRegenProc: Process {
-        property bool again: false        // another palette was chosen meanwhile
+        property bool anew: false        // another palette was chosen meanwhile
         command: ["nice", "-n", "15", "sh", "-c",
             "O=\"$HOME/.config/selene/themed-assets\"; mkdir -p \"$O\"; S='" + Quickshell.shellPath("scripts") + "'; " +
             "SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-ui-assets.py\" && SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-decor-assets.py\" && SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-switcher-assets.py\" && SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-dial-assets.py\""]
         onExited: function(code, status) {
-            if (again) { again = false; running = true; return }
+            if (anew) { anew = false; running = true; return }
             // the palette may have been reset while this ran: then the bundled pictures are the right ones
             if (code === 0) data.themedAssetsReady = Object.keys(data.paletteTokens || {}).length > 0
             data.assetVersion = (data.assetVersion || 1) + 1
@@ -678,8 +676,7 @@ QtObject {
     }
 
     // ── decor pack resolver ────────────────────────────────────────────────
-    // Resolve an ornament NAME ("rune-ring", "moon-cradle",
-    // "disc-frame"…) to a file:// URL from the active pack (decorPack), or ""
+    // Resolve an ornament NAME ("rune-ring", "disc-frame", "sky") to a file:// URL from the active pack (decorPack), or ""
     // when the pack is off / that file is absent — hosts then fall back to
     // their procedural drawing. Packs are folders of optional PNGs: the
     // bundled assets/decor/<name>/ is scanned first, the user's
@@ -773,17 +770,20 @@ QtObject {
     function rescanDecor() {
         var p = ("" + (data.decorPack || "")).replace(/[^A-Za-z0-9_-]/g, "")   // sanitized for sh
         if (!p) { root.decorFiles = ({}); return }
+        if (decorScanProc.running) { decorScanProc.anew = true; return }       // else this one would be lost
         decorScanProc.buf = ""
-        // scan order (later wins): bundled assets/decor → user pack → palette-themed dir
+        // scan order (later wins): bundled assets/decor → user pack → the copies in the colours of the palette, while they are the right ones
         decorScanProc.command = ["sh", "-c",
-            "for d in '" + Quickshell.shellPath("assets/decor") + "/" + p + "' \"$HOME/.config/selene/decor/" + p + "\" \"$HOME/.config/selene/themed-assets/decor/" + p + "\"; do " +
+            "for d in '" + Quickshell.shellPath("assets/decor") + "/" + p + "' \"$HOME/.config/selene/decor/" + p + "\"" + (data.themedAssetsReady ? " \"$HOME/.config/selene/themed-assets/decor/" + p + "\"" : "") + "; do " +
             "[ -d \"$d\" ] || continue; for f in \"$d\"/*.png; do [ -e \"$f\" ] || continue; b=$(basename \"$f\"); printf '%s\\t%s\\n' \"${b%.png}\" \"$f\"; done; done"]
         decorScanProc.running = true
     }
     property Process decorScanProc: Process {
         property string buf: ""
+        property bool anew: false
         stdout: SplitParser { onRead: function(l) { decorScanProc.buf += l + "\n" } }
         onExited: {
+            if (anew) { anew = false; root.rescanDecor(); return }
             var m = ({})
             var lines = decorScanProc.buf.split("\n")
             for (var i = 0; i < lines.length; i++) {
@@ -797,6 +797,7 @@ QtObject {
     property Connections _decorWatch: Connections {
         target: data
         function onDecorPackChanged() { root.rescanDecor() }
+        function onThemedAssetsReadyChanged() { root.rescanDecor() }
     }
     property Timer _decorInit: Timer { interval: 200; running: true; onTriggered: root.rescanDecor() }
 

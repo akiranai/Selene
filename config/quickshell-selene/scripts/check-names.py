@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""check-names.py - two faults that make no noise.
+"""check-names.py - three faults that make no noise.
 1. A name that is asked of one of Selene's own parts and does not exist there: QML answers "undefined" and goes on
    (all settings of a moving wallpaper did nothing for months, because Config never had the name they were written to).
 2. Something bound to `running` of a timer that is started again while it runs: it blinks. Pause.qml does not.
+3. An id with the name of a property: the id wins in the whole file (the pictures in the colours of a new palette were
+   made and never used: a timer had got the name of the switch that was asked at the end).
 Qt's own checker (qmllint, part of qt6-declarative) reads the files; without it only the second fault is looked for."""
 import glob, json, os, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +24,13 @@ def ask(f):
 if lint:
     with ThreadPoolExecutor(min(8, os.cpu_count() or 2)) as pool:
         for f, found in zip(files, pool.map(ask, files)):
+            lines = open(f).read().split('\n')
             for w in found:
+                h = re.match(r'Id for object \w+ shadows \w+ "(\w+)"', w['message']) if w['id'] == 'id-shadows-member' else None
+                if h:      # `turn: turn` and `turn.x` mean the id
+                    name, at = h.group(1), w['column'] - 1; line = lines[w['line'] - 1]
+                    if line[at + len(name):][:1] != '.' and not re.search(rf'\b{name}:\s*$', line[:at]):
+                        bad.append(f"{f}:{w['line']}: \"{name}\" is an id in this file and a property too: here one gets the id. Rename one")
                 m = re.match(r'Member "(\w+)" not found on type "?(\w+)"?$', w['message']) if w['id'] == 'missing-property' else None
                 if w.get('own') or w['id'] == 'duplicated-name' or m and m.group(2) in ours:      # a function and a property with one name: the call throws
                     bad.append(f"{f}:{w['line']}: " + (f'{m.group(2)} has no "{m.group(1)}"' if m else w['message']))
