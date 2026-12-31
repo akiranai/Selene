@@ -1,17 +1,12 @@
-# Customizing Selene
+# Making it yours
 
-Everything you can change without touching QML — palettes, decor, translations, sounds, and the
-images Selene doesn't generate. Runtime settings live in Settings (`Super+,`); this page covers what
-lies outside that dialog.
+Most of it is in Settings (`Super+,`). This page is about what lies beside that window: files of your own.
 
----
+## Colours
 
-## Palette tokens
+Vision (`Super+G`) changes the 16 colours below; Settings, Appearance also makes a palette from a picture or from a `.gpl` or base16 file.
 
-Vision (`Super+G`) edits **16 tokens** — the accent plus 15 named colours. Names, defaults, and what
-each drives:
-
-| Token | Default | Where it shows |
+| Name | Default | Where |
 |---|---|---|
 | `void` | `#060818` | deepest background, abyss |
 | `midnight` | `#0c1230` | base panel surfaces |
@@ -30,175 +25,97 @@ each drives:
 | `aurora` | `#7fdcb0` | rare success |
 | *(accent)* | `= gold` | the single "active" colour used across the shell |
 
-Edit them live in Vision, or **import** a `.gpl` / base16 file, or **generate** a palette from your
-wallpaper (buttons in the Appearance chapter). Saved palettes persist in `selene.json`. Committing a
-palette also cascades it to external apps and regenerates the themed art (below).
+### Other programs
 
-### What a committed palette re-themes outside the shell
+Every change of colours also reaches these (`scripts/apply-palette.sh`):
 
-`scripts/apply-palette.sh` runs on every commit and rewrites:
-
-| App | Output | When it applies |
+| Program | File | From when |
 |---|---|---|
-| kitty | `~/.config/kitty/selene-colors.conf` | **live** (SIGUSR1) |
-| Zed | `~/.config/zed/themes/selene.json` | **live** (hot-reload when active) |
-| GTK 3 / 4 | `gtk.css` marker block | on next GTK-app launch |
-| cursor theme | `~/.local/share/icons/Selene-cursors/` | **live** (`hyprctl setcursor`) — drawn by `scripts/pointer-theme.py`: Aurora in the northern light of the palette, or the golden one in its gold; both also in colours of your own (Settings ▸ Mouse and keyboard ▸ Pointer) |
-| Hyprland window borders + shadow | `hyprctl eval "hl.config({ … })"` | **live** (the comet gradient re-themes border and shadow; reverts on `hyprctl reload`, re-pushed next apply) |
-| Qt 6 programs | `~/.config/qt6ct/colors/Selene.conf` | on next launch. Chosen by itself only when qt6ct has no scheme yet; to switch over from another: `SELENE_QT=1 scripts/apply-palette.sh` |
-| btop | `~/.config/btop/themes/selene.theme` | **live** (chosen by itself while btop is on "Default") |
-| Luciole (files) | `~/.config/luciole/colors.toml`, only when you have none | **live** |
-| Japanese input (fcitx5) | `~/.local/share/fcitx5/themes/selene`, chosen only while you have no `~/.config/fcitx5/conf/classicui.conf` of your own | **live** |
-| OBS | `~/.config/obs-studio/themes/Yami_Selene.ovt` | choose *Yami, style Selene* once in OBS |
-| mpv, imv | their main file, only when you have none | on next launch |
-| Starship, wofi, fuzzel | `~/.config/selene/apps/` | once you point them there: source `apps/prompt.zsh` before `starship init`; `@import url("../selene/apps/wofi.css");` in wofi's style; `include=~/.config/selene/apps/fuzzel.ini` in fuzzel's |
+| Hyprland: window borders and shadow | | at once |
+| Mouse pointer | `~/.local/share/icons/Selene-cursors/` | at once |
+| kitty | `~/.config/kitty/selene-colors.conf` | at once |
+| Zed | `~/.config/zed/themes/selene.json` | at once, when that theme is chosen |
+| btop | `~/.config/btop/themes/selene.theme` | at once; chosen by itself while btop is on "Default" |
+| Luciole | `~/.config/luciole/colors.toml`, only if you have none | at once |
+| Japanese input | `~/.local/share/fcitx5/themes/selene`, only if you have no `classicui.conf` | at once |
+| GTK 3 and 4 | a marked block in `gtk.css` | when the program starts |
+| Qt 6 | `~/.config/qt6ct/colors/Selene.conf` | when the program starts. Chosen by itself only if qt6ct has no colours yet; else once `SELENE_QT=1 scripts/apply-palette.sh` |
+| mpv, imv | their main file, only if you have none | when the program starts |
+| OBS | `~/.config/obs-studio/themes/Yami_Selene.ovt` | choose *Yami, style Selene* once |
+| Starship, wofi, fuzzel | `~/.config/selene/apps/` | once you point them there: `source ~/.config/selene/apps/prompt.zsh` before `starship init`; `@import url("../selene/apps/wofi.css");` in wofi's style; `include=~/.config/selene/apps/fuzzel.ini` in fuzzel's |
 
-Programs drawn with GTK (Lutris…) or that use the terminal's own colours (Yazi) follow without anything more.
+These files are written anew each time, so do not edit them by hand.
 
-These files are **generated — don't hand-edit them.** To change the mapping, edit the templates in
-`scripts/templates/` (`zed-theme.json`); the literal default-hex values in a template are what
-`recolor` swaps for the active palette.
+### Skins of your own
 
-### Colour hand-off for app skins
+Skins for Zen, Discord, Telegram, Steam and others have repositories of their own. Whoever writes one can follow Selene's colours: read, and
+watch, one of these two. They are replaced in one step, so nobody ever reads half a file; watch the folder or the name, not the open file.
 
-Selene no longer writes any app's own theme files. App skins (Zen, Discord, Telegram, Steam…) live
-in their own repos with their own install scripts. A skin that wants to follow Selene's live colours
-reads, and may watch, these two files, which `apply-palette.sh` rewrites on every palette commit:
-
-| File | Shape |
+| File | |
 |---|---|
 | `~/.config/selene/palette.json` | `{ "version": 1, "accent": "#rrggbb", "tokens": { "void": "#rrggbb", … } }` |
 | `~/.config/selene/palette.css` | `:root { --selene-void: #rrggbb; … --selene-accent: #rrggbb; }` |
 
-Both carry the 15 tokens in the table above, `accent`, and two derived ones: `muted` (secondary text) and `lavender`
-(borders, links). They are replaced atomically (written to a
-temp file, then renamed), so a watcher never reads half a file. Watch the directory, or the file by
-name, rather than an open file handle. New fields may be added under the same `version`; a breaking
-change bumps it.
+Besides the colours of the table they hold `muted` (quiet words) and `lavender` (borders, links). If their form ever has to change, so does `version`.
 
----
+## Pictures
 
-## Regenerating the art
+| What | Where |
+|---|---|
+| Wallpapers | `~/Pictures/Wallpapers/Selene/`, one for each screen in Settings, Wallpaper. Also there: the wallpapers Selene paints itself, and those of Wallpaper Engine |
+| Look of the menus | Settings, Menus: the painted lake with its clock, or the nebula with its rings |
+| Sky of the menus, the window switcher and the lock screen | Settings, Menus, *Your pictures as sky*. Seen in place of the nebula; GIFs move |
+| Behind the lock screen | Settings, Lock and sleep: the tree by the lake with its season, weather and fireflies, your own picture, or the nebula |
+| Above the password | Settings, Lock and sleep, *Picture in the middle*: a GIF or PNG |
+| Your portrait | `~/.face` |
 
-Palette-aware art rebuilds automatically on commit into `~/.config/selene/themed-assets/`. To rebuild
-the **bundled** (default-palette) art after editing a builder or the shared `artkit.py`:
+## Ornaments
 
-```bash
-cd ~/.config/quickshell/selene/scripts
-python3 build-ui-assets.py        # assets/ui  — seats, frames, gems, guides
-python3 build-decor-assets.py     # assets/decor/selene — rings, divider, sky
-python3 build-switcher-assets.py  # assets/switcher — crystal cards, clouds, sky
-python3 build-dial-assets.py      # assets/ui  — the rings and signs of the launcher's dial
-```
-
-Layered source art (`.ora`, editable in Krita/GIMP) is written alongside into `art/ora/`.
-The builders reproduce the shipped pixels exactly with the default palette.
-
----
-
-## Decor packs
-
-Ornaments (disc frames, moon cradle) come from a **decor pack** — a folder
-of PNGs. Selene ships one (`selene`). To add your own:
+A folder of PNGs. Any of the four is enough, Selene draws what is missing:
 
 ```
-~/.config/selene/decor/<your-pack>/
-    disc-frame.png   moon-cradle.png   rune-ring.png   sky.png
+~/.config/selene/decor/<name>/
+    disc-frame.png   rune-ring.png   moon-cradle.png   sky.png
 ```
 
-Any subset works — missing pieces fall back to Selene's procedural drawing. Pick the pack in
-Settings → Menus → *Ornaments*. Scan order (last wins): bundled → your `~/.config/selene/decor/<pack>/` →
-palette-themed copies. A pack set to *(none)* uses pure procedural ornaments.
+Then choose it in Settings, Menus, *Ornaments*.
 
----
+## Sounds
 
-## Swapping the hand-made images
-
-These aren't generated — replace the files directly:
-
-| What | Where | Notes |
-|---|---|---|
-| Wallpapers | `~/Pictures/Wallpapers/Selene/` | or set per-monitor in Settings → Wallpaper; `we:<id>` = a Wallpaper Engine live wallpaper (per-monitor fps/scale/audio+volume, pointer-interaction/parallax/particles toggles, fullscreen-pause mode, and a per-scene *Wallpaper properties* editor driven by the scene's own knobs) |
-| Sky of the menus | Settings → Menus → *Your pictures as sky* (Browse or path) | backdrop behind every menu, lock & screensaver; **overrides** the generated `decor/selene/sky.png`; empty = generated. Stored as `discSky`. |
-| Painted switcher | Settings → Menus → *Window switcher* | Painted sky and burning cards (`switcherPainted`), long opening after login (`switcherShow`) |
-| Switcher sky | Settings → Menus → *Your pictures as sky* | Alt-Tab panorama, seen when the painted switcher is off; overrides the generated `switcher/switcher-sky.png`; empty = generated. Stored as `switcherSky`. |
-| Look of the menus | Settings → Menus → *Look* | Painted lake with the painted clock, or the earlier nebula and rings (`menuScene`: `lake`, `nebula`); launcher icons in colour or silver (`menuIcons`: `colour`, `silver`) |
-| Lock-screen background | Settings → Lock and sleep → *Lock screen* | Blossom tree, own picture or nebula (`lockScene`, `lockPicture`) |
-| Life in the blossom tree | Settings → Lock and sleep → *Lock screen* | Season (`lockSeason`: `turn`, `year`, `blossom`), real weather (`lockWeather`), fireflies with music (`lockFireflies`), rare surprises (`lockSurprises`) |
-| Lock-screen chibi | set `lockChibi` in Settings (abs path to a GIF/PNG) | GIFs are exploded to frames automatically; empty = breathing moon |
-| Avatar | `~/.face` | shown on the lock screen / dashboard |
-| Moon face | `assets/painted/moon-relief.png` | slope of the ground (red, green) and its tone (blue); `shaders/lake-moon.frag` lights and colours it live. Colours of its seas and its dark side: Settings → Bar → *Moon* |
-
-The sky pickers (surfaces / switcher / lock) set an absolute-path override that beats the
-generated/themed/bundled sky (so your image survives palette changes); the ✕ resets to the
-generated default. The **lock sky** is optional — empty, the lock screen & screensaver follow the
-surfaces sky. Each sky also has a **tint layer** (colour + opacity) to darken/recolour a bright
-image, and a **blur** slider to soften busy photos. Extras: picking an image auto-suggests a
-darkening tint from its brightness (needs imagemagick); **GIFs** animate; thumbnails of your
-wallpaper folder + a "current wallpaper" chip give one-click sources; **These pictures move gently** adds
-slow breathing + pointer parallax; and the *Nebula over these pictures* slider controls
-how strongly the procedural clouds/stars composite over your image.
-
----
-
-## Custom sounds
-
-The sounds (`open`, `change`, `close`, `message`, `urgent`, `reminder`, `saved`, `lock`, `unlock`, `wrong`, and
-`tick-0` to `tick-10` for the volume, higher with the level) are played on real instruments: `scripts/build-sounds.py`.
-To override any of them, drop a same-named `.wav` in (one `tick.wav` serves for every level):
-
-```
-~/.config/selene/sounds/open.wav      (etc.)
-```
-
-User files win over the bundled ones. Chimes are opt-in — switch on "Sounds of Selene" (Settings → Motion and
-sound) and set the volume there. (Playback needs `pw-play`; without it the toggle is inert.)
-
----
+Switch them on in Settings, Motion and sound. A `.wav` of the same name in `~/.config/selene/sounds/` takes the place of Selene's:
+`open`, `change`, `close`, `message`, `urgent`, `reminder`, `saved`, `lock`, `unlock`, `wrong`, and `tick-0` to `tick-10` for the volume
+(or one `tick.wav` for all of them).
 
 ## Screens
 
-Settings, Screens arranges, scales, turns, copies and switches off screens. "Keep it" stores the layout for the
-screens plugged in now, in `~/.config/selene/screens.json`, and writes the one in use to `screens.lua`, which
-`hyprland.lua` reads after its own `hl.monitor` blocks. Delete both files to go back to those blocks. Which
-workspaces belong to which screen is still set in `hyprland.lua`.
+Settings, Screens arranges, scales, turns, copies and switches them off, and says which is the main one (workspaces 1 to 10, games).
+A layout is kept for each set of screens you plug in, in `~/.config/selene/screens.json`, and wins over the blocks in `hyprland.lua`. To go
+back to those, delete `screens.json` and `screens.lua`.
 
-## Keyboard layouts and Japanese input
+## Keyboard layouts and Japanese
 
-`input.kb_layout` in `hyprland.lua` lists your layouts (`"be,us"` ships; use your own codes).
-`Super+Alt+Space` (or a click on the bar's keyboard chip) runs `hypr/scripts/keyboard-layout.sh`,
-which cycles through them and then **日本語**, Japanese typed with Mozc through fcitx5.
-
-Hyprland owns the actual layout, so it works everywhere, games and the lock screen included.
-With more than one layout the lock screen shows which one is on. There the key leaves out Japanese: a password is typed key by key.
-fcitx5 only adds Japanese. On Hyprland it can't change the compositor's layout and mistranslates
-keys when its own layout differs, so it gets one group per layout, with the same names, plus a
-`ja` group (first layout + Mozc). The script switches both sides together. After you change
-`kb_layout`, rebuild the fcitx5 groups:
+`kb_layout` in `hyprland.lua` lists your layouts, for example `"be,us"`. `Super+Alt+Space`, or a click on the sign in the bar, goes through
+them and then to **日本語**, Japanese typed with Mozc (`fcitx5`, `fcitx5-mozc`). After changing `kb_layout`:
 
 ```sh
 ~/.config/hypr/scripts/keyboard-layout.sh --setup
 ```
 
-In Japanese mode, type in romaji; `Space` converts to kanji and `Enter` commits.
-The `--setup` step also clears fcitx5's own hotkeys (they would take `Super+Space` and `Ctrl+Space`
-inside text fields). Electron apps such as Discord/Vesktop need
-`--enable-wayland-ime` on their command line before they accept Japanese input.
+In Japanese type romaji, `Space` converts and `Enter` takes it. On the lock screen the key leaves Japanese out, because a password is typed key
+by key. Discord and other Electron programs need `--enable-wayland-ime` before they accept it.
 
-## Translating the UI
+The layout itself belongs to Hyprland, so it works everywhere, also in games. fcitx5 would mix up keys if its layout were another one, so
+`--setup` gives it one group for each of yours, and the key switches both. It also clears fcitx5's own shortcuts, which would take
+`Super+Space` and `Ctrl+Space` away.
 
-Selene resolves every string through `Config.t("namespace.key")`, in this order:
-**your override → the built-in French base (`strings/fr.json`) → the raw key.**
+## Words and languages
 
-To add or change a language:
+English and French are there (Settings, Appearance, *Language*). For another one:
 
-1. Copy the base: `cp strings/fr.json ~/.config/selene/lexicon.<code>.json` (e.g. `lexicon.de.json`).
-2. Translate the values (keep the keys).
-3. Set `uiLocale` to `<code>` in Settings (or `selene.json`). Changes hot-reload — no restart.
+```bash
+cp ~/.config/selene/lexicon.en.json ~/.config/selene/lexicon.de.json
+```
 
-English is the default UI language — its override (`lexicon.en.json`) ships in `config/selene/`
-and `uiLocale` defaults to `en` (set it to `fr` for the built-in French). When you add UI strings
-in code, add the key to **both** `strings/fr.json` and `lexicon.en.json` to keep them in parity.
+Translate what stands on the right, then choose it in Settings like the others. What is missing appears in French.
 
-For code-level additions (a new surface, widget, shader, or decor mechanism), see
-**[EXTENDING.md](EXTENDING.md)**.
+Want to change more than files? [EXTENDING](EXTENDING.md).

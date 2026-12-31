@@ -8,7 +8,7 @@ import QtQuick
 // JSON tick per line (1 Hz; a new order or beat is written to it) and exposes the parsed metrics as reactive properties, plus
 // derived aggregates (cpuPct/netMbps/diskPct) and 60-sample rolling history buffers that
 // drive the constellation cards' comet-tail sparklines. Only runs while the Astrolabe
-// surface is open (start()/stop() gated by Astrolabe.qml). See ASTROLABE-CONSTELLATION.md.
+// surface is open (start()/stop() gated by Astrolabe.qml).
 QtObject {
     id: t
 

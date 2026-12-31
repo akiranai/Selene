@@ -51,6 +51,23 @@ is "a hyprlock left behind without a lock keeps no new one away" "$(lock) $(cat 
 # ── settings backup and dependency list ──
 is "every dependency line is complete" "$(grep -v '^#' "$here/../deps.list" | awk -F'|' 'NF != 5 || $1 !~ /^(core|reco|opt)$/ || $3 == "" || $4 !~ /^(repo|aur)$/ || $5 == ""')" ""
 is "every tool a feature asks for is listed" "$(cd "$here/.." && grep -rhoE 'Config\.has\("[a-z0-9-]+"\)' --include='*.qml' . | sed 's/.*("\(.*\)").*/\1/' | sort -u | while read -r c; do grep -q "|$c|" deps.list || echo "$c"; done)" ""
+# a tool named with a package that does not bring it is missing for ever on another PC. Asked of pacman, for what is installed here
+is "every tool comes from the package named for it" "$(command -v pacman >/dev/null && grep -vE '^#|^[a-z]+\|\||\|font:' "$here/../deps.list" | while IFS='|' read -r _ c p _; do w=$(command -v "$c") && [[ $w = /usr/bin/* ]] && echo "$w $c $p"; done | python3 -c '
+import subprocess, sys
+rows = [l.split() for l in sys.stdin]; owner = subprocess.run(["pacman", "-Qqo", *(r[0] for r in rows)], capture_output=True, text=True).stdout.split() if rows else []
+if len(owner) == len(rows): print(*(f"{r[1]}: {o}, not {r[2]}" for r, o in zip(rows, owner) if o not in (r[2], r[2] + "-git", r[2] + "-bin")), sep="\n", end="")')" ""
+is "every Python package a helper needs is listed" "$(python3 - "$here" "$here/../deps.list" <<'P'
+import ast, glob, os, re, sys
+bring = {"gi": "python-gobject", "PIL": "python-pillow", "numpy": "python-numpy"}; have = open(sys.argv[2]).read()
+files = [f for f in glob.glob(sys.argv[1] + "/**/*.py", recursive=True) if not re.match(r"build-|check-|gen-", os.path.basename(f))]      # those are for makers
+own = {os.path.basename(f)[:-3] for f in files}
+for f in files:
+    asks = [n for n in ast.walk(ast.parse(open(f).read())) if isinstance(n, (ast.Import, ast.ImportFrom))]
+    asks = {(a if isinstance(a, str) else a.name).split(".")[0] for n in asks for a in ([n.module] if isinstance(n, ast.ImportFrom) else n.names)}
+    for m in sorted(asks - own - set(sys.stdlib_module_names)):
+        if f"|{bring.get(m, m)}|" not in have: print(os.path.basename(f), m)
+P
+)" ""
 is "a choice on offer is not thrown away at the next start (Config.kinds)" "$(python3 - "$here/.." 2>&1 <<'P'
 import glob, re, sys
 known = re.search(r'var kinds: \(\{(.*?)\}\)', open(sys.argv[1] + '/Config.qml').read(), re.S)[1]

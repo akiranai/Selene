@@ -210,7 +210,7 @@ elif command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 && hypr
     fi
 else
     warn "Not in a Hyprland session (or jq missing) - edit monitor names by hand:"
-    info "  $HD/hyprland.lua   (output = \"DP-2\"/\"DP-1\", workspace_rule, swap_monitors)"
+    info "  $HD/hyprland.lua   (output = \"DP-2\" and \"DP-1\" at the top, and the line: local screens)"
     info "  run 'hyprctl monitors' to see your output names."
 fi
 
@@ -236,7 +236,7 @@ fi
 HYPRIMATE_SH="$REPO/quickshell-selene/scripts/build-hyprimate.sh"
 if command -v cmake >/dev/null 2>&1 && command -v ninja >/dev/null 2>&1 && pkg-config --exists hyprland 2>/dev/null; then
     section "Window effects plugin (hyprimate)"
-    info "Shader open/close effects for windows (petals, snow, aurora... - Settings ▸ Windows)."
+    info "Shader open/close effects for windows (petals, fireflies, northern light... - Settings ▸ Windows)."
     if ask "Build and install hyprimate now?"; then
         if bash "$HYPRIMATE_SH"; then
             ok "hyprimate installed - loads on next Hyprland start (now: hyprctl plugin load ~/.local/share/hyprland-plugins/hyprimate.so)"

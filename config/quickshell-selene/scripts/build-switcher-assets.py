@@ -8,7 +8,7 @@ Palette-aware: every colour is the shipped literal re-expressed relative to its
 anchor token via rel() - the default palette reproduces the shipped pixels
 exactly, a re-themed token shifts its whole colour family proportionally.
 Palette regen passes SELENE_ASSET_OUT=<runtime dir> so themed output lands
-outside the repo (and the .ora key-art export is skipped).
+outside the repo.
 
 Outputs (all RGBA, glow margin baked in at pad = 0.26 * hex width):
   crystal-card.png          unfocused crystal  (hex 312x750  + pad)
@@ -262,14 +262,14 @@ def build_sky(pw=2560, ph=1440, ss=2):
     W, H = pw * ss, ph * ss
     full = [(0, 0), (W, 0), (W, H), (0, H)]
     rng = ak.rng(42)
-    layers = []                                   # (name, RGBA) bottom-first → .ora
+    layers = []                                   # from below
     base = Image.new("RGBA", (W, H), (0, 0, 0, 255))
     # abyssal base, faintly violet toward the bottom (the horizon bowl sits there)
     base.alpha_composite(ak.vertical_gradient((W, H), full, [
         (0.0, rel("void", (4, 5, 16)) + (255,)), (0.45, rel("void", (7, 8, 26)) + (255,)),
         (0.80, rel("nebula", (14, 12, 40)) + (255,)), (1.0, rel("nebula", (18, 14, 48)) + (255,)),
     ]))
-    layers.append(("abyss base", base))
+    layers.append(base)
     # diagonal milky river - hand-placed soft ellipses along the band, heavy blur
     band = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     bd = ImageDraw.Draw(band)
@@ -284,7 +284,7 @@ def build_sky(pw=2560, ph=1440, ss=2):
         bd.ellipse([cx - rx, cy - ry, cx + rx, cy + ry],
                    fill=river[i % len(river)] + (16 + int(rng.random() * 14),))
     band = band.filter(ImageFilter.GaussianBlur(H * 0.045))
-    layers.append(("milky river", band))
+    layers.append(band)
     # swirling galaxy disc at the bottom centre - the collection scene's vortex:
     # stacked squashed ellipse haze + two opposed log-spiral arms on the disc plane
     gal = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -299,11 +299,11 @@ def build_sky(pw=2560, ph=1440, ss=2):
                     gcx + grx * f, gcy + grx * 0.34 * f], fill=col + (a,))
     gal = gal.filter(ImageFilter.GaussianBlur(H * 0.02))
     # (the spiral arms live in galaxy-arms.png and ROTATE in QML — only the haze is baked)
-    layers.append(("galaxy disc", gal))
+    layers.append(gal)
     # free nebula wisps for variety, very low alpha
-    layers.append(("nebula wisps", ak.nebula((W, H), full, [
+    layers.append(ak.nebula((W, H), full, [
         (pal.nebula, 26), (rel("astral", (104, 80, 190)), 18), (rel("crystal", (58, 108, 218)), 12),
-    ], seed_shift=3)))
+    ], seed_shift=3))
     # faint teal aurora streaks in the upper sky (before the stars, so they ride on top)
     aur = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ad = ImageDraw.Draw(aur)
@@ -312,10 +312,10 @@ def build_sky(pw=2560, ph=1440, ss=2):
         (0.55, 0.24, 0.94, 0.04, 0.017, rel("aurora", (127, 220, 176)), 62),
         (0.30, 0.18, 0.66, 0.02, 0.012, rel("teal", (86, 210, 200)), 46)]:
         ad.line([(W * x0, H * y0), (W * x1, H * y1)], fill=col + (a,), width=int(H * wdt))
-    layers.append(("aurora streaks", aur.filter(ImageFilter.GaussianBlur(H * 0.022))))
+    layers.append(aur.filter(ImageFilter.GaussianBlur(H * 0.022)))
     # star field: dust, mid, heroes (heroes get flares)
-    layers.append(("star dust", ak.star_specks((W, H), full, 150, seed=13, ss=ss)))
-    layers.append(("star mid", ak.star_specks((W, H), full, 55, seed=27, ss=ss)))
+    layers.append(ak.star_specks((W, H), full, 150, seed=13, ss=ss))
+    layers.append(ak.star_specks((W, H), full, 55, seed=27, ss=ss))
     heroes = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(heroes)
     hero = rel("starlight", (228, 240, 255))
@@ -325,7 +325,7 @@ def build_sky(pw=2560, ph=1440, ss=2):
         d.ellipse([sx - r, sy - r, sx + r, sy + r], fill=hero + (235,))
         heroes.alpha_composite(ak.point_flare((W, H), (sx, sy), 9 * ss, rel("starlight", (205, 228, 255)), 80))
         d = ImageDraw.Draw(heroes)
-    layers.append(("hero stars", heroes))
+    layers.append(heroes)
     # small dark planets adrift in the field (they occlude the stars behind them)
     plan = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     for fx, fy, pr in [(0.13, 0.30, 0.026), (0.86, 0.18, 0.017), (0.68, 0.09, 0.011)]:
@@ -336,21 +336,21 @@ def build_sky(pw=2560, ph=1440, ss=2):
             (1.0, rel("void", (9, 9, 24)) + (238,))]))
         plan.alpha_composite(ak.ring_glow((W, H), (px, py), r, rel("crystal", (110, 130, 215)),
                                           int(1.5 * ss), [(2 * ss, 70), (6 * ss, 35)], arc=(150, 330)))
-    layers.append(("far planets", plan))
+    layers.append(plan)
     # gold Selene anchors among the cold violets
     gold = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     for (fx, fy, fr, fa) in [(0.16, 0.24, 90, 30), (0.80, 0.56, 110, 26), (0.50, 0.12, 70, 22)]:
         gold.alpha_composite(ak.point_flare((W, H), (fx * W, fy * H), fr * ss, rel("gold", (230, 192, 116)), fa))
-    layers.append(("gold anchors", gold))
+    layers.append(gold)
     # calm the centre where the cards live (soft dark veil, edges untouched)
     veil = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(veil).ellipse([W * 0.22, H * 0.20, W * 0.78, H * 0.86],
                                  fill=rel("void", (3, 4, 12)) + (60,))
-    layers.append(("centre veil", veil.filter(ImageFilter.GaussianBlur(H * 0.10))))
+    layers.append(veil.filter(ImageFilter.GaussianBlur(H * 0.10)))
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    for _, l in layers:
+    for l in layers:
         img.alpha_composite(l)
-    return img, layers
+    return img
 
 
 def build_galaxy_arms(diam=1100, ss=2):
@@ -422,11 +422,10 @@ def build_sparkle(r=11):
     d = ImageDraw.Draw(core)
     cr = 1.0 * SS
     d.ellipse([c - cr, c - cr, c + cr, c + cr], fill=rel("starlight", (245, 250, 255)) + (250,))
-    layers = [("cross rays", rays), ("core glow", core)]
     img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    for _, l in layers:
+    for l in (rays, core):
         img.alpha_composite(l)
-    return img, layers
+    return img
 
 
 _card  = build_crystal(312, 750, focused=False)
@@ -437,8 +436,8 @@ _world = build_world()
 _horiz = build_horizon()
 _cl1   = build_cloud(seed=5)
 _cl2   = build_cloud(seed=11)
-_sky, _sky_layers = build_sky()
-_spark, _spark_layers = build_sparkle()
+_sky = build_sky()
+_spark = build_sparkle()
 _arms = build_galaxy_arms()
 _halo = build_halo()
 _mote = build_mote()
@@ -458,21 +457,3 @@ ak.save(_spark, OUT / "sparkle.png", SS)
 ak.save(_arms,  OUT / "galaxy-arms.png", 2)
 ak.save(_halo,  OUT / "card-halo.png", 2)
 ak.save(_mote,  OUT / "mote.png", 2)
-
-# layered .ora companions (key art) → selene/art/ora - open in Krita/GIMP.
-# Multi-layer where the builder is compositional; single-layer otherwise.
-# Skipped for themed regen (SELENE_ASSET_OUT) - the repo art sources must not
-# be rewritten with palette-tinted colours on every palette commit.
-if not _OUT_OVERRIDE:
-    ORA = Path(__file__).resolve().parents[3] / "art" / "ora"
-    ORA.mkdir(parents=True, exist_ok=True)
-    ak.save_ora(ORA / "switcher-sky.ora", _sky_layers, 2)
-    ak.save_ora(ORA / "sparkle.ora", _spark_layers, SS)
-    ak.save_ora(ORA / "switcher-horizon.ora", [("horizon", _horiz)], 2)
-    ak.save_ora(ORA / "switcher-cloud-1.ora", [("cloud", _cl1)], 2)
-    ak.save_ora(ORA / "switcher-cloud-2.ora", [("cloud", _cl2)], 2)
-    ak.save_ora(ORA / "switcher-world.ora", [("world", _world)], SS)
-    ak.save_ora(ORA / "galaxy-arms.ora", [("arms", _arms)], 2)
-    ak.save_ora(ORA / "card-halo.ora", [("halo", _halo)], 2)
-    ak.save_ora(ORA / "crystal-card.ora", [("crystal", _card)], SS)
-    ak.save_ora(ORA / "crystal-card-focused.ora", [("crystal", _cardF)], SS)

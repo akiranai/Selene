@@ -6,12 +6,11 @@ import Quickshell.Io
 import QtQuick
 import QtQuick.Shapes
 
-// Lunar Console — L'Orrery (supersedes §4.3). A centered radial instrument: moon at the
+// Lunar Console — L'Orrery. A centered radial instrument: moon at the
 // centre, four concentric rings (status pips · toggles · slider arcs · power), an outer
 // gold rim, a media comet orbiting by track-progress, and an aura halo when media plays.
 // Implemented: cava amplitude-reactive aura, album-art colour sampling (tints the aura), full
 // keyboard ring navigation (Tab/←→/↵), beat-flare + particle trails (Config.consoleParticles).
-// Deferred: shader aura-lean.
 PanelWindow {
     id: root
     visible: false

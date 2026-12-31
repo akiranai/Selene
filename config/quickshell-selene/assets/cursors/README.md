@@ -13,5 +13,4 @@ Canonical placeholder hexes in the SVGs (case-insensitive):
 
 `scalable/<shape>/` = svg frame(s) + metadata.json (hotspot in the 32-unit
 canvas, nominal 24, per-frame delay). `aliases.txt` = other names of a shape
-(name target); names it lacks come from the list in pointer-theme.py. The meta.hl
-files and the links in `scalable/` are not read any more.
+(name target); names it lacks come from the list in pointer-theme.py.

@@ -1,31 +1,26 @@
-# Selene documentation
+# Documentation
 
-Selene is a Quickshell (QML) desktop shell for Hyprland. Code lives in `config/quickshell-selene/`.
+The [front page](../README.md) has the pictures, the film and how to install.
 
-New here? Start with the **[../README.md](../README.md)**, then INSTALL.
+## To use it
 
-## Index
+- [FEATURES](FEATURES.md): everything Selene does, with its keys
+- [INSTALL](INSTALL.md): what it needs, installing by hand, updating
+- [CUSTOMIZING](CUSTOMIZING.md): colours, pictures, sounds, languages, keyboard layouts
+- [CREDITS](CREDITS.md): whose work is inside, and under which licence
 
-| Document | What's inside |
-|---|---|
-| [../README.md](../README.md) | Pictures, the film, installing (start here) |
-| [FEATURES.md](FEATURES.md) | Everything Selene does, with its keys |
-| [CREDITS.md](CREDITS.md) | Whose work is inside, and under which licence |
-| [INSTALL.md](INSTALL.md) | Dependencies (with graceful-degradation notes), symlink setup, machine-specific edits |
-| [CUSTOMIZING.md](CUSTOMIZING.md) | Palette tokens, the theming cascade, decor packs, translations, custom sounds, swapping images |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Layer/window map, singleton graph, IPC inventory, core contracts (ModalState, carousel, backdrop invariants) |
-| [MODULES/singletons.md](MODULES/singletons.md) | Every `pragma Singleton` — state owners, processes, timers |
-| [MODULES/bar.md](MODULES/bar.md) | The per-monitor bar and its widgets |
-| [MODULES/overlays.md](MODULES/overlays.md) | Every surface: purpose, IPC target, key state |
-| [MODULES/shaders.md](MODULES/shaders.md) | Fragment shaders, their uniforms, the qsb build pipeline |
-| [MODULES/scripts.md](MODULES/scripts.md) | Helper scripts (reload, telemetry, asset builders, keybind tooling) |
-| [EXTENDING.md](EXTENDING.md) | Cookbooks: add a carousel surface / bar widget / shader / decor pack / i18n string |
+## To change it
 
-## How this documentation is maintained
+- [ARCHITECTURE](ARCHITECTURE.md): how it is put together. Read this first
+- [EXTENDING](EXTENDING.md): recipes for an extension, a window, a sign on the bar, a shader, a word
 
-- **In-repo markdown, versioned with the code.** No external tooling — greppable,
-  reviewable in the same PR as the change.
-- A PR that **adds or reshapes a module** updates the matching `MODULES/` page
-  (one table row is usually enough) and, if it introduces a new pattern, `EXTENDING.md`.
-- Resource snapshots for performance work come from `scripts/audit-snapshot.sh <label>`,
-  which appends RSS/CPU numbers to `docs/audit/resources.log` (created on demand).
+### The parts
+
+- [singletons](MODULES/singletons.md): who owns which state
+- [bar](MODULES/bar.md): the bar
+- [overlays](MODULES/overlays.md): menus, windows, lock, screensaver, wallpaper, and the pieces they are made of
+- [shaders](MODULES/shaders.md): what each shader draws, and how to bake them
+- [scripts](MODULES/scripts.md): the helpers
+
+Who adds a window, a shader or a script adds a line to its page. `scripts/check-docs.py` tells when one is missing, or when a page names
+something that is gone.

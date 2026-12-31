@@ -6,9 +6,8 @@ import "."
 // Météore data bridge. One no-key Open-Meteo call (same provider the bar uses) gives current
 // conditions + 168h hourly (incl. cloudcover) + 7-day daily (incl. sunrise/sunset). Moonrise/
 // set + phase come from [[SkyData]]. Exposes the shape the Météore disc renders. Fetches on
-// open and every 10 min while relevant. Severe-weather bands are derived from the fetched codes;
-// aurora K-index comes from NOAA SWPC. Deferred: multi-provider daemon (IRM/MeteoBlue), real
-// seeing/Bortle.
+// open and every 15 min while it is needed. Severe-weather bands are derived from the fetched codes;
+// aurora K-index comes from NOAA SWPC.
 QtObject {
     id: w
 

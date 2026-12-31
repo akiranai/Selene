@@ -57,6 +57,7 @@ run plugins bash scripts/check-plugins.sh
 run shortcuts bash scripts/check-rebind.sh
 run programs bash scripts/check-program.sh
 run drives bash scripts/check-drives.sh
+run steam bash scripts/check-steam.sh
 run screens bash scripts/check-screens.sh
 run hypr-options bash scripts/check-hypr-options.sh
 run plain-text python3 scripts/check-plain-text.py
@@ -64,6 +65,7 @@ run uniform python3 scripts/check-uniform.py
 run shaders python3 scripts/check-shaders.py
 run names python3 scripts/check-names.py
 run words python3 scripts/check-words.py
+run docs python3 scripts/check-docs.py
 run lists bash scripts/check-lists.sh
 run paint bash scripts/check-paint.sh
 run night-kit bash scripts/check-night-kit.sh

@@ -7,11 +7,10 @@ import Quickshell.Services.Pam
 import Quickshell.Hyprland
 import QtQuick
 
-// Selene lock screen — "Direction E · Dock + Chibi" design. A real
-// ext-session-lock surface (WlSessionLock) that secures the session, rendering the shared
-// LockContent visuals (nebula + stars + chibi + clock + weather + login).
+// The lock screen. A real ext-session-lock surface (WlSessionLock) that secures the session; what it shows
+// is LockContent, which the harmless preview (LockPreview) shares.
 //
-// SECURITY (fixes the two flaws that retired the previous WlSessionLock per phase-2-audit):
+// SECURITY:
 //   • Root is a Scope so the `lock` IpcHandler registers even while unlocked (an IpcHandler
 //     nested in a not-yet-locked WlSessionLock never instantiates).
 //   • There is NO unlock IPC. The session releases ONLY on PamResult.Success (the password, or

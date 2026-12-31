@@ -1,9 +1,9 @@
-# Extending Selene — cookbooks
+# Extending Selene
 
-## Without touching Selene: extensions, chips and commands
+## Without touching Selene
 
 **An extension** is a folder with one file, `~/.config/selene/extensions/<name>/Extension.qml`, turned on in
-Settings, Orbit. Start from [extension-example/dice](extension-example/dice/Extension.qml), which uses everything:
+Settings, Automation. Start from [extension-example/dice](extension-example/dice/Extension.qml), which uses everything:
 
 | In your `QtObject` | What it does |
 |---|---|
@@ -15,88 +15,93 @@ Settings, Orbit. Start from [extension-example/dice](extension-example/dice/Exte
 A mistake is shown under its switch in Settings. An extension that takes Selene down while starting stays off next time.
 It runs with all your rights: read it before turning it on. After editing one, restart with `scripts/selene-reload.sh`.
 
-**A chip from a script:** `qs ipc -c selene call chip set backup cloud_sync "3 files" gold`, then `chip clear backup`.
+**A sign on the bar from a script:** `qs ipc -c selene call chip set backup cloud_sync "3 files" gold`, then `chip clear backup`.
 The icon is a Material Symbols name or codepoint; the colour a theme colour or `#rrggbb`.
 
-**A command on an event:** Settings, Orbit. It is given `SELENE_EVENT` and `SELENE_VALUE`.
+**A command on an event:** Settings, Automation. It is given `SELENE_EVENT` and `SELENE_VALUE`.
 
-## Add a carousel surface
+## A window
 
-1. **Create** `overlays/MySurface.qml` — copy the skeleton of a small one
-   (`Meteore.qml` is a good template). You need:
-   - `PanelWindow` on the Overlay layer, `visible: false`, exclusive keyboard focus
-     while open.
-   - `IpcHandler { target: "mysurface"; function toggle(): void { root.toggle() } }`
-   - The **open/close trio** (mandatory — see ARCHITECTURE.md):
-     `open()` stops closeAnim + resets eclipseGlow + `ModalState.requestOpen("mysurface")`;
-     `close()` guards `closeAnim.running`, stops the open anim, `released()`;
-     `toggle()` treats mid-eclipse as closed.
-   - A `Connections` on ModalState that closes you when `active` becomes another name.
-   - Disc-family choreography: `prog` (0..1) summon/eclipse + `eclipseGlow` flash.
-   - Ambience (optional): `Binding { target: ModalState; property: "parX"; value: …; when: root.visible && Motion.on }`.
-2. **Register** in `overlays/qmldir` (and any other qmldir you import it from —
-   there are three: root, `bar/`, `overlays/`).
-3. **Instantiate** it in `Later.qml` (eager — the IpcHandler must exist for IPC).
-4. **Add to the carousel**: append `{ name: "mysurface", label: Config.t("carousel.mysurface"), a: Theme.X, b: Theme.Y }`
-   to `CarouselManager.surfaces` — the `a/b` colors are the nebula tint signature.
-   Add the label key to `strings/fr.json` + the en lexicon.
-5. **Keybind** (optional): add to hyprland.lua → `exec qs ipc -c selene call mysurface toggle`;
-   `parse-binds.py` picks it up for the shortcuts visualizer.
-6. **Restart** with `scripts/selene-reload.sh` (qmldir changes are never hot-reloaded).
-7. Test: `qs ipc -c selene call mysurface toggle`, then Ctrl+◂/▸ from it.
+Read [ARCHITECTURE](ARCHITECTURE.md) first. This is a whole one, `overlays/Hello.qml`:
 
-## Add a bar widget
+```qml
+import ".."
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import QtQuick
 
-1. Create `bar/MyWidget.qml`; register in `bar/qmldir`.
-2. Mount it in `Bar.qml`'s row; gate visibility on a new `Config.barMyWidget` flag
-   (add the flag to Config.qml defaults + a toggle in SeleneControl's bar chapter).
-3. Loops/animators must be gated on `Config.animations`/`Motion.on` and quiet in
-   `Effects.gamesActive`. Click actions that open surfaces go through
-   `timeout 3 qs ipc -c selene call <target> toggle`.
+PanelWindow {
+    id: root
+    property bool shown: false
+    visible: panel.there                  // it stays until it has closed
+    color: "transparent"
+    anchors { top: true; bottom: true; left: true; right: true }
+    exclusiveZone: -1                     // over the bar too
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: shown ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    WlrLayershell.namespace: "selene:hello"
 
-## Add or modify a shader
+    IpcHandler { target: "hello"; function toggle(): void { root.shown ? root.close() : root.open() } }
+    Connections { target: ModalState; function onActiveChanged() { if (ModalState.active !== "hello") root.shown = false } }
+    function open()  { ModalState.requestOpen("hello"); shown = true; keys.forceActiveFocus() }
+    function close() { ModalState.released("hello") }
 
-1. Edit/create `shaders/x.frag` (`#version 440`, std140 block; new uniforms at the
-   block END; matching property names on the ShaderEffect).
-2. Bake: `/usr/lib/qt6/bin/qsb --glsl "100es,120,150" --hlsl 50 --msl 12 -O x.frag -o x.frag.qsb`
-3. Respect the animation invariants in MODULES/shaders.md (phase clock, spatial
-   tints, no event-tied decaying warps).
-   - **Loops that never stop use `SlowPhase`**, not `loops: Animation.Infinite`: that redraws its whole
-     window at the monitor's refresh rate for as long as it runs. Opens, hovers and flares keep real animations.
-   - **An item in a closed panel still has `visible: true`.** Gate on the panel's own `root.visible`, or in a
-     shared piece on `Window.window.visible`. And a bare `visible` inside an animation is not the item
-     it sits in; use an id. `scripts/selene-check.sh` fails when the shell costs too much at rest.
-4. `scripts/selene-reload.sh`.
+    Dusk { sheet: panel; onAway: root.close() }
+    Sheet {
+        id: panel
+        shown: root.shown
+        anchors.centerIn: parent
+        width: 420; height: 180
+        Item { id: keys; Keys.onEscapePressed: root.close() }
+        Text { anchors.centerIn: parent; text: "Good evening"; color: Theme.moonstone; font.family: Theme.fontSerif; font.pixelSize: Theme.textPanel }
+    }
+}
+```
 
-## Add a decor pack
+1. In the main `qmldir`: `Hello 1.0 overlays/Hello.qml`
+2. In `Later.qml`, beside the others: `Hello {}`
+3. In `hyprland.lua`: `hl.bind(mainMod .. " + F9", hl.dsp.exec_cmd("timeout 3 qs ipc -c selene call hello toggle"))`
+4. `scripts/selene-reload.sh`
 
-A folder of PNG slots under `assets/decor/<pack>/` (or the user dir):
-`disc-frame`, `rune-ring`, `moon-cradle`, optional `sky`. Select via Config (`decorPack`) /
-Settings ▸ Menus ▸ Ornaments. `Config.decorUrl(slot)` resolves slots; missing slots
-degrade gracefully. Give images sane sizes — they're decoded at display size by
-the Decor components.
+Buttons, fields, lists and light to put into it: [Pieces to use again](MODULES/overlays.md#pieces-to-use-again).
 
-## Add a sound
+**A tenth menu** does not fit: the clock has nine hours, 40° each (`CarouselManager`, `DiscVeil`, `DialFace`). To change or replace one, start
+with `Meteore.qml`, the easiest to read.
 
-Drop `name.wav` in `~/.config/selene/sounds/` (overrides bundled `assets/sounds/`).
-Play with `Sounds.play("name")` — pw-play, rate-limited.
+## A sign on the bar
 
-## Add an i18n string
+In one of the groups at the right of `bar/Bar.qml`:
 
-Add the key to `strings/fr.json` and the English lexicon
-(`config/selene/lexicon.en.json`); use `Config.t("my.key")` in QML. User overrides
-live in `~/.config/selene/lexicon.<lang>.json`.
+```qml
+Sign {
+    text: "\ue87c"                        // a Material Symbol
+    visible: Config.barHello
+    Touch { tip: "Good evening"; onAct: bar.call("hello") }
+}
+```
 
-## Golden rules
+`Touch` brings the light under the hand, the tip and the clicks (`onAct`, `onOther`, `onMiddle`). For the switch in Settings:
 
-- Surfaces are **eager**, IPC handlers must always exist — no Loaders around
-  IPC-bearing windows.
-- Every animated open/close uses the trio contract; windows stay visible while
-  the close animation plays.
-- Long-running processes: lifecycle-gate with `running:` bindings; loops must die
-  on tool failure; curl always has `--max-time`.
-- New consumers of `ModalState.parX/parY/pulse` must hold values through
-  `CarouselManager.transitioning` (Binding handoff bounces through 0).
-- Images: set `sourceSize` at (near) display size; avoid `cache: true` on
-  session-scoped full-screen images.
-- After changing qmldirs or shaders: full `selene-reload.sh`, never hot reload.
+1. `Config.qml`: `property bool barHello: true` with the others in `data`, and `property alias barHello: data.barHello`
+2. `overlays/settings/BarPage.qml`: `ToggleRow { key: "barHello"; label: Config.t("control.barHello") }`
+3. the word in both languages, then `scripts/settings-index.py`
+
+## A shader
+
+Write `shaders/x.frag`, bake it and load the `.qsb` in a `ShaderEffect`: [shaders](MODULES/shaders.md). Two traps:
+
+- An item in a closed window still says `visible: true`. Ask the window: `root.visible`, or `Window.window.visible` in a shared piece.
+- `visible` alone inside an animation is not the item the animation sits in. Use an id.
+
+## A word, a sound, ornaments
+
+- **Word:** the key in `strings/fr.json` and in `config/selene/lexicon.en.json`, then `Config.t("my.key")`.
+- **Sound:** `assets/sounds/name.wav`, then `Sounds.play("name")`.
+- **Ornaments:** a folder with `disc-frame.png`, `rune-ring.png`, `moon-cradle.png`, `sky.png`, as in [CUSTOMIZING](CUSTOMIZING.md#ornaments).
+
+## Before you are done
+
+- `scripts/selene-check.sh` runs all tests, also what Selene costs at rest.
+- A picture gets a `sourceSize` near the size it is shown at, and no `cache: true` if it fills the screen.
+- After a change to a `qmldir` or a shader restart the shell; a reload by itself does not notice them.

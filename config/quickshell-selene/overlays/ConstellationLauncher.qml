@@ -12,9 +12,8 @@ import "../files-logic.js" as Files
 import "../calc-logic.js" as Calc
 import QtQuick.Effects
 
-// Astrolabe launcher (supersedes the old §4.6 fullscreen constellation).
-// Compact 400px centered disc over a light scrim; desktop stays visible.
-// Public surface is unchanged: SUPER+SPACE / `ipc call launcher toggle`, Esc to close.
+// The launcher: the clock with the programs around it.
+// SUPER+SPACE / `ipc call launcher toggle`, Esc to close.
 PanelWindow {
     id: root
     visible: false

@@ -4,7 +4,7 @@ import Quickshell
 import Quickshell.Wayland
 import QtQuick
 
-// The screensaver (§4.14), one window per screen, shown while IdleState.active: the night of the lock screen (IdleNight), or
+// The screensaver, one window per screen, shown while IdleState.active: the night of the lock screen (IdleNight), or
 // the open windows as cards of Super+Tab in a painted scene (IdleCards). Any movement of the mouse ends it at once; hypridle
 // calls `idle exit` for the keyboard. `screen` is set by Later.qml.
 PanelWindow {

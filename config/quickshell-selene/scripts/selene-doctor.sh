@@ -46,7 +46,7 @@ else
 fi
 if [ -d "$SELENE_CFG" ]; then pass "~/.config/selene present"; else fail "~/.config/selene missing - run install.sh"; fi
 if [ -f "$HYPR/hyprland.lua" ]; then pass "~/.config/hypr/hyprland.lua present"
-else warn "~/.config/hypr/hyprland.lua missing - the shell won't autostart (wire hypr/ per INSTALL.md)"; fi
+else warn "~/.config/hypr/hyprland.lua missing - the shell won't autostart (see docs/INSTALL.md)"; fi
 
 # ── 2. JSON validity ────────────────────────────────────────────────────────
 section "JSON validity"

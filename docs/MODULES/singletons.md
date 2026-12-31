@@ -1,6 +1,6 @@
-# Singletons (state owners)
+# Singletons: who owns which state
 
-All `pragma Singleton`, registered in the qmldirs. Root directory unless noted.
+In the main folder unless a folder is named.
 
 | Singleton | Owns | Background work |
 |---|---|---|
@@ -26,8 +26,10 @@ All `pragma Singleton`, registered in the qmldirs. Root directory unless noted.
 | `OrbitState.qml` | Commands on events, chips from scripts, each workspace's apps, extensions. Stored in `orbit.json`, never in a profile | `chip`, `session`, `extension` IPC |
 | `Motion.qml` | Choreography vocabulary: `beat`, `summonDur` (380), `eclipseDur` (240), `riseDur` (420), shared easings, `on` master switch; `ambientTick(dt)`, the shared slow clock (~36/s) for loops that never stop; `covered` (lock or screensaver up) rests the bar | — |
 | `SlowPhase.qml` (a type, not a singleton) | A phase stepped by `Motion.ambientTick`: `p` 0→1, `wave` 0→1→0. Use it for anything on the bar that never ends | — |
-| `ModalState.qml` | Exclusive-modal tracker (`active`), ambience channels `parX/parY/pulse/dawn`, open/close chimes | — |
-| `CarouselManager.qml` | Carousel order + signature colors, swap choreography (progress / sweep / settle clocks) | `qs ipc` toggle at 32% of swap |
+| `ModalState.qml` | Which menu is open (`active`), opens one (`call`), what the open one tells the scene behind it, the sounds of opening and closing | — |
+| `CarouselManager.qml` | The nine menus: order, colours, and the change from one to the next | — |
+| `Dial.qml` | The clock two menus have in common while one changes into the other | — |
+| `Painted.qml` | The colours of the paintings, worked out from the palette (`paint-logic.js`), and tonight's moon | — |
 | `Effects.qml` | Cursor position (`cx/cy`), `gamesActive` quiet-mode, `windowOpened` signal | `scripts/cursor-poll.py`, up to 144 times a second, only while a trail is on; one-shot `hyprctl -j clients` per window-open |
 | `Workspaces.qml` | Live Hyprland workspace state, focus dispatch | Instantiator observers (reactive) |
 | `Sounds.qml` | UI chimes via `pw-play` (90ms tick rate-limit) | startup sound-dir scan |
@@ -39,18 +41,14 @@ All `pragma Singleton`, registered in the qmldirs. Root directory unless noted.
 | `FlyoutManager.qml` / `PopoverManager.qml` / `TrayMenuState.qml` | Flyout/popover/tray-menu anchor state | close timers |
 | `overlays/LunarConsoleState.qml` | System info (volume/wifi/bt/brightness/media), cava spectrum | pollers gated on console open; cava while playing |
 | `overlays/SystemTelemetry.qml` | Astrolabe feed (telemetry.sh, 60-sample history), bar net-pill sampler | feed while astrolabe open (restart debounce 400ms); 2s net tick when pill on |
-| `overlays/WeatherData.qml` | Open-Meteo forecast + NOAA Kp index | curl fetches, `--max-time 8`, 10-min refetch while Météore open |
-| `overlays/SkyData.qml` | Ephemeris, TLE satellites, observer time | Celestrak TLE fetch (`--max-time 8`), 2s tile timer while chart open |
-| `overlays/HistoryStore.qml` | 24h telemetry history persistence | 1-min sample while relevant |
+| `overlays/WeatherData.qml` | Forecast (Open-Meteo) and the chance of northern lights (NOAA) | `curl --max-time 8`, every 15 minutes while somebody shows it |
+| `overlays/SkyData.qml` | Sun, moon, planets, stars, satellites (Celestrak) | `curl --max-time 8`; satellites move four times a second while the chart is open |
+| `overlays/HistoryStore.qml` | The last day of the astrolabe | one sample a minute |
+| `overlays/LockNature.qml` | Season and weather of the lock screen, the same on every screen | — |
+| `overlays/trails/Tint.qml` | The colours of the trails | — |
 
-Conventions:
-- JSON parsing is always `try/catch` with a safe fallback.
-- Long-lived processes are lifecycle-gated by `running:` bindings tied to the
-  consuming surface's visibility — nothing polls while its UI is closed.
-- Singleton `Connections` live on singletons or long-lived components only.
+House rules:
 
-## Shared controls (types, not singletons)
-
-Use these instead of drawing one: `SelButton` (every button and tab; `on`, `tint`, `size`), `MoonToggle` (every
-switch), `StarSlider` (every straight slider, `value` 0 to 1), `Sheet` (every window of the shell, however small: plate, frame, and the one way
-in which they open and close; `shown`, `radius`, `plate`). Every `Behavior` carries `enabled: Motion.on`, so "Motion off" is complete.
+- Reading JSON never throws: `try`, and something sensible if it fails.
+- A program runs only as long as something shows its answer (`running:` hangs on the window).
+- Every `Behavior` carries `enabled: Motion.on`, so that "Motion off" is complete.

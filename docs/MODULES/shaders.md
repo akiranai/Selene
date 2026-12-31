@@ -1,56 +1,100 @@
-# shaders/ — GLSL fragment shaders
+# shaders/: what each one draws
 
-Qt RHI shaders: written as Vulkan-style GLSL (`#version 440`, std140 uniform
-block), baked to `.qsb` bundles that the QML `ShaderEffect`s load.
+Shaders for Qt: GLSL (`#version 440`) with one block of values, baked to a `.qsb` file that a `ShaderEffect` in QML loads.
+Every file says at its top what it draws.
 
-## Build (required after ANY edit of a .frag or .vert)
+## After a change: bake it
 
 ```bash
-/usr/lib/qt6/bin/qsb --glsl "100es,120,150" --hlsl 50 --msl 12 -O <name>.frag -o <name>.frag.qsb
+cd config/quickshell-selene/shaders
+/usr/lib/qt6/bin/qsb --glsl "100es,120,150" --hlsl 50 --msl 12 -O -o x.frag.qsb x.frag
 ```
-`lock-tree.glsl` is the night of the lock screen and is baked twice: `lock-tree.frag` as it was painted, `lock-tree-light.frag`
-(`LIGHT 1`) for battery and "Lighter scenes", with less than half the work and nearly the same picture. After a change bake both.
 
-Then restart the shell (`scripts/selene-reload.sh`) — qsb bundles are not hot-reloaded.
+Then restart the shell (`scripts/selene-reload.sh`): a baked file is only read at the start. Three have a rule of their own:
 
-QML ↔ shader plumbing: every member of the uniform block (after `qt_Matrix` /
-`qt_Opacity`) is auto-bound by name to a property of the ShaderEffect.
-Append new uniforms at the END of the block. A `.vert` and the `.frag` it goes with need the very same block.
-`scripts/check-shaders.py` tells when one was not baked again, when the two halves differ, and when a ShaderEffect does not give
-a value its shader asks for (it would silently be 0).
+- `lock-tree.glsl` is the night of the lock screen and is baked twice: as `lock-tree.frag`, and as `lock-tree-light.frag` for battery and
+  "Lighter scenes", with less than half the work and nearly the same picture. After a change bake both.
+- `night-pieces.glsl` goes behind the functions of `moon-gate.frag`: `scripts/night-kit.sh bake`.
+- `trail-path.glsl` and `trail-twig.glsl` are shared by several trails: bake all that include them.
 
-## Inventory
+Every value in the block (after `qt_Matrix` and `qt_Opacity`) is filled by the property of the same name in the `ShaderEffect`. Put new
+values at the end of the block. A `.vert` and its `.frag` need the very same block. `scripts/check-shaders.py` tells when a file was
+not baked again, when two halves differ, and when a value is asked for that nobody gives (it would silently be 0).
 
-| Shader | Used by | Key uniforms |
+## The bar
+
+| Shader | Drawn by | |
 |---|---|---|
-| `cosmic-backdrop.frag` | `CosmicBackdrop.qml` (shared backdrop, lock, screensaver, shortcuts) | `iTime` (PHASE seconds — already drift-scaled by the QML clock), `tintPrimary/Accent` + `tintPrimaryFrom/AccentFrom` (spatial wipe), `intensity`, `driftSpeed` (gates only), `starAmount`, `seed`, `sweep/sweepDir/sweepSeed/sweepFlight` (carousel comet, SECONDS), `skyOffset`, `pulse`, `overlayMode` |
-| `lake-moon.frag` | `MoonWidget.qml` (bar, clocks, calendar, lock) | `phase`, `bezel` (0 free, 1 in its ring, 2 on a small dial), `glow`, `lamp` (music), `flash` (news), palette colours; ground from `assets/painted/moon-relief.png` |
-| `level-moon.frag` | `LevelMoon.qml` (small moon on the sliders) | same ground and colours, lit up to the level |
-| `moon-dust.vert/.frag` | `DiscCrown.qml` (silver dust round the moon in the middle of a clock) | `way` (radius of its ring), `there` 0→1 while the menu opens, `phase` (dust leaves the bright side), `time` = `Motion.clockTime` |
-| `dial-twig.vert/.frag` | `TwigLine.qml` (the wood of a level) | `way`, `from` (where it begins), `row` (which twig), `grown`, `v` (level), `lit` (0 = muted), `rim` (the ring or edge it comes out from behind), `curl` (how its root bends); picture from `scripts/build-dial-twig.py`, which lays the painted twigs of the lock screen on a line |
-| `dial-bloom.vert/.frag` | `TwigLine.qml` (its blossoms and what drifts about them) | every blossom is a square of one `GridMesh`: place and size in `b0`…`b9`, the moment it opened (below 0: closed) in `e0`…`e2`; `warm` (the hand is on it), `seat` (how far off the line the wood is there), `drift` (0: no gold dust, no petals) |
-| `bar-twig.frag` | `Bar.qml` (the blossoming twig) | `time`, `flash` (news runs along it), palette colours; pieces from `scripts/build-bar-twig.py` |
-| `bar-pane.frag` | `BarPanes.qml` (one pane of glass) | `box` where the pane lies, `moon` its middle and radius (the glass flows round it), `aurora` northern light in the glass, `flash` news runs along the rim |
-| `bar-pane-twig.frag` | `BarPanes.qml` (the twig of a pane) | `reach` so far the twig goes, `rich` so far blossoms stand on it, `rims` upper and lower edge of the pane; pieces from `scripts/build-bar-pane.py` |
-| `bar-silver.frag` | `Bar.qml` (tray icons in the bar's silver) | `own` 1: pointed at, in its full colours; a red mark in a right corner stays red |
-| `carousel-anchor.frag` | `CarouselTransition.qml` | progress-driven center accent |
-| `moonrise.frag` / `wallpaper-change.frag` | `Moonrise.qml` (new wallpaper) | `p` 0→1, `kind` (0 aurora, 1 stardust, 2 comet), `glow`, `glow2` |
-| `card-life.frag` | `ArcanumSwitcher.qml` / `IdleScreensaver.qml` (per-card) | `time` (PHASE, QML clock 0→200π/700s), `boost` (rim-life strength), `smokeAmp`, `flash` (landing flare, 1→0 as the launch streak arrives), `topExt` (extra quad headroom above the texture canvas), `seed` (per-card de-sync), `surge` (one-shot selection wave lapping the rim), `goldC/starC/astralC/crystalC`, samplers `rimTex` (crystal-rim art) + `maskTex` (hex mask) — burning-blue rim fire (tongues licking inward/up, crystalC), crown plume, rising embers, traveling rim highlight, border sparkle pops, rising interior smoke |
-| `lock-tree.frag` / `lock-picture.frag` | `PaintedNight.qml` (lock-screen background) | `time`, `dawn` (unlock swell), `open` (parting from the moon), `gain` (brightness), `res`, `moonAt`, palette colours |
-| `lock-slip.frag` | `LockSlips.qml`, `LockLayout.qml` | one paper slip of the forecast: paper in the palette, the day's moon in ink; without the moon the tag of the keyboard layout |
-| `lock-wood.frag`, `lock-hollow.frag`, `lock-blossom.frag` + `lock-grow.vert` | `LockLogin.qml` | the twigs that weave the wreath, its shade, one blossom per letter |
-| `sleeper-mirror.frag` / `farewell.frag` | `LockContent.qml` / `LockFarewell.qml` | reflection in the water; everything turning to dust at unlock |
-| `trail-veil` (`.vert/.frag`) | `trails/Veil.qml`, for `trails/North.qml` (northern light) | the hem as 128 points in 64 `mat4`s: `p` x, y, when, how far; `q` top seen from the hem, how bright, how far in front. Every ray is three columns of the mesh |
-| `trail-twig`, `trail-bloom`, `trail-petal`, `trail-fly`, `trail-dust` (`.vert/.frag`) | `trails/*.qml` (what follows the pointer) | the path as `mat4`s of points (x, y, when, how far; `trails/pack.js` fills them), laid out by the vertex shader along the curve of `trail-path.glsl` |
-| `trail-flow`, `trail-smoke`, `trail-mist` (`.frag`) | `trails/Mist.qml` | one step of the air, one step of the smoke in it, and how it is seen; `grain` = how large a cell is |
+| `bar-twig` | `Bar.qml`, `Journal.qml` | The blossoming twig; `flash`: news runs along it as light. Pieces: `scripts/build-bar-twig.py` |
+| `bar-silver` | `Bar.qml` | Tray icons in silver; `own` 1: pointed at, in their own colours. A red mark in a right corner stays red |
+| `bar-sheen` | `BarBackdrop.qml` | Faint northern light in the strip |
+| `bar-pane`, `bar-pane-twig` | `BarPanes.qml` | One pane of glass (it flows round the moon), and the twig that grows out of its rim. Pieces: `scripts/build-bar-pane.py` |
+| `lake-moon` | `MoonWidget.qml` | Tonight's moon, wherever there is one. `bezel`: 0 free, 1 in its ring, 2 on a small dial. The ground: `assets/painted/moon-relief.png` |
+| `level-moon` | `LevelMoon.qml` | The same moon as a level |
 
-## Invariants (learned the hard way)
+## The menus
 
-1. **Never `iTime * speedUniform`** for animated patterns: accumulate phase in QML
-   (`iTime += frameTime * driftSpeed`) so speed changes can't teleport the pattern.
-2. **Tint transitions are spatial** (the comet wipe), not global lerps — a global
-   recolor reads as the backdrop resetting.
-3. **No decaying positional warps tied to one-shot events** — the smoke must not
-   slide back. The carousel comet is a pure streak; ambient meteors keep subtle wakes.
-4. The comet/wipe share geometry — `cometWipe()` must stay in sync with
-   `carouselComet()` (same per-swap hash randoms).
+| Shader | Drawn by | |
+|---|---|---|
+| `menu-lake` | `MenuLake.qml` | The lake from above |
+| `moon-wings` | `MoonWings.qml` | Butterflies of light over it |
+| `dial-face` | `DialFace.qml` | The clock. Its wheels are pictures of their relief (`scripts/build-clockwork.py`), lit here |
+| `disc-veil` | `DiscVeil.qml` | The first opening of a day: the shadow of an eclipse moves off |
+| `moon-dust` | `DiscCrown.qml` | Silver dust round the moon in the middle |
+| `house-moon` | `HouseMoon.qml` | The round glass of an icon |
+| `dial-twig`, `dial-bloom` | `TwigLine.qml` | A level: the wood, and its blossoms with what drifts about them (all in one mesh). Pieces: `scripts/build-dial-twig.py`, `scripts/build-dial-blossom.py` |
+| `panel-rim` | `PanelFrame.qml` | The frame of a window: the band of the clock made narrow |
+| `sheet` | `Sheet.qml` | How a window opens and closes |
+| `engrave-tint` | `Engraved.qml` | Gold pieces in the accent of the palette |
+| `vision-light`, `vision-star` | `VisionNight.qml` | A palette as a light on the water, a colour as a star |
+| `cosmic-backdrop` | `CosmicBackdrop.qml` | The nebula. `iTime` is time that QML has already multiplied by the speed; `sweep` the seconds of the comet between two menus. `cometWipe()` and `carouselComet()` have to stay alike: the colours follow the comet |
+| `aurora`, `sky-grade` | `AuroraLayer.qml`, `SpaceBackdrop.qml` | Northern light over the nebula; your own picture in the colours of the hour |
+| `carousel-anchor` | `CarouselTransition.qml` | The light in the middle of a change (nebula only) |
+
+## Window switcher and screensaver
+
+| Shader | Drawn by | |
+|---|---|---|
+| `arcanum-sky`, `painted-sea`, `mist`, `dark-world` | `ArcanumSwitcher.qml`, `IdleSky.qml` | The scene: stars and rings of dust, the sea of clouds, mist, the dark globes |
+| `cloud-heart`, `light-rings`, `comet` | `ArcanumSwitcher.qml` | The well of light in the clouds, the wave when a card is chosen, the comets of the long opening |
+| `card-birth` | `ArcanumSwitcher.qml` | A card comes as gathering light and goes as dust |
+| `card-fire`, `frame-tint`, `glow-tint`, `painted-water` | `ArcanumSwitcher.qml`, `IdleCards.qml` | The fire round a card, its frame, its glow, the water behind its glass |
+| `card-life` | the same, `PowerMenu.qml`, `WorkspaceOverview.qml`, `DiscSurge.qml` | A burning rim for any shape: `rimTex` its rim, `maskTex` its inside. `boost` how strong, `surge` one wave round it, `seed` so that no two burn alike |
+| `idle-card`, `idle-pane`, `idle-orbits`, `idle-luna` | `IdleCards.qml` | A window turns into a card, its picture behind the glass, the two orbits, the moon |
+
+## Notifications
+
+| Shader | Drawn by | |
+|---|---|---|
+| `note-time` | `NoteTime.qml` | The time a card still stays, as light round its seat |
+| `note-branch`, `note-night`, `note-glow`, `soft-ends` | `Journal.qml` | The branch, the night behind the list, the chosen message, the soft ends of the list. Pieces: `scripts/build-note-branch.py` |
+| `note-bloom`, `note-light` | `NoteBlooms.qml`, `NoteBloom.qml` | The blossoms on the branch, a small round light |
+
+## Wallpaper
+
+| Shader | Drawn by | |
+|---|---|---|
+| `moon-gate`, `moon-gate-air` | `PaintedLake.qml` | Moon gate, open lake and the lake of Vision. `moon-gate-air` holds what is soft and slow (mist, clouds, northern light) and is drawn small, which saves two thirds of the work. The clouds are placed in both files: change `bank()` and `past()` together |
+| `moonrise`, `wallpaper-change` | `Moonrise.qml` | A new wallpaper: as a rising moon; `kind` 0 with northern light, 1 as stardust, 2 behind a comet |
+| `night-pieces` | `scripts/night-kit.sh` | Single pieces of the lake for other programs |
+
+## Lock screen
+
+| Shader | Drawn by | |
+|---|---|---|
+| `lock-tree`, `lock-picture` | `PaintedNight.qml` | The tree over the lake; your own picture. `dawn` swells at the right password, `open` parts the scene from the moon outwards |
+| `lock-wood`, `lock-hollow`, `lock-blossom`, `lock-grow` | `LockLogin.qml` | The twigs of the wreath, its shade, a blossom for each letter, and how they grow. The workspaces in the bar (`BarBloom.qml`) are the same blossom |
+| `lock-slip` | `LockSlips.qml`, `LockLayout.qml` | A paper slip: a day of the forecast with its moon, or the tag of the keyboard layout |
+| `lock-swarm`, `lock-heron` | `LockLife.qml` | Fireflies, the heron before the moon |
+| `sleeper-mirror`, `farewell` | `LockContent.qml`, `LockFarewell.qml` | The sleeper mirrored in the water; everything turning to light when it opens |
+
+## The pointer
+
+| Shader | Drawn by | |
+|---|---|---|
+| `trail-veil` | `trails/Veil.qml` | The northern light: 128 points of its lower edge, and rays that stand on it |
+| `trail-twig`, `trail-bloom`, `trail-petal`, `trail-fly`, `trail-dust` | the other files in `trails/` | Twig, blossoms, petals, fireflies, dust. The way of the pointer comes as points (`trails/pack.js`) and becomes a curve in `trail-path.glsl` |
+| `trail-flow`, `trail-smoke`, `trail-mist` | `trails/Mist.qml` | One step of the air, one step of the mist in it, and how it is seen |
+| `click-ring`, `click-spark` | `trails/Touch.qml`, `trails/Sparks.qml` | A ring as on still water; a grain of star dust |
+
+What moves in a shader follows the rules in [ARCHITECTURE](../ARCHITECTURE.md#the-scene-behind-the-menus).

@@ -8,7 +8,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 
-// Arcanum switcher (§4.5) — Alt/Super+Tab card cycle. Focused window = large gold-framed
+// The window switcher — Alt/Super+Tab card cycle. Focused window = large gold-framed
 // arcanum card; neighbours = crystal shards. MRU-ordered, cycle dots + title + footer.
 PanelWindow {
     id: root

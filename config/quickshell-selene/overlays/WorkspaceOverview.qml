@@ -8,11 +8,10 @@ import QtQuick
 import QtQuick.Shapes
 import "../seats-logic.js" as Seats
 
-// Workspace selector — Espaces de travail (workspace-selector-redesign, supersedes §4.7 +
-// the cluster overview). Orrery-style disc: workspace shards orbit the rim, the centre
+// Workspace selector — Espaces de travail. Orrery-style disc: workspace shards orbit the rim, the centre
 // alidade shows the selected workspace's window list. Active (gold) vs selected (starlight)
 // are distinct. Shows the FOCUSED monitor's workspaces (pinned per-monitor here).
-// Windows can be dragged onto a shard; the centre shows live previews. Not done: shard reorder.
+// Windows can be dragged onto a shard; the centre shows live previews.
 PanelWindow {
     id: root
     visible: false

@@ -4,7 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
 
-// Carousel particle-dissolve curtain (carousel-final/). A fullscreen Top-of-Overlay surface
+// Carousel particle-dissolve curtain. A fullscreen Top-of-Overlay surface
 // shown only while CarouselManager.transitioning — renders the particle + central-anchor
 // shaders over the disc region, hiding the underlying window swap. Click-through (empty mask).
 // The shader item is a 720px square (covers the particle range; square = no aspect distortion;

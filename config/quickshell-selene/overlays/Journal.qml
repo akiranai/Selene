@@ -8,7 +8,7 @@ import Quickshell.Wayland
 import Quickshell.Io
 import QtQuick
 
-// The journal of notifications (§4.11), at the right side: all that JournalState has kept, newest first, day by day. Its list is changed in
+// The journal of notifications, at the right side: all that JournalState has kept, newest first, day by day. Its list is changed in
 // place: a new one comes in at the top, one that is thrown away closes up, and what is on the screen stays where it is.
 PanelWindow {
     id: root

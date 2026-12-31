@@ -4,7 +4,7 @@ import Quickshell
 import Quickshell.Io
 import "paint-logic.js" as Paint
 
-// Selene user preferences (§4.15 / §5.5). Single source of truth backed by
+// Selene user preferences. Single source of truth backed by
 // ~/.config/selene/selene.json, watched live via FileView so external edits
 // hot-reload into the shell. SeleneControl mutates these and calls save().
 // Theme and the effect overlays bind to the aliases below.
@@ -241,7 +241,7 @@ QtObject {
     property alias lockSkyMoon:      data.lockSkyMoon
     property alias skyDrift:         data.skyDrift         // living sky: slow Ken-Burns + pointer parallax
     property alias cosmicOverlayStrength: data.cosmicOverlayStrength // nebula strength over a custom sky 0..2
-    property alias lockBackdropBright: data.lockBackdropBright  // lock-screen nebula/backdrop brightness 0.4–1.6 (Direction-E "darker/default/lighter")
+    property alias lockBackdropBright: data.lockBackdropBright  // lock-screen nebula/backdrop brightness 0.4–1.6
     property alias decorPack:        data.decorPack        // active decor pack name ("" = procedural drawing only)
     property alias ornaments:        data.ornaments        // "engraved" (default) | "classic" — panel/bar/toast ornament set
     property alias barShape:         data.barShape         // "line" (default) | "panes": the bar on three panes of glass

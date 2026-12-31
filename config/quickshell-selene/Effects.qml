@@ -10,7 +10,7 @@ import "paint-logic.js" as Paint
 // Shared state for the ambient effect overlays (cursor trail, comet border) and the
 // compositor-plugin bridges (dynamic-cursors, hyprimate window effects): the live cursor
 // position (single hyprctl poll) and a game-detection flag that quiets all effects in
-// fullscreen games. §5.3. Plugin events come from Quickshell's native Hyprland.rawEvent
+// fullscreen games. Plugin events come from Quickshell's native Hyprland.rawEvent
 // (no socat).
 QtObject {
     id: fx
@@ -19,8 +19,8 @@ QtObject {
 
     // disable effects in games: fullscreen window or a game-like class.
     // Config.effectsExclusions whitelists appIds (substring, case-insensitive) that may
-    // run fullscreen WITHOUT being games — e.g. a browser playing a video (§Settings ▸
-    // Motion ▸ Fullscreen effects)
+    // run fullscreen WITHOUT being games — e.g. a browser playing a video
+    // (Settings, Motion and sound)
     readonly property bool gamesActive: {
         // a Selene modal (settings, console, launcher…) sits ON TOP of whatever is
         // fullscreen — while one is open, the effects belong to the surface, not the
@@ -122,7 +122,7 @@ QtObject {
             + (fx.clickWanted ? ' selene_click = hl.bind("mouse:272", function() local p = hl.get_cursor_pos(); if p then hl.dispatch(hl.dsp.event(string.format("selene-click,%.1f,%.1f", p.x, p.y))) end end, { non_consuming = true, ignore_mods = true })' : "")])
     }
 
-    // ── dynamic-cursors plugin bridge (§5.3) ───────────────────────────────
+    // ── dynamic-cursors plugin bridge ──────────────────────────────────────
     // The hypr-dynamic-cursors plugin owns the pointer pose (rotate/tilt/stretch)
     // and shake-to-magnify; we push Selene's knobs into it via `hyprctl eval`
     // (`hyprctl keyword` is rejected by the Lua config) and listen to its shake
@@ -297,7 +297,7 @@ QtObject {
         function onAccentChanged()        { if (Config.fxThemeColors) fx.fxApplyTimer.restart() }
     }
 
-    // ── screen-share indicator (§5.x) ──────────────────────────────────────
+    // ── screen-share indicator ─────────────────────────────────────────────
     // Hyprland emits `screencast>>STATE,OWNER` on socket2: STATE 1=on / 0=off;
     // OWNER 0=monitor / 1=window — OWNER is NOT a window address, so we can only
     // surface that a cast is live, not focus the exact shared surface. Count

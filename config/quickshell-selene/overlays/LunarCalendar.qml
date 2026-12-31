@@ -7,10 +7,8 @@ import QtQuick
 import QtQuick.Shapes
 import "../almanac-logic.js" as Logic
 
-// Lunar Calendar — Almanach Lunaire (lunar-calendar-redesign, supersedes §4.13 + the month
-// grid). Sibling of the orrery: day-moons orbit the rim at their real astronomical phase,
-// a centre alidade shows the selected day's agenda + next celestial event. Phase 3.
-// Not done: CalDAV source, Console→Calendar geometry hand-off.
+// Lunar Calendar — Almanach Lunaire. Sibling of the orrery: day-moons orbit the rim at their real astronomical phase,
+// a centre alidade shows the selected day's agenda + next celestial event.
 PanelWindow {
     id: root
     visible: false

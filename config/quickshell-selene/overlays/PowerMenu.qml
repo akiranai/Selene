@@ -7,11 +7,11 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
 
-// Power menu (§4.12 · power-menu/POWER-MENU.md) — Alimentation, a centered-disc carousel
+// Power menu — Alimentation, a centered-disc carousel
 // surface aligned with the Almanach/Console family: 520px frosted disc, gold rim + rotating
 // ticks, six action orbs on a ring (r=175), a live phase moon at centre, and the focused
 // action's name as the title. Triggered by the bar power icon / console "Éteindre" via
-// `power toggle` IPC. Arrow/letter navigation, Enter confirms (Éteindre double-confirms), Esc.
+// `power toggle` IPC. Arrow/letter navigation, Enter confirms (power off, restart and log out ask once more), Esc.
 PanelWindow {
     id: root
     visible: false

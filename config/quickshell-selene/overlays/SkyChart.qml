@@ -11,9 +11,8 @@ import QtQuick.Shapes
 // moon/sun at their live alt-az positions for the observer (SkyData does the astronomy).
 // Time slider scrubs the night; ↑↓ scrub the date. Hover an object → identification card.
 // Projection is true stereographic (Config.skychartStereographic; SkyData.project). Layers:
-// curated Messier DSOs (D), light-pollution horizon glow (Config.skychartBortle), approximate IAU
-// boundaries for the 6 charted constellations (B), and tracked satellites (A; approximate, fresh
-// TLE). Deferred: full Hipparcos catalogue.
+// curated Messier DSOs, light-pollution horizon glow (Config.skychartBortle), approximate IAU
+// boundaries for the 6 charted constellations, and tracked satellites (approximate, fresh TLE).
 PanelWindow {
     id: root
     visible: false

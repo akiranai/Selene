@@ -13,7 +13,7 @@ reco|curl|curl|repo|Weather / aurora Kp
 reco|cliphist|cliphist|repo|Clipboard history
 reco|wl-copy|wl-clipboard|repo|Clipboard copy/paste
 reco|playerctl|playerctl|repo|Now-playing
-reco|pw-play|pipewire|repo|UI chimes (PipeWire)
+reco|pw-play|pipewire-audio|repo|Sounds of Selene
 reco|wpctl|wireplumber|repo|Volume control
 reco|brightnessctl|brightnessctl|repo|Laptop backlight
 reco|ddcutil|ddcutil|repo|External-monitor brightness
@@ -34,6 +34,10 @@ reco|udevadm|systemd|repo|Notices a webcam being plugged in
 reco|fuser|psmisc|repo|Says which program holds a USB drive
 reco|hypridle|hypridle|repo|Idle management
 reco||xdg-desktop-portal-hyprland|repo|Portals (file pickers)
+reco||python-gobject|repo|The icons of programs
+reco||gtk3|repo|The icons of programs
+reco|notify-send|libnotify|repo|Messages from Selene's helpers
+reco|xrandr|xorg-xrandr|repo|Older games start on the main screen
 reco|kitty|kitty|repo|Terminal (Win+Q)
 reco|luciole|luciole-git|aur|File manager (Win+E)
 reco|yazi|yazi|repo|Terminal file manager (Win+Shift+E, in kitty)
@@ -51,6 +55,8 @@ opt|fprintd-list|fprintd|repo|Fingerprint unlock (then: fprintd-enroll)
 opt|awww|awww|repo|Static wallpapers
 opt|linux-wallpaperengine|linux-wallpaperengine-git|aur|Live wallpapers
 opt|gammastep|gammastep|repo|Night light
+opt|wl-clip-persist|wl-clip-persist|repo|What was copied stays when its program is closed
+opt|rsync|rsync|repo|Installing the login screen
 opt|xembedsniproxy|xembed-sni-proxy-standalone-git|aur|Legacy tray icons (Wine/Proton apps)
 opt|headsetcontrol|headsetcontrol|repo|Battery of a wireless headset with its own USB dongle
 opt|7z|7zip|repo|Archive preview/extract in Yazi

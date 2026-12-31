@@ -4,7 +4,7 @@ import QtQuick
 import "almanac-logic.js" as Almanac
 import "."
 
-// Ornaments — the engraved ornament set's shared state (spec 2026-12-05-engraved-ornaments).
+// Ornaments — the engraved ornament set's shared state.
 // Gold pieces in assets/ui/engraved/ are TONE maps; Engraved.qml tints them with the four
 // colours below (derived from Theme, so the set follows the accent live). Star pieces
 // (glint-*, moon-*) are cold colour. Pieces always load from the bundle: they're palette-

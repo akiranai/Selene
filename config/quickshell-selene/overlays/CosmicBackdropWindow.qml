@@ -6,7 +6,7 @@ import Quickshell.Hyprland
 import QtQuick
 
 // Continuous cosmic backdrop shared by every carousel surface. A single full-screen
-// window on the Top layer (below the Overlay disc surfaces, above bar/desktop) that stays
+// window (on the Overlay layer, under the disc surfaces, above bar/desktop) that stays
 // alive across surface swaps — so the nebula never resets or flickers between surfaces.
 // Its tint crossfades to the active surface's signature, and it fades in/out only when the
 // carousel group is entered/left. Reuses SpaceBackdrop (nebula + static fallback + Config).

@@ -12,7 +12,6 @@ import "."
 // [[LunarConsoleState]], + approximate IAU boundary extent boxes (6 charted constellations).
 // Catalogue is precessed J2000→epoch-of-date (Config.skychartPrecession). Tracked satellites use a
 // simplified Keplerian propagation with the slow turn of the orbit (J2) from a Celestrak TLE, good for some days.
-// Deferred: full Hipparcos catalogue, full Delporte boundary polygons.
 QtObject {
     id: sky
 

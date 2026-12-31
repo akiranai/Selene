@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """build-engraved-assets.py - the engraved ornament set (assets/ui/engraved/).
 
-Direction A of the 2026-12-05 ornament rework (spec: docs/dev/superpowers/specs/
-2026-12-05-engraved-ornaments-design.md): hairline double rules, tick scales,
-four-point star glints - the launcher dial's language
+Hairline double rules, tick scales, four-point star glints - the launcher dial's language
 carried to every panel.
 
 Gold pieces are baked as TONE maps (RGB = grey tone, A = coverage). Tone 40 cut

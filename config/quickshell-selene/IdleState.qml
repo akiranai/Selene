@@ -2,7 +2,7 @@ pragma Singleton
 import QtQuick
 import "."
 
-// Idle / screensaver state (§4.14). hypridle calls `qs ipc -c selene call idle enter`
+// Idle / screensaver state. hypridle calls `qs ipc -c selene call idle enter`
 // after the idle timeout and `idle exit` on resume (see Later.qml IpcHandler). Any input
 // over the screensaver also exits immediately. The per-monitor IdleScreensaver scene binds
 // its visibility to `active`.

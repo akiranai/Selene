@@ -8,7 +8,7 @@ import Quickshell.Hyprland
 import Quickshell.Services.Notifications
 import QtQuick
 
-// Notifications (§4.11): the cards at the upper right (NoteCard) and the line under them that leads to the journal. Every notification
+// Notifications: the cards at the upper right (NoteCard) and the line under them that leads to the journal. Every notification
 // goes into the journal (JournalState); whether a card shows it is for Do Not Disturb, fullscreen windows and the user's rules to say
 // (notif-logic.js). Four cards at most, one for each program.
 //

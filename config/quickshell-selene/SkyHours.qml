@@ -2,8 +2,7 @@ pragma Singleton
 import QtQuick
 
 // SkyHours — the nine hours of the night. Every surface that shows Selene's sky
-// lives at a fixed hour; swapping carousel discs turns the sky forward through them
-// (spec: docs/dev/superpowers/specs/2026-12-05-sky-hours-aurora-design.md).
+// lives at a fixed hour; swapping carousel discs turns the sky forward through them.
 //
 // A record holds the hour's look: colour grade (top / horizon / glow), how much of the user's
 // sky picture survives (`picture`, never below 0.25) and how much of its highlights return

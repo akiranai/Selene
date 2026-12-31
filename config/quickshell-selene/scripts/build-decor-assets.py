@@ -198,7 +198,7 @@ def build_sky():
     ss = 2
     W, H = 1920 * ss, 1080 * ss
     full = [(0, 0), (W, 0), (W, H), (0, H)]
-    layers = []                              # (name, RGBA) bottom-first → .ora
+    layers = []                              # from below
     base = Image.new("RGBA", (W, H), (0, 0, 0, 255))
     # deep-space base - stays ABYSSAL: the procedural shader adds clouds and
     # twinkle on top, so the image must read barely brighter than the void
@@ -206,32 +206,26 @@ def build_sky():
         (0.0, pal.shade("void", 42) + (255,)), (0.55, pal.shade("void", 8) + (255,)),
         (0.82, pal.mix("void", "midnight", 40) + (255,)), (1.0, pal.void + (255,)),
     ]))
-    layers.append(("abyss base", base))
+    layers.append(base)
     # whisper nebula wisps - one diagonal river, very low alpha
-    layers.append(("nebula wisps", ak.nebula((W, H), full, [
+    layers.append(ak.nebula((W, H), full, [
         (pal.nebula, 34), (pal.astral, 22), (pal.mix("crystal", "astral", 45), 16),
-    ], seed_shift=7)))
+    ], seed_shift=7))
     # sparse star field + a few heroes (the shader twinkles its own on top)
-    layers.append(("star dust", ak.star_specks((W, H), full, 80, seed=11, ss=ss)))
-    layers.append(("star mid", ak.star_specks((W, H), full, 28, seed=29, ss=ss)))
+    layers.append(ak.star_specks((W, H), full, 80, seed=11, ss=ss))
+    layers.append(ak.star_specks((W, H), full, 28, seed=29, ss=ss))
     # warm anchor flares (gold) - the Selene signature among the cold blues
     gold = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     for (fx, fy, fr, fa) in [(0.18, 0.30, 80, 34), (0.74, 0.62, 100, 28), (0.55, 0.18, 60, 24)]:
         gold.alpha_composite(ak.point_flare((W, H), (fx * W, fy * H), fr * ss, GOLD_SOFT, fa))
-    layers.append(("gold anchors", gold))
+    layers.append(gold)
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    for _, l in layers:
+    for l in layers:
         img.alpha_composite(l)
-    return img, ss, layers
+    return img, ss
 
 
 ak.save(build_disc_frame(), OUT / "disc-frame.png", SS)
 ak.save(build_moon_cradle(), OUT / "moon-cradle.png", SS)
-_sky, _sky_ss, _sky_layers = build_sky()
+_sky, _sky_ss = build_sky()
 ak.save(_sky, OUT / "sky.png", _sky_ss)
-# .ora key-art export - skipped for themed regen (SELENE_ASSET_OUT): the repo
-# art source must not be rewritten with palette-tinted colours on every commit.
-if not _OUT_OVERRIDE:
-    ORA = Path(__file__).resolve().parents[3] / "art" / "ora"
-    ORA.mkdir(parents=True, exist_ok=True)
-    ak.save_ora(ORA / "decor-sky.ora", _sky_layers, _sky_ss)

@@ -10,7 +10,7 @@ import "../sun-logic.js" as Sun
 import "../almanac-logic.js" as Almanac
 import "../sound-logic.js" as Sound
 
-// Single source of state for the Lunar Console (§4.3). The panel binds to these
+// Single source of state for the Lunar Console. The panel binds to these
 // properties; the toggles/sliders call the mutators here. Native bindings are used
 // where they exist and react instantly (wifi enable, bluetooth, volume, media);
 // strings that are cheaper to poll (ssid) come from small processes.

@@ -6,7 +6,7 @@ import "."
 
 // Tracks which single fullscreen/exclusive modal is open (launcher, switcher, console),
 // so opening one closes the others — avoids two Exclusive-keyboard surfaces deadlocking
-// focus (phase-2-audit, race conditions). Each modal calls requestOpen()/released() and
+// focus. Each modal calls requestOpen()/released() and
 // closes itself when `active` becomes another modal's name.
 QtObject {
     property string active: ""           // "" = none

@@ -2,13 +2,13 @@ pragma Singleton
 import QtQuick
 import "."
 
-// Constellation Carousel (carousel-final/CAROUSEL.md). Ctrl+◂/▸ inside any open disc surface
+// The way from one menu to the next. Ctrl+◂/▸ inside any open disc surface
 // cycles to the sibling surface. Selene's surfaces are independent PanelWindows: ModalState.call opens
 // the target, which closes the current one (mutual exclusion). This singleton owns the order + progress clock.
 QtObject {
     id: mgr
 
-    // carousel order + per-surface signature colours (CAROUSEL.md §Color signatures)
+    // carousel order + per-surface signature colours
     readonly property var surfaces: [
         { name: "launcher",  label: Config.t("carousel.launcher"),  a: "gold",      b: "starlight" },
         { name: "calendar",  label: Config.t("carousel.calendar"),  a: "moonstone", b: "gold" },

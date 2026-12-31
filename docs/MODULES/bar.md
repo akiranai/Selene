@@ -10,17 +10,14 @@ stacked above `BarBackdrop` (frosted-glass strip).
 | `BarBackdrop.qml` | Full-width backdrop strip behind the bar (blur + faint northern light). While the panes stand it is empty and lets the pointer through, but stays mapped: a surface that is mapped again would lie over the bar. |
 | `BarBloom.qml` | One workspace as a blossom: bud (empty), half open (windows), open (you are here); a blossom that closes lets a petal go. |
 | `MoonWidget.qml` | Tonight's moon (`shaders/lake-moon.frag`). `bezel` 0 hanging free (bar), 1 in its brass ring in the middle of a clock, 2 on a small dial of its own. The phase comes from `Painted.moon`. |
-| `MediaComet.qml` | What plays: spinning vinyl with album art (36px decode) and an album-tinted breathing glow. Glow and vinyl share one running gate (`playing && active && Motion.on`) and snap to rest when stopped. |
+| `MediaComet.qml` | What plays: a small record with the cover, a ring around it that fills as the song goes on, title and artist. Pointing at it brings its buttons and the line to seek on. |
 | `SyncWidget.qml` | Light sync: the running effect of SeleneSync. Click: play or pause, wheel: brightness. |
 | `EarlyKeys.qml` | Keys typed while a menu is still opening. |
 
 Notes:
-- The bar's `layer.enabled` use is intentionally narrow: only the small BreathGlow
-  text copies get a blur layer, never the whole strip.
-- Everything that loops (glow breathing, comet spin) is gated on
-  `Config.animations` / `Motion.on` and quiets in `Effects.gamesActive`.
+- `BarBackdrop` is a window of its own because the whole strip is blurred, but not the room under it, where the moon hangs.
+- What goes round without end rests during games (`Effects.gamesActive`) and while the screensaver or the lock hides it (`Motion.covered`).
 - From one shape to the other (`wanted`, `panes`, `ground` in `Bar.qml`): the signs go, the strip draws up behind the edge of the
   screen or comes down from there, the signs come again (`wake`). The space kept free for the bar is the same for both, so no window moves.
   Chosen in a menu (which covers the bar), it waits until the menu has gone (`due`).
-- Per-screen cost is small (two monitors = two bars); heavy state lives in
-  singletons, not per-bar.
+- One bar for each screen: what they show lives in singletons, not in the bar.
