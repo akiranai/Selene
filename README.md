@@ -4,7 +4,7 @@ A moonlit desktop for [Hyprland](https://hypr.land), built with [Quickshell](htt
 
 <a href="https://akiranai.github.io/Selene/"><img src="art/screenshots/preview.webp" alt="Selene in motion" width="100%"></a>
 
-**[▶ Watch the film](https://akiranai.github.io/Selene/)** (1¾ minutes, with sound)
+**[▶ Watch the film](https://akiranai.github.io/Selene/)**
 
 Bar, launcher, window switcher, notifications, lock screen, screensaver and settings: one night at
 the lake, painted and always in motion. Change the colours and everything follows.
@@ -46,6 +46,10 @@ back in. Other systems: [install by hand](docs/INSTALL.md).
 ## More
 
 [Everything it does](docs/FEATURES.md) · [Make it yours](docs/CUSTOMIZING.md) · [How it is built](docs/ARCHITECTURE.md)
+
+**Disclaimer:** 
+- Usage of AI
+- Some assets were not included to respect authors
 
 English and French. Free software under [GPL-3.0](LICENSE). The paintings were made with local image
 models and are coloured live by the shell; the sounds come from the
