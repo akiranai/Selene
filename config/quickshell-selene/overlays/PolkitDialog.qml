@@ -125,7 +125,7 @@ PanelWindow {
 
         Row { id: head
             x: panel.pad; y: 18; spacing: 8
-            Glint { size: 8; seed: 61; anchors.verticalCenter: parent.verticalCenter }
+            Glint { seed: 61; anchors.verticalCenter: parent.verticalCenter }
             Text { text: Config.t("polkit.title"); textFormat: Text.PlainText; color: Theme.moonstone; font.family: Theme.fontSerif; font.pixelSize: Theme.textPanel; font.weight: Theme.serifTitleWeight }
         }
         Flickable { id: page

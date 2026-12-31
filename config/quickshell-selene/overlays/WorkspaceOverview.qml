@@ -1,5 +1,5 @@
 import "."
-import ".."   // shell-root module — resolves HoverHalo / EclipseFlash from any subdir
+import ".."   // shell-root module, from any subdir
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
@@ -59,11 +59,19 @@ PanelWindow {
         return null
     }
     function roman(n) { var m=[[10,"X"],[9,"IX"],[5,"V"],[4,"IV"],[1,"I"]],r=""; for(var i=0;i<m.length;i++) while(n>=m[i][0]){r+=m[i][1];n-=m[i][0]} return r||"·" }
-    function sigil(cls) { var h=0x811c9dc5; cls=cls||""; for(var i=0;i<cls.length;i++){h^=cls.charCodeAt(i);h=(h*0x01000193)>>>0} return "sigil-0"+((h%6)+1)+".svg" }
+    // the program's own icon; where there is none, the first letter of its name, as on the cards of the window switcher
+    component AppSign: Item {
+        id: sign
+        property string app: ""
+        Image { id: own; anchors.fill: parent; visible: status === Image.Ready; fillMode: Image.PreserveAspectFit; sourceSize: Qt.size(48, 48); smooth: true; mipmap: true; asynchronous: true
+            source: { var e = sign.app ? DesktopEntries.heuristicLookup(sign.app) : null; return e && e.icon ? Config.iconUrl(e.icon) : "" } }
+        Text { textFormat: Text.PlainText; anchors.centerIn: parent; visible: !own.visible; text: (sign.app.split(".").pop() || "?").charAt(0).toUpperCase()
+            color: Theme.crystalEdge; font.family: Theme.fontSerif; font.pixelSize: Math.max(1, sign.height * 0.8) }
+    }
 
     function open() {
         // Workspaces is reactive (self-updates from Hyprland's event socket) — no refresh needed.
-        closeAnim.stop(); eclipseGlow = 0; lend = false
+        closeAnim.stop(); lend = false
         var m = Hyprland.focusedMonitor
         if (m) { mon = m.name; activeWs = m.activeWorkspace ? m.activeWorkspace.id : -1 }
         take(); pick(activeWs)      // always from where one is, not from what was chosen last
@@ -116,7 +124,7 @@ PanelWindow {
     // one place more than there are spaces, for a new one; none when all ten are there
     readonly property var seatIds: wsList.concat(nextFreeWs() > 0 ? [-2] : [])
     readonly property int seats: Math.max(1, seatIds.length)
-    readonly property var nameRoom: crown.lake ? Seats.widths(seats, crown.plate, 124) : []
+    readonly property var nameRoom: Seats.widths(seats, crown.plate, 124)
     function nameOf(id) { var o = wsObj(id); return o && o.name && o.name !== String(id) ? o.name : "" }      // a space without a name of its own is called by its number
     function focusWin(addr) { leaveFor(Workspaces.windowCall(addr)) }
     function createWs() { var n = nextFreeWs(); if (n > 0) gotoWs(n); else close() }
@@ -156,13 +164,13 @@ PanelWindow {
         NumberAnimation { target: root; property: "dragY"; to: root.homeAt.y; duration: 180; easing.type: Easing.InOutSine }
     }
     property real dragVX: 0               // horizontal drag velocity → ghost tilt
-    // nearest shard centre (r=210) to a point in disc coords → wsId, -2 for add-shard, or -1
+    // nearest shard centre (r=194) to a point in disc coords → wsId, -2 for add-shard, or -1
     function shardAt(dx, dy) {
         var n = wsList.length, best = -1, bestD = 42*42
         for (var i=0; i<seats; i++) {
             var ang = (i / seats) * 360
-            var sxp = 260 + (crown.lake ? 194 : 210) * Math.sin(ang*Math.PI/180)
-            var syp = 260 - (crown.lake ? 194 : 210) * Math.cos(ang*Math.PI/180)
+            var sxp = 260 + 194 * Math.sin(ang*Math.PI/180)
+            var syp = 260 - 194 * Math.cos(ang*Math.PI/180)
             var ddx = dx - sxp, ddy = dy - syp, d2 = ddx*ddx + ddy*ddy
             if (d2 < bestD) { bestD = d2; best = (i === n) ? -2 : wsList[i] }
         }
@@ -209,8 +217,8 @@ PanelWindow {
     // the plate in the middle holds three windows, or four in short rows; the wheel goes through the rest
     readonly property var winList: { clientsRev; return winsFor(shownWs) }
     readonly property int winCount: winList.length
-    readonly property bool shortRows: crown.lake && winCount > 3
-    readonly property int winShown: Math.min(crown.lake ? (winCount > 3 ? 4 : 3) : 7, winCount)
+    readonly property bool shortRows: winCount > 3
+    readonly property int winShown: Math.min(winCount > 3 ? 4 : 3, winCount)
     property int winFrom: 0
     onWinCountChanged: winFrom = Math.max(0, Math.min(winFrom, winCount - winShown))
     property real scroll: winFrom            // the whole list moves as one sheet, so rows never come closer to each other
@@ -245,20 +253,13 @@ PanelWindow {
     onVisibleChanged: if (visible) bumpWinReveal()
     function bumpWinReveal() { if (!Motion.on) { winReveal = 1; return } winReveal = 0; winRevealAnim.restart() }
     NumberAnimation { id: winRevealAnim; target: root; property: "winReveal"; from: 0; to: 1; duration: Motion.summonDur; easing.type: Easing.Linear }
-    property real eclipseGlow: 0   // gold rim flash while the disc collapses
     // shared phase clock for the card-life shader (0 -> 200 pi wraps seamlessly)
     // 0.864: at 144 Hz Qt ran the endless animations that were here that much faster than written
     SlowPhase { id: life; period: 700000 * 0.864; running: root.visible && Motion.on }
     readonly property real lifeTime: 628.3185 * life.p
     SequentialAnimation {
         id: closeAnim
-        ParallelAnimation {
-            NumberAnimation { target: root; property: "prog"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: Motion.easeEclipse }
-            SequentialAnimation {
-                NumberAnimation { target: root; property: "eclipseGlow"; to: Motion.shutTo ? 0 : 1; duration: Math.round(Motion.shutDur * 0.45); easing.type: Easing.OutCubic }
-                NumberAnimation { target: root; property: "eclipseGlow"; to: 0; duration: Math.round(Motion.shutDur * 0.55); easing.type: Easing.InCubic }
-            }
-        }
+        NumberAnimation { target: root; property: "prog"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: Motion.easeEclipse }
         PauseAnimation { duration: Motion.tail }
         ScriptAction { script: { root.visible = false; root.prog = 0 } }
     }
@@ -327,27 +328,13 @@ PanelWindow {
         // pointer-depth parallax — the disc drifts a touch opposite the cursor
         transform: [
             Translate { x: Dial.leanX; y: Dial.leanY },
-            // while menus change the things turn one hour (without the lake the whole disc tilts like a page)
-            Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: CarouselManager.lake ? 0 : 1; z: CarouselManager.lake ? 1 : 0 } angle: veil.tilt }
+            // while menus change the things turn one hour
+            Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: 0; z: 1 } angle: veil.tilt }
         ]
         function px(r, deg) { return 260 + r * Math.sin(deg*Math.PI/180) }
         function py(r, deg) { return 260 - r * Math.cos(deg*Math.PI/180) }
 
-        Repeater {
-            model: [105, 165, 210]
-            Rectangle { visible: !crown.lake; anchors.centerIn: parent; width: modelData*2; height: width; radius: width/2; color: "transparent"; border.color: Theme.tint(Theme.crystal, 0.10); border.width: 1 }
-        }
-        // decor pack ornaments (rune ring / frame) — rim hides when a frame PNG is active
-        DiscDecor { id: decor; visible: !crown.lake }
-        Rectangle { visible: !crown.lake && decor.frameUrl === ""; anchors.centerIn: parent; width: 516; height: 516; radius: 258; color: "transparent"; border.color: Theme.tint(Theme.gold, 0.78); border.width: 1 }
-        Item {
-            anchors.centerIn: parent; width: 516; height: 516
-            visible: !crown.lake
-            RotationAnimation on rotation { running: root.visible && Motion.on; loops: Animation.Infinite; from: 0; to: 360; duration: 60000 }
-            Repeater { model: 72; Rectangle { width: 1; height: index%6===0?6:3; color: Theme.tint(Theme.gold, index%6===0?0.5:0.25); x: 258-width/2; y: 0; transform: Rotation { origin.x: 0.5; origin.y: 258; angle: index*5 } } }
-        }
-
-        // ── workspace shards (orbit r=210) ──
+        // ── workspace shards (orbit r=194) ──
         Kept { id: seatsKept; now: root.seatIds }
         Repeater {
             model: ScriptModel { values: seatsKept.all }      // the last one: a new space
@@ -388,9 +375,9 @@ PanelWindow {
                 Cascade { id: shCas; index: Math.max(0, shard.at); progress: root.prog; lead: 0.15; beat: Math.min(0.06, 0.35 / root.seats); span: 0.5 }
                 readonly property real come: shCas.p * here
                 opacity: come
-                property real sc: (isActive ? (crown.lake ? 1.12 : 1.2) : dropTarget ? 1.12 : hov.hovered ? 1.04 : 1.0) * (0.7 + 0.3 * come)
+                property real sc: (isActive || dropTarget ? 1.12 : hov.hovered ? 1.04 : 1.0) * (0.7 + 0.3 * come)
                 Behavior on sc { enabled: Motion.on; NumberAnimation { duration: 140 } }
-                x: disc.px(((crown.lake ? 194 : isActive ? 205 : 210) + lift) * (0.88 + 0.12 * come), ang); y: disc.py(((crown.lake ? 194 : isActive ? 205 : 210) + lift) * (0.88 + 0.12 * come), ang)
+                x: disc.px((194 + lift) * (0.88 + 0.12 * come), ang); y: disc.py((194 + lift) * (0.88 + 0.12 * come), ang)
 
                 Rectangle {
                     visible: shard.isActive
@@ -505,19 +492,16 @@ PanelWindow {
                     visible: nm !== ""
                     text: nm
                     WordPlate {}
-                    color: shard.isActive ? Theme.gold : (shard.isSelected || crown.lake ? Theme.starlight : Theme.textSecondary)
+                    color: shard.isActive ? Theme.gold : Theme.starlight
                     font.family: Theme.fontSans; font.pixelSize: Theme.textXS; font.letterSpacing: 1
                     // on the inner side of its crystal, clear of it at every angle: outside is the gold ring
-                    readonly property real rad: shard.ang * Math.PI / 180
-                    readonly property real r: (crown.lake ? 194 : 205) - 40 * Math.abs(Math.cos(rad)) - 28 * Math.abs(Math.sin(rad))
-                                              - height / 2 * Math.abs(Math.cos(rad)) - width / 2 * Math.abs(Math.sin(rad)) - 3
-                    // on the lake: between its crystal and the plate in the middle, only as wide as no other seat is touched
+                    // between its crystal and the plate in the middle, only as wide as no other seat is touched
                     readonly property var spot: Seats.spot(shard.ang, width, crown.plate)
-                    width: Math.min(implicitWidth, crown.lake ? root.nameRoom[shard.at] || 78 : 130); elide: Text.ElideRight
-                    x: (crown.lake ? 260 + spot.x : disc.px(r, shard.ang)) - width/2 - shard.x
-                    y: (crown.lake ? 260 + spot.y : disc.py(r, shard.ang)) - height/2 - shard.y
+                    width: Math.min(implicitWidth, root.nameRoom[shard.at] || 78); elide: Text.ElideRight
+                    x: 260 + spot.x - width/2 - shard.x
+                    y: 260 + spot.y - height/2 - shard.y
                     // the chosen one's name stands in the middle, whole; here is the star that points at it
-                    opacity: crown.lake && shard.isSelected ? 0 : 1
+                    opacity: shard.isSelected ? 0 : 1
                     Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 180; easing.type: Easing.InOutSine } }
                 }
                 MouseArea {
@@ -538,7 +522,7 @@ PanelWindow {
             Text { textFormat: Text.PlainText; anchors.horizontalCenter: parent.horizontalCenter; text: Config.t("workspaces.space_label") + root.roman(root.shownWs); color: Theme.tint(Theme.gold, 0.85); font.family: Theme.fontSans; font.pixelSize: Theme.textSM; font.letterSpacing: 2; font.weight: Font.Bold }
             Text { textFormat: Text.PlainText
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: crown.lake ? 200 : parent.width; horizontalAlignment: Text.AlignHCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.cfs(13); elide: Text.ElideRight
+                width: 200; horizontalAlignment: Text.AlignHCenter; fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.cfs(13); elide: Text.ElideRight
                 text: root.nameOf(root.shownWs) || (Config.t("workspaces.space_prefix") + root.shownWs)
                 color: Theme.moonstone; font.family: Theme.fontSerif; font.pixelSize: Theme.cfs(24); font.weight: Theme.serifTitleWeight
             }
@@ -546,7 +530,7 @@ PanelWindow {
 
             // the windows of the space, each in a row of its own as long as it is there
             Item {
-                id: winCol; anchors.horizontalCenter: parent.horizontalCenter; width: crown.lake ? 204 : 230
+                id: winCol; anchors.horizontalCenter: parent.horizontalCenter; width: 204
                 readonly property real rows: Math.max(0, root.rowsN * root.rowStep - (root.rowStep - root.rowH))
                 height: rows + root.moreP * (moreText.height + 3) + root.noneP * noneText.height
                 Text {
@@ -601,7 +585,7 @@ PanelWindow {
                             Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 140 } } }
                         Row {
                             anchors.fill: parent; spacing: 8
-                            // window thumbnail (frozen; live while hovered) — sigil fallback
+                            // window thumbnail (frozen; live while hovered), else the sign of its program
                             Item {
                                 width: 60 - 23 * root.tight; height: 34 - 13 * root.tight; anchors.verticalCenter: parent.verticalCenter
                                 Rectangle {
@@ -619,11 +603,11 @@ PanelWindow {
                                 Binding { target: thumbLoader.item; property: "sel"; value: rowMouse.containsMouse && winRow.now !== null; when: thumbLoader.status === Loader.Ready }
                                 Binding { target: thumbLoader.item; property: "revealed"; value: root.known; when: thumbLoader.status === Loader.Ready }
                                 Binding { target: thumbLoader.item; property: "rectRadius"; value: 5; when: thumbLoader.status === Loader.Ready }
-                                Image {
+                                AppSign {
                                     anchors.centerIn: parent
                                     width: 22 - 8 * root.tight; height: width
                                     visible: winRow.now !== null && !(thumbLoader.item && thumbLoader.item.showing)
-                                    source: Qt.resolvedUrl("../assets/" + root.sigil(winRow.win.cls)); smooth: true; mipmap: true
+                                    app: winRow.win.cls || ""
                                     opacity: winRow.focused ? 1 : 0.7
                                 }
                             }
@@ -663,11 +647,10 @@ PanelWindow {
                     color: Theme.textSecondary; font.family: Theme.fontSans; font.pixelSize: Theme.textXS
                 }
             }
-            Rectangle { width: 160; height: 1; anchors.horizontalCenter: parent.horizontalCenter; color: Theme.tint(Theme.gold, 0.35); visible: !crown.lake && root.winCount > 0 }
             Text { textFormat: Text.PlainText
                 anchors.horizontalCenter: parent.horizontalCenter
                 // the plate is narrow down there, and the line below the clock says it already
-                visible: opacity > 0; opacity: crown.lake ? root.noneP : 1; height: implicitHeight * opacity
+                visible: opacity > 0; opacity: root.noneP; height: implicitHeight * opacity
                 text: { var n = root.winCount; return n>0 ? (n + Config.t(n === 1 ? "workspaces.window_join_hint" : "workspaces.windows_join_hint")) : Config.t("workspaces.activate_hint") }
                 color: Theme.tint(Theme.gold, 0.8); font.family: Theme.fontSans; font.pixelSize: Theme.textXS; font.weight: Font.Bold; font.letterSpacing: 1
             }
@@ -689,10 +672,7 @@ PanelWindow {
                 color: Theme.tint(Theme.indigo, 0.95); border.color: Theme.gold; border.width: 1
                 Row {
                     id: ghostRow; anchors.centerIn: parent; spacing: 6
-                    Image {
-                        width: 19; height: 19; anchors.verticalCenter: parent.verticalCenter; smooth: true; mipmap: true
-                        source: ghost.cls ? Qt.resolvedUrl("../assets/" + root.sigil(ghost.cls)) : ""
-                    }
+                    AppSign { width: 19; height: 19; anchors.verticalCenter: parent.verticalCenter; app: ghost.cls }
                     Text { textFormat: Text.PlainText; text: ghost.cls; color: Theme.moonstone
                         font.family: Theme.fontSans; font.pixelSize: Theme.textXS; anchors.verticalCenter: parent.verticalCenter }
                 }
@@ -708,14 +688,6 @@ PanelWindow {
                 if (Motion.on) dropDust.burst()
             }
         }
-    }
-
-    // eclipse flash — gold ring riding the collapsing rim (close only)
-    EclipseFlash {
-        anchors.centerIn: parent
-        width: 520; height: 520
-        glow: root.eclipseGlow
-        discP: (0.6 + 0.4 * Math.min(1, root.prog * 2)) * root.prog
     }
 
     HintLine {

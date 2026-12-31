@@ -116,7 +116,7 @@ PanelWindow {
 
         Row { id: title
             x: panel.pad; y: 20; spacing: 8
-            Glint { size: 8; seed: 61; anchors.verticalCenter: parent.verticalCenter }
+            Glint { seed: 61; anchors.verticalCenter: parent.verticalCenter }
             Text { id: name; textFormat: Text.PlainText
                 text: Config.t("shortcuts.title")
                 color: Theme.moonstone; font.family: Theme.fontSerif; font.pixelSize: Theme.textPanel; font.weight: Theme.serifTitleWeight

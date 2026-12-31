@@ -19,7 +19,7 @@ QtObject {
         else if (was !== name && name !== "bar") Sounds.change()
         var clocks = CarouselManager.indexOf(name) >= 0, both = clocks && CarouselManager.indexOf(was) >= 0
         if (was === name) { if (late) Motion.clockStory = 0 }                     // called back while it closes
-        else if (both && CarouselManager.lake) { if (late) Motion.clockStory = 0; CarouselManager.across(was, name) }      // its clock stays, or is still there: it goes on (before `active` changes: the open menu closes on that)
+        else if (both && !CarouselManager.reduced) { if (late) Motion.clockStory = 0; CarouselManager.across(was, name) }      // its clock stays, or is still there: it goes on (before `active` changes: the open menu closes on that)
         else if (clocks && !CarouselManager.transitioning && name !== "settings") Motion.pickStory()
         _on = Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : ""; if (name !== "bar") torn = false; active = name
     }
@@ -33,21 +33,17 @@ QtObject {
     signal darkened()                    // a small window that follows another one is on the screen (overlays/Dusk.qml)
     signal call(string name)             // open this menu (the carousel; everybody else uses its own ipc handler)
 
-    // ── shared ambience channels (written by the OPEN modal, read by the backdrop) ──
+    // ── shared ambience channels (written by the OPEN modal, read by the scene behind it) ──
     // pointer-depth parallax: normalized -1..1 offset of the cursor from screen centre.
-    // The open disc drifts its rings a touch opposite the cursor; CosmicBackdropWindow
-    // drifts the nebula further for depth. Driven via `Binding { when: visible }` so
-    // only one surface writes at a time.
+    // The open menu's clock leans a touch opposite the cursor, and MenuBackdrop leans the lake
+    // further for depth. Driven via `Binding { when: visible }` so only one surface writes at a time.
     property real parX: 0
     property real parY: 0
-    // music pulse: smoothed bass amplitude (0..1) from the Console's cava feed —
-    // the shared nebula breathes with it while music plays.
-    property real pulse: 0
     // dawn: bumped by LockScreen on successful unlock — the bar replays its
     // staggered awakening (see Bar.qml wake).
     property int dawn: 0
     // nightfall: the launcher's clock-dial story (0 dusk → 1 cold moon-night), written
-    // through `Binding { when: visible }`; CosmicBackdropWindow turns it into the sky.
+    // through `Binding { when: visible }`; MenuBackdrop turns the light on the lake with it.
     property real nightfall: 0
     // the launcher's drawer stands where the arrow to the next menu is
     property bool rightTaken: false

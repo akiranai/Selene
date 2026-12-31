@@ -1,13 +1,12 @@
 import "."
 import ".."     // DipText
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick
 
-// Carousel side arrows — persistent ◂ ▸ buttons flanking the disc whenever a carousel surface
-// is open, showing the prev/next surface name. Click → CarouselManager.prev()/next(). A Top-of-
-// Overlay surface masked to just the two arrows so the rest stays click-through (the disc's own
-// click-away-to-close still works). Hidden during the transition (the smoke covers it).
+// The arrows beside a menu's clock, with the name of the menu before and after it. Click → CarouselManager.prev()/next(). A window over all
+// menus, masked to just the two arrows so the rest stays click-through (a click beside the clock still closes it). Gone while menus change.
 PanelWindow {
     id: root
     color: "transparent"
@@ -16,6 +15,12 @@ PanelWindow {
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
     WlrLayershell.namespace: "selene:carouselnav"
     exclusiveZone: -1
+    // from outside (keys, scripts, tests)
+    IpcHandler {
+        target: "carousel"
+        function next(): void { CarouselManager.next() }
+        function prev(): void { CarouselManager.prev() }
+    }
     // clicked again while the next menu is still coming: it goes on from there, so they stay where they are for the mouse; and after it
     // at the same spot, although the next menu may have its arrow further out: the lake there would close it
     property bool takes: false               // from their first coming until the menu closes, without a gap: a hand that lies still is not asked again where it is
@@ -47,7 +52,7 @@ PanelWindow {
     property bool fresh: true                // no menu was open: they come last, not over the desktop before the lake and the clock are there
     onCurIdxChanged: {
         if (curIdx < 0) { if (Motion.on && !fresh) leaving.begin(); fresh = true; takes = false; spotEnd.stop(); spot.on = false }      // not at the start of the shell: no menu was open
-        else if (wantShow && heldIdx !== curIdx) { fade.stop(); fade.to = 0; fade.restart(); turnUp.interval = Motion.on ? 160 : 70; turnUp.restart() }      // another menu without a change between them (no animations, the old scene)
+        else if (wantShow && heldIdx !== curIdx) { fade.stop(); fade.to = 0; fade.restart(); turnUp.interval = Motion.on ? 160 : 70; turnUp.restart() }      // another menu without a change between them (no animations)
     }
     onWantShowChanged: {
         fade.stop()
@@ -69,9 +74,9 @@ PanelWindow {
     component Arrow: Item {
         id: arr
         property bool isNext: false
-        property var surf: ({ label: "", a: "gold" })
+        property var surf: ({ label: "", tone: "gold" })
         width: Math.max(120, words.width + 24); height: 90
-        readonly property color tint: Theme.hue(surf.a)
+        readonly property color tint: Theme.hue(surf.tone)
         property bool away: isNext && ModalState.active === "launcher" && ModalState.rightTaken
         property real there: away ? 0 : 1
         Behavior on there { enabled: Motion.on; NumberAnimation { duration: 160; easing.type: Easing.InOutSine } }

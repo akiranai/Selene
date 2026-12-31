@@ -14,7 +14,8 @@ DOWN = HOME / "Downloads"
 PRIVATE = {"clipboardPins", "clipboardPics", "glyphRecents", "calcHistory", "colourHistory", "appUsage", "appFavorites", "weatherPlace", "weatherLat", "weatherLon", "notifRules",
            "wallpaper", "wallpapersByScreen", "liveWallpaperByScreen", "liveWallpaperProps", "wallFavs", "wallHours",
            "wallLast", "wallPart", "effectsExclusions", "brightTrim", "brightPart", "ddcBuses", "paletteFileRoot",
-           "lockChibi", "lockPicture", "discSky", "switcherSky", "lockSky", "discSkyMoonFor", "switcherSkyMoonFor", "lockSkyMoonFor",
+           "lockChibi", "lockPicture", "menuPicture",
+           "discSky", "switcherSky", "lockSky", "discSkyMoonFor", "switcherSkyMoonFor", "lockSkyMoonFor",      # no settings any more, but still in profiles saved before
            "dndUntil", "themedAssetsReady", "assetVersion", "welcomed"}
 MINE = {"clipboardPins", "clipboardPics", "glyphRecents", "calcHistory", "colourHistory", "appUsage", "appFavorites", "wallFavs", "dndUntil", "welcomed", "assetVersion"}
 NAME = r"[^/\n]+"          # as the file is called, also one somebody put there by hand

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """build-engraved-assets.py - the engraved ornament set (assets/ui/engraved/).
 
-Hairline double rules, tick scales, four-point star glints - the launcher dial's language
-carried to every panel.
+Hairline double rules and four-point star glints - the launcher dial's language
+carried to the panels.
 
 Gold pieces are baked as TONE maps (RGB = grey tone, A = coverage). Tone 40 cut
 shadow, 110 deep, 170 gold body, 215 highlight, 255 pale crown. The runtime shader
@@ -23,9 +23,8 @@ OUT = str((Path(_OUT_OVERRIDE) / "ui" / "engraved") if _OUT_OVERRIDE else
           (Path(__file__).resolve().parent.parent / "assets" / "ui" / "engraved"))
 os.makedirs(OUT, exist_ok=True)
 pal = load_palette()
-TAU = 2 * math.pi
 
-T_SHADOW, T_DEEP, T_GOLD, T_HI, T_PALE = 40, 110, 170, 215, 255
+T_SHADOW, T_GOLD, T_HI, T_PALE = 40, 170, 215, 255
 
 
 # ── drawing surface (display units, supersampled) ───────────────────────────
@@ -48,11 +47,6 @@ class Cv:
         self.d.ellipse([X - R, Y - R, X + R, Y + R], fill=self.col(tone, a))
     def poly(self, pts, tone, a=255):
         self.d.polygon([self.P(*p) for p in pts], fill=self.col(tone, a))
-    def arc(self, cx, cy, r, a0, a1, w, tone, a=255):
-        n = max(8, int(abs(a1 - a0) * r))
-        self.line([(cx + r * math.cos(a0 + (a1 - a0) * i / n), cy + r * math.sin(a0 + (a1 - a0) * i / n)) for i in range(n + 1)], w, tone, a)
-    def ring(self, cx, cy, r, w, tone, a=255):
-        self.arc(cx, cy, r, 0, TAU, w, tone, a)
     def finish(self):
         return self.img.resize((int(self.w * self.scale), int(self.h * self.scale)), Image.LANCZOS)
 
@@ -75,7 +69,7 @@ def kite(cv, cx, cy, ang, l_in, l_out, half, tone, a=255):
              (cx + ux * l_out, cy + uy * l_out), (cx - px * half, cy - py * half)], tone, a)
 
 
-def bloom(img, passes=((1.2, 0.55), (3.5, 0.35), (8, 0.18))):
+def bloom(img, passes):
     pm = img.convert("RGBa")
     acc = Image.new("RGBa", img.size, (0, 0, 0, 0))
     for r, g in passes:
@@ -86,60 +80,12 @@ def bloom(img, passes=((1.2, 0.55), (3.5, 0.35), (8, 0.18))):
     return out
 
 
-def rrect_path(x0, y0, x1, y1, r, n=10):
-    """closed rounded-rect polyline (display units)."""
-    pts = []
-    for cx, cy, a0 in ((x1 - r, y0 + r, -math.pi / 2), (x1 - r, y1 - r, 0), (x0 + r, y1 - r, math.pi / 2), (x0 + r, y0 + r, math.pi)):
-        for i in range(n + 1):
-            a = a0 + (math.pi / 2) * i / n
-            pts.append((cx + r * math.cos(a), cy + r * math.sin(a)))
-    pts.append(pts[0])
-    return pts
-
-
 def save(img, name):
     img.save(os.path.join(OUT, name + ".png"))
     return img
 
 
-# ── 1. panel frame nine-patch (1x) ──────────────────────────────────────────
-# source 132x132: margin 6 outside the panel edge (for bloom + finials),
-# panel radius 14, corner regions 46 (= border), edge tile 40 with 5 notches.
-PF_M, PF_R, PF_B, PF_T = 6, 14, 46, 40
-def panel_frame(PF_R=PF_R):
-    S = PF_B * 2 + PF_T
-    cv = Cv(S, S, 1, 8)
-    e0, e1 = PF_M + 0.5, S - PF_M - 0.5           # outer rule centre
-    i0, i1 = PF_M + 5.5, S - PF_M - 5.5           # inner hairline
-    # tick notches between the rules, on the edge tiles only
-    for side in range(4):
-        for j in range(5):
-            t = PF_B + 4 + 8 * j
-            L = 3.4 if j == 2 else 1.8
-            w = 0.7 if j == 2 else 0.5
-            a = 220 if j == 2 else 150
-            if side == 0: hair(cv, [(t, e0 + 0.8), (t, e0 + 0.8 + L)], w, a)
-            if side == 1: hair(cv, [(t, e1 - 0.8), (t, e1 - 0.8 - L)], w, a)
-            if side == 2: hair(cv, [(e0 + 0.8, t), (e0 + 0.8 + L, t)], w, a)
-            if side == 3: hair(cv, [(e1 - 0.8, t), (e1 - 0.8 - L, t)], w, a)
-    hair(cv, rrect_path(i0, i0, i1, i1, PF_R - 5), 0.45, 150)
-    engraved(cv, rrect_path(e0, e0, e1, e1, PF_R), 1.05)
-    # corner furniture: diagonal kite finial outside, pearl on the inner rule,
-    # and an inner L-bracket with terminal pearls (instrument-plate look)
-    for (cx, cy, sx, sy) in ((e0, e0, 1, 1), (e1, e0, -1, 1), (e0, e1, 1, -1), (e1, e1, -1, -1)):
-        # point on the outer rule's corner arc at 45°
-        ox = cx + sx * (PF_R - PF_R / math.sqrt(2)); oy = cy + sy * (PF_R - PF_R / math.sqrt(2))
-        ang = math.atan2(-sy, -sx)
-        ix = cx + sx * 5 + sx * (PF_R - 5 - (PF_R - 5) / math.sqrt(2)); iy = cy + sy * 5 + sy * (PF_R - 5 - (PF_R - 5) / math.sqrt(2))
-        cv.dot(ix, iy, 0.9, T_PALE)
-        bx, by = cx + sx * 11, cy + sy * 11
-        hair(cv, [(bx + sx * 16, by), (bx, by), (bx, by + sy * 16)], 0.5, 170)
-        cv.dot(bx + sx * 16, by, 0.7, T_HI); cv.dot(bx, by + sy * 16, 0.7, T_HI)
-        cv.dot(bx, by, 0.55, T_PALE)
-    return save(bloom(cv.finish()), f"panel-frame-{PF_R}")
-
-
-# ── 2. star glint (colour, 2x) ──────────────────────────────────────────────
+# ── 1. star glint (colour, 2x) ──────────────────────────────────────────────
 def glint_piece(size, name):
     S = size
     im = Image.new("RGBA", (S * 16, S * 16), (0, 0, 0, 0))
@@ -166,7 +112,7 @@ def glint_piece(size, name):
     return save(out, name)
 
 
-# ── 3. title cartouche (1x horizontal nine-patch 120x34, borders 44) ────────
+# ── 2. title cartouche (1x horizontal nine-patch 120x34, borders 44) ────────
 def cartouche():
     W, H = 120, 40
     cv = Cv(W, H, 1, 8)
@@ -183,7 +129,6 @@ def cartouche():
 
 
 if __name__ == "__main__":
-    for r in (10, 12, 18): panel_frame(r)          # match the host panel's corner radius
     cartouche()
-    glint_piece(12, "glint-12"); glint_piece(8, "glint-8")
+    glint_piece(8, "glint-8")
     print("pieces ok")

@@ -23,7 +23,6 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: TrayMenuState.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     WlrLayershell.namespace: "selene:traymenu"
-    BackgroundEffect.blurRegion: Region { item: !card.painted && card.p > 0.02 ? card : null; radius: Theme.radiusCard }
 
     // the keyboard goes back to the window that had it; a click on another icon of the bar belongs to the menu too
     HyprlandFocusGrab { windows: [root].concat(PopoverManager.bars); active: card.shown; onCleared: TrayMenuState.close() }

@@ -41,20 +41,13 @@ PanelWindow {
     readonly property real calm: turn.side ? 1 : turn.light                          // of the words that stay when only the step changes
 
     property real prog: 0
-    property real eclipseGlow: 0
     NumberAnimation { id: openAnim; target: root; property: "prog"; to: 1; duration: Motion.summonDur + Motion.beat * 4; easing.type: Motion.easeOpen }
     SequentialAnimation { id: closeAnim
-        ParallelAnimation {
-            NumberAnimation { target: root; property: "prog"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: Motion.easeEclipse }
-            SequentialAnimation {
-                NumberAnimation { target: root; property: "eclipseGlow"; to: Motion.shutTo ? 0 : 1; duration: Math.round(Motion.shutDur * 0.45); easing.type: Easing.OutCubic }
-                NumberAnimation { target: root; property: "eclipseGlow"; to: 0; duration: Math.round(Motion.shutDur * 0.55); easing.type: Easing.InCubic }
-            }
-        }
+        NumberAnimation { target: root; property: "prog"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: Motion.easeEclipse }
         PauseAnimation { duration: Motion.tail }
         ScriptAction { script: { root.visible = false; root.prog = 0 } } }
     function open() {
-        closeAnim.stop(); eclipseGlow = 0; ptr.reset()
+        closeAnim.stop(); ptr.reset()
         if (!visible) { page = 0; shown = 0; at = -1; lit = Config.activePalette; look.running = true; mons.running = true; Motion.pickStory() }
         ModalState.requestOpen("welcome"); visible = true; openAnim.restart(); keys.forceActiveFocus()
     }
@@ -80,7 +73,7 @@ PanelWindow {
         stdout: StdioCollector { onStreamFinished: {
             var ls = text.split("\n")
             root.locales = ["fr"].concat(ls.filter(function(l) { return l[0] === "L" && l !== "Lfr" }).map(function(l) { return l.slice(1) }))
-            root.pictures = root.nine(WallpaperState.paintedOnes.concat([Quickshell.shellPath("assets/wallpaper-deep-void.png")], ls.filter(function(l) { return l[0] === "P" }).map(function(l) { return WallpaperState.dir + l.slice(1) })),
+            root.pictures = root.nine(WallpaperState.paintedOnes.concat(ls.filter(function(l) { return l[0] === "P" }).map(function(l) { return WallpaperState.dir + l.slice(1) })),
                                       function(p) { return p === root.worn })
         } }
     }
@@ -207,7 +200,7 @@ PanelWindow {
 
         DiscVeil {
             id: veil; menu: "welcome"; shown: root.visible; prog: root.prog; closing: closeAnim.running
-            zoom: crown.lake ? Theme.discScale("power", root.height) : Theme.menuScale("power") * 1.2 * Math.min(1, root.height / 900)
+            zoom: Theme.discScale("power", root.height)
             DiscCrown { id: crown; host: veil; plate: root.far; choice: root.seatAt(root.page) }
         Item {
             id: scaleWrap
@@ -235,16 +228,6 @@ PanelWindow {
                 opacity: root.prog
                 transform: Translate { x: Dial.leanX; y: Dial.leanY }
 
-                // ── the nebula's disc ──
-                Rectangle { visible: !crown.lake; anchors.centerIn: parent; width: 516; height: 516; radius: 258; color: Theme.tint(Theme.void_, 0.55); border.color: Theme.tint(Theme.gold, 0.78); border.width: decor.frameUrl === "" ? 1 : 0 }
-                DiscDecor { id: decor; visible: !crown.lake }
-                Item {
-                    anchors.centerIn: parent; width: 516; height: 516; visible: !crown.lake
-                    RotationAnimation on rotation { running: root.visible && !crown.lake && Motion.on; loops: Animation.Infinite; from: 0; to: 360; duration: 90000 }
-                    Repeater { model: 72
-                        Rectangle { required property int index; width: 1; height: index % 6 === 0 ? 7 : 3; x: 257.5; color: Theme.tint(Theme.gold, index % 6 === 0 ? 0.5 : 0.25); transform: Rotation { origin.x: 0.5; origin.y: 258; angle: index * 5 } } }
-                }
-
                 // ── the four steps ──
                 Repeater {
                     model: root.steps.length
@@ -258,13 +241,7 @@ PanelWindow {
                         x: 260 + Math.sin(a) * 199 * (0.85 + 0.15 * op) - 42; y: 260 - Math.cos(a) * 199 * (0.85 + 0.15 * op) - 42
                         opacity: op; scale: (0.8 + 0.2 * op) * (here ? 1 : over.lift)
                         HoverHalo { hovered: over.hovered && !seat.here; tint: Theme.crystal; pad: -8; strength: 0.22 }
-                        HouseMoon { visible: crown.lake; anchors.centerIn: parent; radius: 26; chosen: seat.here; outward: root.seatAt(seat.index); unit: veil.zoom; glyph: root.steps[seat.index].cp }
-                        Rectangle {
-                            visible: !crown.lake; anchors.centerIn: parent; width: 48; height: 48; radius: 24
-                            color: seat.here ? Theme.tint(Theme.gold, 0.22) : Theme.tint(Theme.indigo, 0.9)
-                            border.width: seat.here ? 2 : 1; border.color: seat.here ? Theme.gold : Theme.tint(Theme.crystal, 0.5)
-                            Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: root.steps[seat.index].cp; font.family: "Material Symbols Outlined"; font.pixelSize: 22; color: seat.index <= root.page ? Theme.gold : Theme.crystal }
-                        }
+                        HouseMoon { anchors.centerIn: parent; radius: 26; chosen: seat.here; outward: root.seatAt(seat.index); unit: veil.zoom; glyph: root.steps[seat.index].cp }
                         HoverLift { id: over; liftTo: 1.04; fillAlpha: 0; rimAlpha: 0 }
                         MouseArea { anchors.centerIn: parent; width: 54; height: 54; cursorShape: Qt.PointingHandCursor; onClicked: root.turnTo(seat.index) }
                     }
@@ -355,7 +332,6 @@ PanelWindow {
                 }
             }
 
-            EclipseFlash { anchors.centerIn: parent; width: 520; height: 520; glow: root.eclipseGlow; discP: (0.6 + 0.4 * Math.min(1, root.prog * 2)) * root.prog; minD: 96 }
             HintLine { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height / 2 + 320; text: Config.t("welcome.hint"); opacity: root.prog * veil.clear(180) * root.calm }
         } }
     }

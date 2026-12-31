@@ -28,7 +28,6 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: wanted ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     WlrLayershell.namespace: "selene:popover"
-    BackgroundEffect.blurRegion: Region { item: !card.painted && card.p > 0.02 ? card : null; radius: Theme.radiusCard }
 
     // for keys, scripts and tests: no icon, so it stands in the middle
     IpcHandler {

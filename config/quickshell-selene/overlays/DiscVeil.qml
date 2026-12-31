@@ -21,7 +21,7 @@ Item {
     property real things: 1                  // how much of the things is seen
     property real dial: 1                    // and of the clock
     readonly property bool fading: things > 0.001 && things < 0.999
-    readonly property real tilt: CarouselManager.lake ? _from + (_to - _from) * CarouselManager.eased : CarouselManager.tiltFor(menu)      // degrees
+    readonly property real tilt: CarouselManager.reduced ? 0 : _from + (_to - _from) * CarouselManager.eased      // degrees
     property real _from: 0
     property real _to: 0
     property bool going: false
@@ -75,7 +75,7 @@ Item {
         NumberAnimation { target: veil; properties: "_from,_to"; to: 0; duration: veil.dur * 0.40; easing.type: Easing.InOutSine }
     }
     // without animations: its things go at once, its clock stays until the next window has drawn the same one (Motion.shutDur)
-    onClosingChanged: if (closing && !Motion.on && Config.menuScene !== "nebula" && ModalState.active !== "") things = 0
+    onClosingChanged: if (closing && !Motion.on && ModalState.active !== "") things = 0
     // the words above the clock (0) and below it (180) wait until the little moon has walked past them
     function clear(at) {
         if (!Dial.on || !shown) return 1

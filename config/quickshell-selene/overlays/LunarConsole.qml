@@ -1,14 +1,13 @@
 import "."
-import ".."   // shell-root module — resolves HoverHalo / EclipseFlash from any subdir
+import ".."   // shell-root module — resolves HoverHalo from any subdir
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
 import QtQuick
-import QtQuick.Shapes
 
 // Lunar Console — L'Orrery. A centered radial instrument: moon at the
-// centre, four concentric rings (status pips · toggles · slider arcs · power), an outer
-// gold rim, a media comet orbiting by track-progress, and an aura halo when media plays.
+// centre, rings round it (status pips · toggles · slider arcs · power), a media comet
+// orbiting by track-progress, and an aura halo when media plays.
 // Implemented: cava amplitude-reactive aura, album-art colour sampling (tints the aura), full
 // keyboard ring navigation (Tab/←→/↵), beat-flare + particle trails (Config.consoleParticles).
 PanelWindow {
@@ -33,14 +32,13 @@ PanelWindow {
         }
     }
     // close any status popover when we open (mutual exclusion)
-    function open()   { closeAnim.stop(); links.opacity = words.opacity = 1; focusRing = -1; focusItem = 0; activeCtrl = null; eclipseGlow = 0; LunarConsoleState.requestRefresh(); PopoverManager.close(); ModalState.requestOpen("console"); if (CarouselManager.styled) { discScale = 1; prog = 1 }; visible = true; openAnim.restart(); focusSink.forceActiveFocus() }
+    function open()   { closeAnim.stop(); links.opacity = words.opacity = 1; focusRing = -1; focusItem = 0; activeCtrl = null; LunarConsoleState.requestRefresh(); PopoverManager.close(); ModalState.requestOpen("console"); if (CarouselManager.styled) { discScale = 1; prog = 1 }; visible = true; openAnim.restart(); focusSink.forceActiveFocus() }
     function close()  { if (closeAnim.running) return; openAnim.stop(); ModalState.released("console"); closeAnim.start() }
     function toggle() { (visible && !closeAnim.running) ? close() : open() }   // mid-eclipse counts as closed
 
     property real discScale: 0.0
     property real prog: 0.0          // linear reveal clock — staggers the ring rises
     readonly property real last: Math.max(0, 2 * discScale - 1)      // what lies below the clock comes when the clock is there, and goes first
-    property real eclipseGlow: 0.0   // gold rim flash while the disc collapses into the moon
     ParallelAnimation {
         id: openAnim
         NumberAnimation { target: root; property: "discScale"; to: 1.0; duration: Motion.summonDur + Motion.beat * 4; easing.type: Motion.easeOpen }
@@ -51,37 +49,16 @@ PanelWindow {
         ParallelAnimation {
             NumberAnimation { target: root; property: "discScale"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: Motion.easeEclipse }
             NumberAnimation { target: root; property: "prog"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: CarouselManager.styled ? Easing.InExpo : Easing.InCubic }
-            SequentialAnimation {
-                NumberAnimation { target: root; property: "eclipseGlow"; to: Motion.shutTo ? 0 : 1.0; duration: Math.round(Motion.shutDur * 0.45); easing.type: Easing.OutCubic }
-                NumberAnimation { target: root; property: "eclipseGlow"; to: 0.0; duration: Math.round(Motion.shutDur * 0.55); easing.type: Easing.InCubic }
-            }
         }
         PauseAnimation { duration: Motion.tail }
         ScriptAction { script: { root.visible = false; root.prog = 0; root.discScale = 0 } }
     }
 
-    // ── shared ambience: pointer parallax + music pulse (read by CosmicBackdropWindow) ──
+    // ── shared ambience: pointer parallax (read by MenuBackdrop) ──
     readonly property real parNX: parHover.hovered ? (parHover.point.position.x / width - 0.5) * 2 : 0
     readonly property real parNY: parHover.hovered ? (parHover.point.position.y / height - 0.5) * 2 : 0
     Binding { target: ModalState; property: "parX"; value: root.parNX; when: root.visible && Motion.on }
     Binding { target: ModalState; property: "parY"; value: root.parNY; when: root.visible && Motion.on }
-    property real pulseSm: 0
-    // dt-correct EMA at up to Config.animFps (was a 90 ms Timer — visibly steppy);
-    // same smoothing time-constant. NOTE: the 60 ms beat-detection Timer below stays
-    // a Timer on purpose — it's a detector whose thresholds are tuned to that cadence.
-    FrameAnimation {
-        running: root.visible && root.playing && Motion.on
-        property real acc: 0
-        onRunningChanged: acc = 0
-        onTriggered: {
-            acc += frameTime * 1000
-            if (acc + 0.5 < 1000 / Math.max(24, Config.animFps)) return
-            var a = 1 - Math.pow(0.72, Math.min(acc, 200) / 90)
-            root.pulseSm = root.pulseSm * (1 - a) + root.avgAmp * a
-            acc = 0
-        }
-    }
-    Binding { target: ModalState; property: "pulse"; value: root.playing ? root.pulseSm : 0; when: root.visible }
 
     readonly property var player: LunarConsoleState.player
     readonly property bool playing: player && player.isPlaying
@@ -191,6 +168,7 @@ PanelWindow {
     }
 
     // ── beat detection: bass spike over a slow running average → drives the beat-flare ──
+    // a Timer on purpose: the detector's thresholds are tuned to this 60 ms cadence
     property real bassAvg: 0
     property int  beatPulse: 0            // increments on each detected beat
     Timer {
@@ -321,7 +299,7 @@ PanelWindow {
         id: orrery
         anchors.centerIn: parent
         width: 520; height: 520
-        scale: crown.lake ? (0.94 + root.discScale * 0.06) * Motion.grow(root.discScale, closeAnim.running) : root.discScale
+        scale: (0.94 + root.discScale * 0.06) * Motion.grow(root.discScale, closeAnim.running)
 
         // the control lines are blossoming twigs. They lie under everything else, so no petal covers a word or a button
         property int nearArc: -1
@@ -331,12 +309,12 @@ PanelWindow {
             return -1
         }
         HoverHandler {
-            enabled: crown.lake && veil.things > 0.99      // not while they turn in, past a pointer that rests
+            enabled: veil.things > 0.99      // not while they turn in, past a pointer that rests
             onPointChanged: orrery.nearArc = hovered ? orrery.arcAt(point.position.x, point.position.y) : -1
             onHoveredChanged: if (!hovered) orrery.nearArc = -1
         }
         Repeater {
-            model: crown.lake ? root.ctrlArcs : []
+            model: root.ctrlArcs
             TwigLine {
                 required property int index
                 required property var modelData
@@ -372,8 +350,8 @@ PanelWindow {
         // pointer-depth parallax: rings drift a touch opposite the cursor
         transform: [
             Translate { x: Dial.leanX; y: Dial.leanY },
-            // while menus change the things turn one hour (without the lake the whole disc tilts like a page)
-            Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: CarouselManager.lake ? 0 : 1; z: CarouselManager.lake ? 1 : 0 } angle: veil.tilt }
+            // while menus change the things turn one hour
+            Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: 0; z: 1 } angle: veil.tilt }
         ]
 
         // faint orbital ring guides + slider-arc underlays — baked as one
@@ -394,11 +372,6 @@ PanelWindow {
         Item {
             anchors.fill: parent
             visible: root.player !== null && Config.consoleCava
-            // faint base ring so the rim still reads when amplitude is low (the painted clock has a rim of its own)
-            Rectangle {
-                visible: !crown.lake; anchors.centerIn: parent; width: 524; height: 524; radius: 262
-                color: "transparent"; border.color: Qt.rgba(root.artAccent.r, root.artAccent.g, root.artAccent.b, 0.12); border.width: 8
-            }
             Repeater {
                 model: LunarConsoleState.cavaBands
                 Item {
@@ -406,13 +379,13 @@ PanelWindow {
                     rotation: index * (360 / LunarConsoleState.cavaBands)
                     property real amp: (LunarConsoleState.spectrum && index < LunarConsoleState.spectrum.length) ? LunarConsoleState.spectrum[index] : 0
                     readonly property real up: Math.cos(rotation * Math.PI / 180)          // 1 = the top of the clock, -1 = its foot
-                    readonly property real room: crown.lake ? Math.min(42, (up > 0 ? 294 : 279) / Math.max(0.2, Math.abs(up)) - 274) : 52      // the date above and the song below stay free
+                    readonly property real room: Math.min(42, (up > 0 ? 294 : 279) / Math.max(0.2, Math.abs(up)) - 274)      // the date above and the song below stay free
                     Rectangle {
                         width: 3; radius: 1.5
                         height: 3 + parent.amp * parent.room
                         x: -width / 2
-                        y: -((crown.lake ? 271 : 260) + height)            // from the rim outward; on the lake from outside its moon faces
-                        opacity: crown.lake ? Math.min(1, (height - 3) / parent.room * 14) : 1      // silence draws nothing; they sink back, they do not go out at once
+                        y: -(271 + height)            // outward, from outside the moon faces of the rim
+                        opacity: Math.min(1, (height - 3) / parent.room * 14)      // silence draws nothing; they sink back, they do not go out at once
                         antialiasing: true
                         gradient: Gradient {
                             GradientStop { position: 0; color: Qt.rgba(root.artAccent.r, root.artAccent.g, root.artAccent.b, 0.0) }
@@ -424,37 +397,8 @@ PanelWindow {
             }
         }
 
-        // decor pack ornaments (rune ring / frame) — rim hides when a frame PNG is active
-        DiscDecor { id: decor; visible: !crown.lake; opacity: orrery.riseP(5) }
         // opening surge — a gold flare laps the rim as the disc summons (card-life)
         DiscSurge { anchors.centerIn: parent; width: 520; height: 520; trigger: root.visible; z: 60 }
-        // ── outer rim + rotating degree ticks — last ring to rise ──
-        Rectangle {
-            visible: !crown.lake && decor.frameUrl === ""
-            anchors.centerIn: parent
-            width: 516; height: 516; radius: 258
-            color: "transparent"
-            border.color: Theme.tint(Theme.gold, 0.78); border.width: 1
-            opacity: orrery.riseP(5)
-            scale: 0.92 + 0.08 * orrery.riseP(5)
-        }
-        Item {
-            anchors.centerIn: parent; width: 516; height: 516
-            opacity: orrery.riseP(5)
-            visible: !crown.lake
-            RotationAnimation on rotation { running: root.visible && Motion.on; loops: Animation.Infinite; from: 0; to: 360; duration: 60000 }
-            Repeater {
-                model: 72
-                Rectangle {
-                    width: 1; height: index % 6 === 0 ? 6 : 3
-                    color: Theme.tint(Theme.gold, index % 6 === 0 ? 0.5 : 0.25)
-                    x: 258 - width / 2; y: 0
-                    transformOrigin: Item.Center
-                    transform: [ Translate { y: 0 }, Rotation { origin.x: 0.5; origin.y: 258; angle: index * 5 } ]
-                }
-            }
-        }
-
         // cava-reactive aura — soft halo behind the moon that swells with audio amplitude
         Rectangle {
             visible: LunarConsoleState.cavaActive && root.avgAmp > 0.01
@@ -626,37 +570,27 @@ PanelWindow {
                 HoverHalo { hovered: tog.hov; pressed: tma.pressed; tint: Theme.hue(tog.modelData.accent) }
                 // keyboard focus = selection bloom (no boxy border)
                 GlowBloom { active: tog.kfocus; tint: Theme.hue(tog.modelData.accent); pad: 14; boost: 1.6 }
-                // on the lake the glass covers that bloom: a gold ring round the seat (for the keys: seatMark, below)
-                Rectangle { visible: crown.lake; z: 3; anchors.centerIn: parent; width: 47; height: 47; radius: 23.5; antialiasing: true; color: "transparent"; border.color: Theme.gold; border.width: 2; opacity: tog.hov && !tog.kfocus ? 0.5 : 0
+                // the glass covers that bloom: a gold ring round the seat (for the keys: seatMark, below)
+                Rectangle { z: 3; anchors.centerIn: parent; width: 47; height: 47; radius: 23.5; antialiasing: true; color: "transparent"; border.color: Theme.gold; border.width: 2; opacity: tog.hov && !tog.kfocus ? 0.5 : 0
                             Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 140 } } }
 
-                Rectangle {
-                    anchors.fill: parent; radius: 16
-                    color: crown.lake ? "transparent" : parent.on ? Theme.hue(modelData.accent) : Theme.tint(Theme.indigo, 0.95)
-                    border.color: Theme.hue(modelData.accent); border.width: parent.on || crown.lake ? 0 : 1
+                Item {
+                    anchors.fill: parent
                     HouseMoon {
-                        visible: crown.lake; anchors.centerIn: parent; radius: 19; chosen: tog.on; outward: tog.modelData.deg
+                        anchors.centerIn: parent; radius: 19; chosen: tog.on; outward: tog.modelData.deg
                         glyph: String.fromCharCode(tog.modelData.cp); glyphFill: tog.on ? 1 : 0; unit: scaleWrap.scale
                         ink: tog.on ? Qt.lighter(Theme.hue(tog.modelData.accent), 1.25) : defaultInk; accent: Theme.tint(Theme.hue(tog.modelData.accent), tog.on ? 1 : 0.0)
                     }
                     opacity: parent.avail ? 1 : 0.45
-                    Behavior on color { enabled: Motion.on; ColorAnimation { duration: 140 } }
-                    Text { textFormat: Text.PlainText
-                        anchors.centerIn: parent; visible: !crown.lake
-                        text: String.fromCharCode(modelData.cp)
-                        font.family: "Material Symbols Outlined"; font.pixelSize: 16
-                        font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 20 })
-                        color: parent.parent.on ? Theme.void_ : Theme.hue(modelData.accent)
-                    }
                 }
-                // persistent caption (below the tile) — brightens on hover/focus
+                // persistent caption (below the tile)
                 Text { textFormat: Text.PlainText
                     text: modelData.key === "wake" && LunarConsoleState.keepAwakeText ? LunarConsoleState.keepAwakeText : modelData.key === "dnd" && LunarConsoleState.dndWhy ? LunarConsoleState.dndWhy : modelData.label
                     WordPlate {}
-                    color: (tog.hov || tog.kfocus || crown.lake) ? Theme.moonstone : Theme.textSecondary
+                    color: Theme.moonstone
                     font.family: Theme.fontSans; font.pixelSize: Theme.textXS
                     anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.top: parent.bottom; anchors.topMargin: crown.lake ? 7 : 3
+                    anchors.top: parent.bottom; anchors.topMargin: 7
                     Behavior on color { enabled: Motion.on; ColorAnimation { duration: 140 } }
                 }
                 MouseArea {
@@ -697,13 +631,13 @@ PanelWindow {
             function point() { if (!here) return; seatGlide.enabled = Motion.on && lit > 0.05; a += ((goal - a) % 360 + 540) % 360 - 180 }
             onGoalChanged: point()
             onHereChanged: point()
-            visible: crown.lake; width: 49; height: 49; radius: 24.5; antialiasing: true; color: "transparent"; border.color: Theme.gold; border.width: 2
+            width: 49; height: 49; radius: 24.5; antialiasing: true; color: "transparent"; border.color: Theme.gold; border.width: 2
             opacity: lit * orrery.riseP(2)
             x: orrery.px(orrery.rr(138, 2), a) - width / 2; y: orrery.py(orrery.rr(138, 2), a) - width / 2
         }
 
         // ── Anneau 3 · slider arcs (r=200) ──
-        // Volume (top), Brightness (right), Mic (left). PathAngleArc: 0°=3 o'clock, CW+.
+        // Volume (top), Brightness (right), Mic (left). Angles: 0°=3 o'clock, CW+.
         Repeater {
             model: root.ctrlArcs
             Item {
@@ -712,46 +646,24 @@ PanelWindow {
                 required property var modelData
                 anchors.fill: parent
                 opacity: orrery.riseP(3)
-                scale: crown.lake ? 1 : 0.94 + 0.06 * orrery.riseP(3)
                 property real value: modelData.get()
-                // smooth the arc sweep + knob ride on every tweak (keys/wheel/drag)
+                // the number runs on every tweak (keys/wheel/drag)
                 Behavior on value { enabled: Motion.on; NumberAnimation { duration: 80; easing.type: Easing.OutCubic } }
-                property bool kfocus: root.focusRing === 1 && root.focusItem === index
                 readonly property bool known: modelData.known()
                 readonly property bool mute: modelData.mute()
                 readonly property real startA: modelData.start   // degrees, 0=3o'clock CW
                 readonly property real span: 100   // 100° arcs with ~20° gaps so neighbours don't touch
-                readonly property real knobAng: startA + span * Math.max(0, Math.min(1, value))
 
-                // without the lake: a plain line (the track under it is baked into console-guides.png) and a knob. On the lake it is a twig, see above
-                Loader { anchors.fill: parent; active: !crown.lake; sourceComponent: Item {
-                    Shape {
-                        anchors.fill: parent; antialiasing: true; preferredRendererType: Shape.CurveRenderer
-                        ShapePath {
-                            strokeColor: !arc.known ? "transparent" : arc.mute ? Theme.tint(Theme.mist, 0.5) : Theme.hue(arc.modelData.accent); strokeWidth: 4; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                            PathAngleArc { centerX: 260; centerY: 260; radiusX: 200; radiusY: 200; startAngle: arc.startA; sweepAngle: arc.span * Math.max(0, Math.min(1, arc.value)) }
-                        }
-                    }
-                    Rectangle {
-                        visible: arc.known || arc.kfocus
-                        width: 12; height: 12; radius: 6; color: Theme.gold; border.color: Theme.moonstone; border.width: 1
-                        x: 260 + 200 * Math.cos(arc.knobAng * Math.PI/180) - 6
-                        y: 260 + 200 * Math.sin(arc.knobAng * Math.PI/180) - 6
-                        scale: arc.kfocus ? 1.6 : 1.0
-                        Behavior on scale { enabled: Motion.on; NumberAnimation { duration: 140 } }
-                        GlowBloom { active: arc.kfocus; tint: Theme.gold; pad: 7; boost: 1.4 }
-                    }
-                } }
                 WordPlate { parent: arcWords.parent; z: 0; anchors.centerIn: arcWords; width: arcWords.width + 12; height: arcWords.height + 4; radius: 14 }
                 // name + value label inside the arc at mid-angle: outside it is the gold ring
                 Grid {
                     id: arcWords
-                    columns: crown.lake ? 2 : 1; columnSpacing: 7; horizontalItemAlignment: Grid.AlignHCenter; verticalItemAlignment: Grid.AlignVCenter      // on the lake one line, it has to fit between two seats
+                    columns: 2; columnSpacing: 7; horizontalItemAlignment: Grid.AlignHCenter; verticalItemAlignment: Grid.AlignVCenter      // one line, it has to fit between two seats
                     property real mid: arc.startA + arc.span/2
                     spacing: 0
                     readonly property real side: Math.abs(Math.cos(mid * Math.PI/180))      // 0 at the top, near 1 for the two at the sides
-                    x: 260 + 162 * Math.cos(mid * Math.PI/180) - width/2 - (crown.lake ? 22 * Math.cos(mid * Math.PI/180) : 0)
-                    y: 260 + 178 * Math.sin(mid * Math.PI/180) - height/2 - (crown.lake ? 31 : 14) * side
+                    x: 260 + 162 * Math.cos(mid * Math.PI/180) - width/2 - 22 * Math.cos(mid * Math.PI/180)
+                    y: 260 + 178 * Math.sin(mid * Math.PI/180) - height/2 - 31 * side
                     // glyph + name — the Material codepoint needs its own font run
                     // (in fontSans it renders as a wrong fallback letter)
                     Row {
@@ -770,7 +682,7 @@ PanelWindow {
                         }
                     }
                     Text { textFormat: Text.PlainText
-                        text: arc.known ? Math.round(arc.value * 100) + "%" : "—"; width: crown.lake ? Math.max(implicitWidth, two.advanceWidth) : implicitWidth
+                        text: arc.known ? Math.round(arc.value * 100) + "%" : "—"; width: Math.max(implicitWidth, two.advanceWidth)
                         color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(11); font.features: ({ "tnum": 1 })
                         TextMetrics { id: two; text: "88%"; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(11); font.features: ({ "tnum": 1 }) }
                     }
@@ -813,7 +725,7 @@ PanelWindow {
         // ── media comet: goes once round the clock while the song plays, from the top ──
         Item {
             id: comet
-            readonly property real orbitR: crown.lake ? 217 : 168      // between the sliders and the rim: free of seats and words
+            readonly property real orbitR: 217      // between the sliders and the rim: free of seats and words
             anchors.fill: parent
             readonly property bool has: root.player !== null && root.player.lengthSupported && root.player.length > 0      // a live stream has none: what is told as its length is the place
             property real here: has ? 1 : 0
@@ -857,7 +769,7 @@ PanelWindow {
             // refresh progress
             Timer { interval: 1000; running: root.visible && root.player !== null; repeat: true; triggeredOnStart: true; onTriggered: comet.refresh() }
         }
-        // ── Anneau 4 · power sceptre (NW/NE/SE/SW): on the rim; on the lake outside the clock, each in the place of one of its four corner stars ──
+        // ── Anneau 4 · power sceptre (NW/NE/SE/SW): outside the clock, each in the place of one of its four corner stars ──
         Repeater {
             model: root.powerModel
             Item {
@@ -865,55 +777,33 @@ PanelWindow {
                 required property int index
                 required property var modelData
                 width: 22; height: 22
-                x: orrery.px(orrery.rr(crown.lake ? 288 : 245, 4), modelData.deg) - 11
-                y: orrery.py(orrery.rr(crown.lake ? 288 : 245, 4), modelData.deg) - 11
+                x: orrery.px(orrery.rr(288, 4), modelData.deg) - 11
+                y: orrery.py(orrery.rr(288, 4), modelData.deg) - 11
                 opacity: orrery.riseP(4)
                 property bool hov: ph.hovered
                 property bool kfocus: root.focusRing === 2 && root.focusItem === index
                 scale: (hov || kfocus) ? 1.04 : 1.0
                 Behavior on scale { enabled: Motion.on; NumberAnimation { duration: 140 } }
-                HoverHandler { id: ph; margin: crown.lake ? 6 : 0 }
+                HoverHandler { id: ph; margin: 6 }
                 HoverHalo { hovered: orb.hov; pressed: oma.pressed; tint: Theme.hue(orb.modelData.accent); pad: 5 }
                 // keyboard focus = selection bloom, matching the toggle ring
                 GlowBloom { active: orb.kfocus; tint: Theme.hue(orb.modelData.accent); pad: 10; boost: 1.6 }
                 HouseMoon {
-                    visible: crown.lake; anchors.centerIn: parent; radius: 16; sel: orb.kfocus ? 1 : orb.hov ? 0.6 : 0; outward: orb.modelData.deg; unit: scaleWrap.scale
+                    anchors.centerIn: parent; radius: 16; sel: orb.kfocus ? 1 : orb.hov ? 0.6 : 0; outward: orb.modelData.deg; unit: scaleWrap.scale
                     glyph: String.fromCharCode(orb.modelData.cp); accent: Theme.tint(Theme.hue(orb.modelData.accent), 0.55)
-                }
-                Rectangle {
-                    visible: !crown.lake; anchors.fill: parent; radius: 11
-                    color: Theme.tint(Theme.indigo, 0.9)
-                    border.color: Theme.hue(modelData.accent); border.width: (parent.hov || parent.kfocus) ? 1.6 : 1
-                    Text { textFormat: Text.PlainText
-                        anchors.centerIn: parent
-                        text: String.fromCharCode(modelData.cp)
-                        font.family: "Material Symbols Outlined"; font.pixelSize: 12
-                        font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 20 })
-                        color: Theme.hue(modelData.accent)
-                    }
                 }
                 // its name, on the side away from the clock
                 Text { textFormat: Text.PlainText
-                    visible: crown.lake       // in the nebula these seats stand on the gold ring: no place for words
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: Math.cos(orb.modelData.deg * Math.PI / 180) > 0 ? -height - 12 : parent.height + 12
                     text: orb.modelData.label; WordPlate {}
                     color: Theme.moonstone
                     font.family: Theme.fontSans; font.pixelSize: Theme.textXS
                 }
-                MouseArea { id: oma; anchors.fill: parent; anchors.margins: crown.lake ? -6 : 0; cursorShape: Qt.PointingHandCursor; onClicked: root.leave(orb.modelData) }
+                MouseArea { id: oma; anchors.fill: parent; anchors.margins: -6; cursorShape: Qt.PointingHandCursor; onClicked: root.leave(orb.modelData) }
             }
         }
 
-    }
-
-    // eclipse flash — gold ring riding the collapsing rim as the disc closes
-    EclipseFlash {
-        anchors.centerIn: parent
-        width: 520; height: 520
-        z: 80
-        glow: root.eclipseGlow
-        discP: root.discScale
     }
 
     // ── the song: its words, below them its buttons, both in the middle under the clock. A press beside a button closes nothing ──

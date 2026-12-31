@@ -1,5 +1,5 @@
 import "."
-import ".."   // shell-root module — resolves HoverHalo / EclipseFlash from any subdir
+import ".."   // shell-root module — resolves HoverHalo from any subdir
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
@@ -35,7 +35,7 @@ PanelWindow {
     }
 
     // called back while it closes: as it was
-    function open()   { closeAnim.stop(); eclipseGlow = 0; if (!visible) { photoMode = false; focusRing = -1; keyDay = -1; pointed = -1 } WeatherData.fetch(); ModalState.requestOpen("meteore"); if (CarouselManager.styled) prog = 1; begin(visible); visible = true; anim.restart(); keySink.forceActiveFocus() }
+    function open()   { closeAnim.stop(); if (!visible) { photoMode = false; focusRing = -1; keyDay = -1; pointed = -1 } WeatherData.fetch(); ModalState.requestOpen("meteore"); if (CarouselManager.styled) prog = 1; begin(visible); visible = true; anim.restart(); keySink.forceActiveFocus() }
     function close()  { if (closeAnim.running) return; anim.stop(); teller.stop(); ModalState.released("meteore"); closeAnim.start() }
     function toggle() { (visible && !closeAnim.running) ? close() : open() }   // mid-eclipse counts as closed
 
@@ -56,16 +56,11 @@ PanelWindow {
     }
     property real prog: 0
     NumberAnimation { id: anim; target: root; property: "prog"; to: 1; duration: Motion.summonDur; easing.type: Motion.easeOpen }
-    property real eclipseGlow: 0   // gold rim flash while the disc collapses
     SequentialAnimation {
         id: closeAnim
         ParallelAnimation {
             NumberAnimation { target: root; property: "prog"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: Motion.easeEclipse }
             NumberAnimation { target: root; property: "tale"; to: Motion.shutTo * root.tale; duration: Motion.shutDur }
-            SequentialAnimation {
-                NumberAnimation { target: root; property: "eclipseGlow"; to: Motion.shutTo ? 0 : 1; duration: Math.round(Motion.shutDur * 0.45); easing.type: Easing.OutCubic }
-                NumberAnimation { target: root; property: "eclipseGlow"; to: 0; duration: Math.round(Motion.shutDur * 0.55); easing.type: Easing.InCubic }
-            }
         }
         PauseAnimation { duration: Motion.tail }
         ScriptAction { script: { root.visible = false; root.prog = 0 } }
@@ -97,7 +92,7 @@ PanelWindow {
         NumberAnimation { target: root; property: "stripReveal"; to: 0; duration: 90 }
         ScriptAction { script: { root.shownDay = root.day; stripIn.restart() } }
     }
-    readonly property var ringRadii: [94, 138, Config.menuScene !== "nebula" ? 230 : 200, 245]
+    readonly property var ringRadii: [94, 138, 230, 245]
     readonly property var ringNames: [Config.t("meteore.ring_hourly"), Config.t("meteore.ring_riseset"), Config.t("meteore.ring_daily"), Config.t("meteore.ring_photo")]
     // One ring of the clock. The chosen one (or, for photographers, the photo arc) dims the others
     component Ring: Item {
@@ -202,15 +197,6 @@ PanelWindow {
         Text { text: Config.t("meteore.live"); color: Theme.aurora; font.family: Theme.fontSans; font.pixelSize: Theme.textXS; font.letterSpacing: 1; SoftShade {} }
     }
 
-    // eclipse flash — gold ring riding the collapsing rim as the disc closes
-    EclipseFlash {
-        anchors.centerIn: parent
-        width: 520; height: 520
-        z: 80
-        glow: root.eclipseGlow
-        discP: (0.6 + 0.4 * Math.min(1, root.prog * 2)) * root.prog
-    }
-
     // ════════════════════ the disc ════════════════════
     Item {
         id: disc
@@ -224,8 +210,8 @@ PanelWindow {
         // pointer-depth parallax — the disc drifts a touch opposite the cursor
         transform: [
             Translate { x: Dial.leanX; y: Dial.leanY },
-            // while menus change the things turn one hour (without the lake the whole disc tilts like a page)
-            Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: CarouselManager.lake ? 0 : 1; z: CarouselManager.lake ? 1 : 0 } angle: veil.tilt }
+            // while menus change the things turn one hour
+            Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: 0; z: 1 } angle: veil.tilt }
         ]
         function px(r, deg) { return 260 + r * Math.sin(deg*Math.PI/180) }
         function py(r, deg) { return 260 - r * Math.cos(deg*Math.PI/180) }
@@ -252,17 +238,6 @@ PanelWindow {
             smooth: true; asynchronous: true; opacity: root.part(0.10, 0.30)
         }
         // (ring names live in the side legend next to the disc — see below)
-
-        // decor pack ornaments (rune ring / frame) — rim hides when a frame PNG is active
-        DiscDecor { id: decor; visible: !crown.lake }
-        Rectangle { visible: !crown.lake && decor.frameUrl === ""; anchors.centerIn: parent; width: 516; height: 516; radius: 258; color: "transparent"; border.color: Theme.tint(Theme.gold, 0.78); border.width: 1 }
-        Item {
-            anchors.centerIn: parent; width: 516; height: 516
-            visible: !crown.lake
-            RotationAnimation on rotation { running: root.visible && Motion.on; loops: Animation.Infinite; from: 0; to: 360; duration: 120000 }
-            Repeater { model: 72
-                Rectangle { width: 1; height: index%6===0?6:3; color: Theme.tint(Theme.gold, index%6===0?0.5:0.25); x: 258-width/2; y: 0; transform: Rotation { origin.x: 0.5; origin.y: 258; angle: index*5 } } }
-        }
 
         // ── focus highlight ring (drawn under the data rings) ──
         Rectangle {
@@ -339,7 +314,7 @@ PanelWindow {
             }
         }
 
-        // ── ring 3 · 7-day forecast (r=200) ──
+        // ── ring 3 · 7-day forecast (r=192) ──
         Ring { number: 2; Repeater {
             model: 7
             Sign {
@@ -349,7 +324,7 @@ PanelWindow {
                 readonly property var de: WeatherData.decode(dd.code)
                 readonly property real ang: index / 7 * 360
                 readonly property bool today: index === 0
-                x: disc.px(crown.lake ? 192 : 200, ang); y: disc.py(crown.lake ? 192 : 200, ang)
+                x: disc.px(192, ang); y: disc.py(192, ang)
                 // the pointer or the keys on a day: it lights up, and its hours stand beside the clock
                 Item { anchors.centerIn: parent; width: 48; height: 56
                     HoverHandler { onHoveredChanged: if (!closeAnim.running) root.pointed = hovered && dayItem.now ? index : root.pointed === index ? -1 : root.pointed } }
@@ -372,7 +347,7 @@ PanelWindow {
         // where the hour of a rising or setting stands: beside its sign, wherever no day, hour or other sign is in the way
         FontMetrics { id: small; font.family: Theme.fontMono; font.pixelSize: Theme.textXS }
         readonly property var astroSpots: {
-            var h = small.height, taken = [], out = [], i, k, a, r = crown.lake ? 192 : 200, E = WeatherData.astro, at = []
+            var h = small.height, taken = [], out = [], i, k, a, r = 192, E = WeatherData.astro, at = []
             function box(x, y, w, hh) { return { x: x - w / 2, y: y - hh / 2, w: w, h: hh } }
             function over(b) { var sum = 0; for (var k = 0; k < taken.length; k++) { var t = taken[k]; sum += Math.max(0, Math.min(b.x + b.w, t.x + t.w) - Math.max(b.x, t.x)) * Math.max(0, Math.min(b.y + b.h, t.y + t.h) - Math.max(b.y, t.y)) } return sum }
             // signs at nearly the same hour (a full moon rises at sunset) step aside, half each

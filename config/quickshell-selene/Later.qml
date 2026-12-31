@@ -73,7 +73,7 @@ Scope {
     }
 
     Moonrise {}              // wallpaper change, behind the windows
-    CosmicBackdropWindow {}  // shared continuous nebula behind all carousel surfaces
+    MenuBackdrop {}          // the lake (or a picture of one's own) behind all menus
     ArcanumSwitcher {}
     ConstellationLauncher {}
     LunarConsole {}
@@ -102,7 +102,7 @@ Scope {
     Astrolabe {}        // system monitor as celestial orbits — `astrolabe toggle` IPC (SUPER+M)
     SkyChart {}         // live astronomical sky dome — `skychart toggle` IPC
     Meteore {}          // weather as a time-disc — `meteore toggle` IPC
-    CarouselNav {}        // clickable ◂ ▸ side arrows when a carousel surface is open
+    CarouselNav {}        // the arrows beside a menu's clock
     // the cursor's trail, one window per screen; hyprland.lua keeps it above the menus (layer rule "selene-trail")
     Variants {
         model: Quickshell.screens
@@ -111,7 +111,6 @@ Scope {
             PointerTrail { screen: modelData }
         }
     }
-    CarouselTransition {} // smoke-dissolve curtain for Ctrl+◂/▸ surface navigation (last = on top)
     OSD {}
     PolkitDialog {} // polkit authentication agent (Quickshell 0.3) — privilege prompts as a Selene panel
     LockScreen { id: lockScreen } // the lock screen, a real ext-session-lock surface.

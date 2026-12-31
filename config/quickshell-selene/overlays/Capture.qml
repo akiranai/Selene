@@ -163,7 +163,6 @@ Variants {
                 if (shown) { cx = Math.round(Math.max(138, Math.min(win.width - 138, mx))); cy = Math.round(Math.max(138, Math.min(win.height - 138, my))) }
             }
             width: 252; height: 252; x: cx - 126; y: cy - 126; radius: 126; beads: Qt.vector4d(0, 0, 0, 0)
-            frameOpacity: painted ? 0.9 : 0       // the older frames have corners
             Text { textFormat: Text.PlainText
                 anchors.centerIn: parent; width: 88; wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter
                 text: Config.t("capture.mode-" + (ring.hot || CaptureState.mode))

@@ -27,15 +27,15 @@ QtObject {
     function pace(ms) { return Math.round(ms * _feel / _spd) }                   // any time as the two settings want it
     readonly property int summonDur:  !on ? 0 : Math.round(380 * _feel / _spd)  // disc open
     readonly property int eclipseDur: !on ? 0 : Math.round(240 * _feel / _spd)  // disc close
-    // a disc closing: on the lake it goes with the water; during a swap the next disc is already coming (without animations: it stays until the next window is there)
-    readonly property int shutDur: !on ? (ModalState.active !== "" ? 70 : 0) : CarouselManager.styled ? Math.round(CarouselManager.styleDur * 0.80) : Config.menuScene !== "nebula" && !CarouselManager.transitioning ? Math.round(eclipseDur * 2.1) : eclipseDur
+    // a menu closing: it goes with the water; when another one follows, that one is already coming (without animations: it stays until the next window is there)
+    readonly property int shutDur: !on ? (ModalState.active !== "" ? 70 : 0) : CarouselManager.styled ? Math.round(CarouselManager.styleDur * 0.80) : Math.round(eclipseDur * 2.1)
     // a window that goes holds all pictures for some 30 ms: a menu's own waits until nothing moves any more, the lake drawn back or the change over
-    readonly property int tail: !on || Config.menuScene === "nebula" ? 0 : CarouselManager.styled ? Math.round(CarouselManager.styleDur * 0.2) + 60 : CarouselManager.transitioning ? 0 : Math.max(0, pace(640) - shutDur) + 30
+    readonly property int tail: !on ? 0 : CarouselManager.styled ? Math.round(CarouselManager.styleDur * 0.2) + 60 : Math.max(0, pace(640) - shutDur) + 30
     // how the painted clock opens this time: 0 plainly, 1 an eclipse moves off it, 2 drawn in starlight. ModalState asks at every fresh opening
     property int clockStory: 0
     readonly property int clockStoryDur: Math.round((clockStory === 1 ? 1500 : 1700) * _feel / _spd)
     function pickStory() {
-        if (!on || Config.menuScene === "nebula") { clockStory = 0; return }
+        if (!on) { clockStory = 0; return }
         if (Config.clockOpening !== "both") { clockStory = Config.clockOpening === "eclipse" ? 1 : 2; return }
         // the eclipse is the first opening of a day, and now and then a surprise
         var day = Qt.formatDate(new Date(), "yyyy-MM-dd"), first = ("" + dayFile.text()).trim() !== day
@@ -47,7 +47,7 @@ QtObject {
     property FileView dayFile: FileView { path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/selene/eclipse-day"; blockLoading: true; printErrors: false }
     function grow(p, closing) { return clockStory > 0 && !closing || CarouselManager.styled ? 1 : 0.6 + 0.4 * Math.min(1, p * 2) }
     readonly property real shutTo: CarouselManager.styled || !on && ModalState.active !== "" ? 1 : 0      // a menu that makes room for the next one holds still and only fades: the clock stays
-    readonly property int easeOpen: Config.menuScene !== "nebula" ? Easing.InOutCubic : Easing.OutCubic      // on the lake the water comes first
+    readonly property int easeOpen: Easing.InOutCubic      // the water comes first
     readonly property int easeShut: CarouselManager.styled ? Easing.InExpo : Easing.InOutCubic
     // every menu shows the same clockwork, so it can stay while the menu round it changes
     property real clockTurn: 0
@@ -65,8 +65,8 @@ QtObject {
     // the desktop is hidden (lock or screensaver, set by Later.qml): the bar holds still
     property bool covered: false
     property int  ambientMs: 27      // Later.qml slows this on battery
-    // a painted menu is open: twice as many steps, so the clockwork runs smoothly (not on battery)
-    readonly property bool menuOpen: !light && !covered && Config.menuScene !== "nebula" && ModalState.active !== ""        // (also during a swap)
+    // a menu is open: twice as many steps, so the clockwork runs smoothly (not on battery)
+    readonly property bool menuOpen: !light && !covered && ModalState.active !== ""        // (also during a swap)
     property int  menuMs: 13
     property real _last: 0
     property Timer _ambient: Timer {

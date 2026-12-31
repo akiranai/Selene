@@ -12,8 +12,8 @@ from PIL import Image
 
 D = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent / "assets" / "ui" / "engraved"
 
-TONE = {**{f"panel-frame-{r}": (132, 132) for r in (10, 12, 18)}, "cartouche": (120, 40)}
-STAR = {"glint-8": (16, 16), "glint-12": (24, 24)}
+TONE = {"cartouche": (120, 40)}
+STAR = {"glint-8": (16, 16)}
 
 fails = []
 def bad(msg): fails.append(msg)

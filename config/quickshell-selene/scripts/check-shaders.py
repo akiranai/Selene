@@ -4,7 +4,7 @@
   - the two halves of a pair (X.vert, X.frag) list their values differently: each then reads the other's numbers,
   - a ShaderEffect does not give a value its shader asks for: it is 0 then.
   - a comment in the middle of a line hides the code behind it: "x = 1.0;   // so and so   fragColor = ..." never writes fragColor.
-Baking: qsb --glsl "100es,120,150" --hlsl 50 --msl 12 -O -o X.qsb X   (cosmic-backdrop and others: see docs/MODULES/shaders.md)"""
+Baking: qsb --glsl "100es,120,150" --hlsl 50 --msl 12 -O -o X.qsb X   (three have a rule of their own: see docs/MODULES/shaders.md)"""
 import json, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path

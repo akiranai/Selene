@@ -94,11 +94,10 @@ Write `shaders/x.frag`, bake it and load the `.qsb` in a `ShaderEffect`: [shader
 - An item in a closed window still says `visible: true`. Ask the window: `root.visible`, or `Window.window.visible` in a shared piece.
 - `visible` alone inside an animation is not the item the animation sits in. Use an id.
 
-## A word, a sound, ornaments
+## A word, a sound
 
 - **Word:** the key in `strings/fr.json` and in `config/selene/lexicon.en.json`, then `Config.t("my.key")`.
 - **Sound:** `assets/sounds/name.wav`, then `Sounds.play("name")`.
-- **Ornaments:** a folder with `disc-frame.png`, `rune-ring.png`, `sky.png`, as in [CUSTOMIZING](CUSTOMIZING.md#ornaments).
 
 ## Before you are done
 

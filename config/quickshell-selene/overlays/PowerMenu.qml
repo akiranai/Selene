@@ -1,5 +1,5 @@
 import "."
-import ".."   // shell-root module — resolves HoverHalo / EclipseFlash from any subdir
+import ".."   // shell-root module — resolves HoverHalo from any subdir
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
@@ -8,8 +8,8 @@ import QtQuick.Effects
 import QtQuick.Shapes
 
 // Power menu — Alimentation, a centered-disc carousel
-// surface aligned with the Almanach/Console family: 520px frosted disc, gold rim + rotating
-// ticks, six action orbs on a ring (r=175), a live phase moon at centre, and the focused
+// surface aligned with the Almanach/Console family: the painted clock in a 520px disc, six
+// action orbs on a ring (r=194), a live phase moon at centre, and the focused
 // action's name as the title. Triggered by the bar power icon / console "Éteindre" via
 // `power toggle` IPC. Arrow/letter navigation, Enter confirms (power off, restart and log out ask once more), Esc.
 PanelWindow {
@@ -75,7 +75,7 @@ PanelWindow {
     onSelectedChanged: { arming = false; firmware = false }
     property bool firmware: false              // restart goes to the firmware settings (F)
     property bool arming: false               // first press on a hot one (power off, restart, log out) → awaiting confirm
-    readonly property real ringR: crown.lake ? 194 : 175
+    readonly property real ringR: 194
     readonly property var  sel: ringModel[selected]
     // above the clock: what is chosen, always. Below that: that it wants a second press, or the timer that runs
     readonly property string titleText: firmware ? Config.t("power.firmware") : sel ? sel.label : ""
@@ -84,7 +84,7 @@ PanelWindow {
         : timerShown ? Config.t("power.timerTitle") : ""
 
     function open() {
-        closeAnim.stop(); eclipseGlow = 0; ptr.reset()
+        closeAnim.stop(); ptr.reset()
         ModalState.requestOpen("power"); if (CarouselManager.styled) prog = 1; timerMode = false; ringFlipAnim.stop(); ringFlip = 1; turnRing(); selected = 0; arming = false; firmware = false
         visible = true; openAnim.restart(); focusItem.forceActiveFocus()
     }
@@ -105,7 +105,6 @@ PanelWindow {
 
     // open/close driver (prog 0=closed → 1=open), matching the disc family
     property real prog: 0
-    property real eclipseGlow: 0   // gold rim flash while the disc collapses
     // shared phase clock for the card-life shader (0 -> 200 pi wraps seamlessly)
     property real lifeTime: 0
     NumberAnimation on lifeTime {
@@ -116,13 +115,7 @@ PanelWindow {
     NumberAnimation { id: openAnim;  target: root; property: "prog"; to: 1; duration: Motion.summonDur + Motion.beat * 4; easing.type: Motion.easeOpen }
     SequentialAnimation {
         id: closeAnim
-        ParallelAnimation {
-            NumberAnimation { target: root; property: "prog"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: Motion.easeEclipse }
-            SequentialAnimation {
-                NumberAnimation { target: root; property: "eclipseGlow"; to: Motion.shutTo ? 0 : 1; duration: Math.round(Motion.shutDur * 0.45); easing.type: Easing.OutCubic }
-                NumberAnimation { target: root; property: "eclipseGlow"; to: 0; duration: Math.round(Motion.shutDur * 0.55); easing.type: Easing.InCubic }
-            }
-        }
+        NumberAnimation { target: root; property: "prog"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: Motion.easeEclipse }
         PauseAnimation { duration: Motion.tail }
         ScriptAction { script: { root.visible = false; root.prog = 0 } }
     }
@@ -137,7 +130,7 @@ PanelWindow {
         NumberAnimation { target: root; property: "ringFlip"; to: 1; duration: Motion.pace(420) }
     }
 
-    // ── shared ambience: pointer parallax (CosmicBackdropWindow reads ModalState) ──
+    // ── shared ambience: pointer parallax (MenuBackdrop reads ModalState) ──
     readonly property real parNX: parHover.hovered ? (parHover.point.position.x / width - 0.5) * 2 : 0
     readonly property real parNY: parHover.hovered ? (parHover.point.position.y / height - 0.5) * 2 : 0
     Binding { target: ModalState; property: "parX"; value: root.parNX; when: root.visible && Motion.on }
@@ -159,7 +152,7 @@ PanelWindow {
             else if (root.selectKey(e.nativeScanCode >= 10 && e.nativeScanCode <= 19 && !(e.key >= Qt.Key_A && e.key <= Qt.Key_Z) ? Qt.Key_0 + (e.nativeScanCode - 9) % 10 : e.key)) { e.accepted = true }      // the number row by its place: & é " on a Belgian keyboard
         }
 
-        // backdrop is the shared CosmicBackdropWindow (continuous across carousel swaps)
+        // the scene behind it is MenuBackdrop, which stays while menus change
         MouseArea { anchors.fill: parent; onClicked: root.close() }
         HoverHandler { id: parHover; enabled: root.visible && Motion.on }
 
@@ -209,36 +202,11 @@ PanelWindow {
             // pointer-depth parallax — the disc drifts a touch opposite the cursor
             transform: [
                 Translate { x: Dial.leanX; y: Dial.leanY },
-                // while menus change the things turn one hour (without the lake the whole disc tilts like a page)
-                Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: CarouselManager.lake ? 0 : 1; z: CarouselManager.lake ? 1 : 0 } angle: veil.tilt }
+                // while menus change the things turn one hour
+                Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: 0; z: 1 } angle: veil.tilt }
             ]
 
-            // disc interior is transparent — the shared SpaceBackdrop shows through, matching
-            // the Almanach (no filled circle; only rings/ticks/orbs/moon are drawn).
-            // decorative guide rings
-            Repeater {
-                model: [120, 180]
-                Rectangle { visible: !crown.lake; anchors.centerIn: parent; width: modelData*2; height: width; radius: width
-                    color: "transparent"; border.color: Theme.tint(Theme.crystal, 0.10); border.width: 1 }
-            }
-            // decor pack ornaments (rune ring / frame) — rim hides when a frame PNG is active
-            DiscDecor { id: decor; visible: !crown.lake }
-            // outer gold rim
-            Rectangle { visible: !crown.lake && decor.frameUrl === ""; anchors.centerIn: parent; width: 516; height: 516; radius: 258
-                color: "transparent"; border.color: Theme.tint(Theme.gold, 0.78); border.width: 1 }
-            // rotating tick ring (clock-face: major every 30°/6 ticks)
-            Item {
-                anchors.centerIn: parent; width: 516; height: 516
-                visible: !crown.lake
-                RotationAnimation on rotation { running: root.visible && Motion.on; loops: Animation.Infinite; from: 0; to: 360; duration: 60000 }
-                Repeater {
-                    model: 72
-                    Rectangle { width: 1; height: index%6===0 ? 7 : 3
-                        color: Theme.tint(Theme.gold, index%6===0 ? 0.5 : 0.25)
-                        x: 258 - width/2; y: 0
-                        transform: Rotation { origin.x: 0.5; origin.y: 258; angle: index*5 } }
-                }
-            }
+            // the disc draws no face of its own: the clock under it is DiscCrown's
 
             // ── minuterie pip (under the moon) — toggles the timer sub-mode;
             // rose while a timer is armed (clicking it then cancels)
@@ -265,26 +233,24 @@ PanelWindow {
                 }
             }
 
-            // ── armed countdown — a closing ring: on the lake round the timer's button, else just inside the rim (its time: under the title) ──
+            // ── armed countdown — a closing ring round the timer's button (its time: under the title) ──
             Shape {
                 anchors.fill: parent
                 visible: opacity > 0.01
                 opacity: SleepTimerState.armed ? 1 : 0
-                scale: SleepTimerState.armed || crown.lake ? 1 : 0.96
                 Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: Motion.pace(220) } }
-                Behavior on scale   { enabled: Motion.on; NumberAnimation { duration: Motion.pace(260); easing.type: Easing.OutCubic } }
                 antialiasing: true; preferredRendererType: Shape.CurveRenderer
                 ShapePath {
                     strokeColor: SleepTimerState.action === "poweroff" ? Theme.rose : Theme.crystal
-                    strokeWidth: crown.lake ? 2.5 : 3; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                    PathAngleArc { centerX: 260; centerY: crown.lake ? 340 : 260; radiusX: crown.lake ? 20.5 : 238; radiusY: radiusX; startAngle: -90; sweepAngle: 360 * SleepTimerState.frac }
+                    strokeWidth: 2.5; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                    PathAngleArc { centerX: 260; centerY: 340; radiusX: 20.5; radiusY: radiusX; startAngle: -90; sweepAngle: 360 * SleepTimerState.frac }
                 }
             }
             // with Restart chosen: go to the firmware settings instead (F)
             Text { textFormat: Text.PlainText
                 visible: LunarConsoleState.canFirmware && !root.timerShown && !!root.sel && root.sel.key === Qt.Key_R
                 anchors.horizontalCenter: parent.horizontalCenter
-                y: disc.cy + (crown.lake ? -92 : 104)      // on the lake above the moon, under the words of the upper seats: the hand points down to Restart
+                y: disc.cy - 92      // above the moon, under the words of the upper seats: the hand points down to Restart
                 WordPlate {}
                 text: (root.firmware ? "✦ " : "F · ") + Config.t("power.firmware")
                 color: root.firmware ? Theme.gold : Theme.textSecondary
@@ -310,40 +276,19 @@ PanelWindow {
                     scale: (0.8 + 0.2 * op) * (seld ? 1.0 : hov.lift)
                     HoverHalo { hovered: hov.hovered && !orb.seld; tint: orb.accent; pad: 2; strength: 0.22 }
 
-                    // on the lake: the seat that waits for the second press glows and breathes
+                    // the seat that waits for the second press glows and breathes
                     RectangularShadow {
                         anchors.centerIn: body
                         width: 56; height: 56; radius: 28; spread: 6; blur: 34
                         color: orb.accent
                         property real breath: 1
-                        visible: crown.lake && orb.fireOn > 0.01; opacity: 0.85 * orb.fireOn * breath
+                        visible: orb.fireOn > 0.01; opacity: 0.85 * orb.fireOn * breath
                         SequentialAnimation on breath {
                             running: orb.armed && Motion.on; loops: Animation.Infinite
                             NumberAnimation { to: 0.5; duration: 560; easing.type: Easing.InOutSine }
                             NumberAnimation { to: 1.0; duration: 560; easing.type: Easing.InOutSine }
                         }
                     }
-                    // selection glow halo — same colour as the orb
-                    Rectangle {
-                        anchors.centerIn: body
-                        width: 94; height: 94; radius: 47
-                        color: Theme.tint(orb.accent, 0.16)
-                        // crossfade as the selection steps: visible no longer gates the
-                        // fade-out, so the old orb's glow hands over to the new one
-                        visible: !crown.lake && opacity > 0.01; opacity: orb.seld ? 1 : 0
-                        Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 140 } }
-                        SequentialAnimation on scale {
-                            running: orb.armed && !crown.lake && Motion.on; loops: Animation.Infinite
-                            NumberAnimation { to: 1.12; duration: 280; easing.type: Easing.InOutSine }
-                            NumberAnimation { to: 1.0;  duration: 280; easing.type: Easing.InOutSine }
-                        }
-                    }
-                    Rectangle {
-                        anchors.centerIn: body; width: 74; height: 74; radius: 37
-                        color: Qt.rgba(orb.accent.r, orb.accent.g, orb.accent.b, 0.22)
-                        visible: orb.seld && !crown.lake
-                    }
-
                     // living rim (card-life): the ARMED orb literally catches fire in its own
                     // accent (rose for poweroff) while awaiting the confirming press;
                     // a flare laps the ring when the selection steps onto it
@@ -383,58 +328,27 @@ PanelWindow {
                     }
 
                     HouseMoon {
-                        visible: crown.lake; anchors.centerIn: parent; radius: 28; chosen: orb.seld; outward: modelData.angle + 90
+                        anchors.centerIn: parent; radius: 28; chosen: orb.seld; outward: modelData.angle + 90
                         glyph: root.glyph(modelData.cp); unit: scaleWrap.scale; ink: orb.armed || modelData.accent === "rose" ? Qt.lighter(orb.accent, 1.15) : defaultInk
                         accent: Theme.tint(orb.accent, modelData.accent === "rose" ? 1 : orb.seld ? 0.55 : 0.0)
                     }
-                    // gem seat — baked neutral crystal under the live accent ring
-                    // (idle/armed variants crossfade; accents stay procedural so
-                    // Vision palette changes keep tracking)
-                    Image {
-                        anchors.fill: parent
-                        visible: !crown.lake
-                        source: Config.assetUrl("ui/orb-seat.png")
-                        sourceSize: Qt.size(width, height)
-                        smooth: true; asynchronous: true
-                        opacity: orb.seld ? 0 : 1
-                        Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 160 } }
-                    }
-                    Image {
-                        anchors.fill: parent
-                        visible: !crown.lake
-                        source: Config.assetUrl("ui/orb-seat-armed.png")
-                        sourceSize: Qt.size(width, height)
-                        smooth: true; asynchronous: true
-                        opacity: orb.seld ? 1 : 0
-                        Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 160 } }
-                    }
-
-                    // orb body — accent ring + faint accent wash over the gem
+                    // orb body — a faint wash of its colour over the seat
                     Rectangle {
                         id: body
                         anchors.centerIn: parent
                         width: 58; height: 58; radius: 29
                         color: orb.seld ? Qt.rgba(orb.accent.r, orb.accent.g, orb.accent.b, 0.10)
                                         : "transparent"
-                        border.color: orb.accent
-                        border.width: crown.lake ? 0 : 2
                         Behavior on color { enabled: Motion.on; ColorAnimation { duration: Theme.durFast } }
-                        Text { textFormat: Text.PlainText
-                            anchors.centerIn: parent; visible: !crown.lake
-                            text: root.glyph(modelData.cp)
-                            font.family: "Material Symbols Outlined"; font.pixelSize: 26
-                            font.variableAxes: ({ "FILL": 0, "wght": 400, "GRAD": 0, "opsz": 24 })
-                            color: orb.seld ? Theme.moonstone : orb.accent
-                        }
                     }
                     // letter-shortcut keycap — makes the L/V/E/R/D/H keys discoverable without hovering.
-                    // On the lake on the side of the middle, away from the band and from the seat's own words
+                    // On the side of the middle, away from the band and from the seat's own words
                     readonly property real stands: modelData.angle * Math.PI / 180
-                    readonly property bool low: crown.lake && Math.sin(stands) > 0.3
+                    readonly property bool low: Math.sin(stands) > 0.3
                     Rectangle {
                         visible: modelData.kl !== undefined
-                        readonly property bool atTop: crown.lake && Math.abs(Math.cos(orb.stands)) < 0.1 && !orb.low       // up there the corner would lie on the band
-                        x: (crown.lake && Math.cos(orb.stands) > 0.1 ? body.x : body.x + body.width) - 8 + (atTop ? 7 : 0)
+                        readonly property bool atTop: Math.abs(Math.cos(orb.stands)) < 0.1 && !orb.low       // up there the corner would lie on the band
+                        x: (Math.cos(orb.stands) > 0.1 ? body.x : body.x + body.width) - 8 + (atTop ? 7 : 0)
                         y: (orb.low ? body.y + body.height : body.y) - 8 + (atTop ? 19 : 0)
                         width: 16; height: 16; radius: 4
                         color: Theme.void_
@@ -448,14 +362,14 @@ PanelWindow {
                     }
                     // label below the orb
                     Text { textFormat: Text.PlainText
-                        // on the lake towards the middle, clear of the band; the chosen one is named by the title
-                        y: orb.low ? body.y - height - 8 : body.y + body.height + (crown.lake ? 9 : 6)
+                        // towards the middle, clear of the band; the chosen one is named by the title
+                        y: orb.low ? body.y - height - 8 : body.y + body.height + 9
                         readonly property real far: Math.cos(orb.stands) * root.ringR
-                        x: (parent.width - width) / 2 + (crown.lake ? Dial.keepIn(far, Math.sin(orb.stands) * root.ringR + y + height / 2 - parent.height / 2, width, height, 0) - far : 0)
-                        visible: !(crown.lake && orb.seld)
+                        x: (parent.width - width) / 2 + Dial.keepIn(far, Math.sin(orb.stands) * root.ringR + y + height / 2 - parent.height / 2, width, height, 0) - far
+                        visible: !orb.seld
                         text: modelData.label
                         WordPlate {}
-                        color: orb.seld ? orb.accent : crown.lake ? Theme.moonstone : Theme.textSecondary
+                        color: orb.seld ? orb.accent : Theme.moonstone
                         font.family: Theme.fontSans; font.pixelSize: Theme.textSM; font.weight: orb.seld ? Font.Bold : Font.Normal
                     }
 
@@ -471,15 +385,6 @@ PanelWindow {
                     }
                 }
             }
-        }
-
-        // eclipse flash — gold ring riding the collapsing rim (close only)
-        EclipseFlash {
-            anchors.centerIn: parent
-            width: 520; height: 520
-            glow: root.eclipseGlow
-            discP: (0.6 + 0.4 * Math.min(1, root.prog * 2)) * root.prog
-            minD: 96
         }
 
         // ── inline footer ─────────────────────────────────────────────────────

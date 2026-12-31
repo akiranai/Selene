@@ -96,7 +96,7 @@ QtObject {
     // painted discs stand larger on the lake, as far as the screen allows; the user's own scale comes on top
     readonly property var paintedDiscs: ["launcher", "power", "console", "workspaces", "astrolabe", "calendar", "meteore", "skychart"]
     function discScale(key, screenHeight) {
-        var big = Config.menuScene !== "nebula" && paintedDiscs.indexOf(key) >= 0
+        var big = paintedDiscs.indexOf(key) >= 0
         return menuScale(key) * (big ? Math.max(0.6, Math.min(1.5, screenHeight / 930)) : 1)
     }
     function menuScale(key) {
@@ -121,8 +121,8 @@ QtObject {
 
     // --- metrics ---
     readonly property int barHeight:  30
-    readonly property int radius:     18   // floating panels (matches PanelFrame's 18 piece)
-    readonly property int radiusCard: 12   // small cards and popovers (PanelFrame's 12 piece)
+    readonly property int radius:     18   // floating panels
+    readonly property int radiusCard: 12   // small cards and popovers
     readonly property int radiusSm:   9    // fields and list rows
     readonly property int radiusTab:  3    // engraved buttons (SelButton)
     // the fill of every floating panel; at 0.94 it reads over any wallpaper; never under 0.6, below which blur rules let go

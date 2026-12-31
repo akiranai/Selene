@@ -29,7 +29,7 @@ colour them, light them and move them. The helpers are bash and Python.
 | Background | wallpapers that are pictures (awww) or Wallpaper Engine scenes |
 | Bottom | the wallpapers Selene paints itself (`PaintedWallpapers`); `Moonrise` while the wallpaper changes |
 | Top | `BarBackdrop`, `Bar`, what opens below the bar, `OSD`, notifications (one layer higher while a menu or a fullscreen window is open) |
-| Overlay | `CosmicBackdropWindow`, the scene behind the menus; on it the menus, the window switcher, the small windows, the screensaver; above all the trail of the pointer (a rule in `hyprland.lua`) |
+| Overlay | `MenuBackdrop`, the scene behind the menus; on it the menus, the window switcher, the small windows, the screensaver; above all the trail of the pointer (a rule in `hyprland.lua`) |
 | Session lock | `LockScreen`. Nothing else can lie over it |
 
 ## One menu at a time
@@ -38,13 +38,12 @@ colour them, light them and move them. The helpers are bash and Python.
 it closes, and it closes itself when another name stands there. So two windows never fight for the keyboard. From inside the
 shell one opens a menu with `ModalState.call(name)`. The sounds of opening, changing and closing are played here as well.
 
-The open menu also tells the scene behind it a few things: where the pointer is (`parX`, `parY`), how loud the music is
-(`pulse`), how far the launcher's night has fallen (`nightfall`), and where something was chosen (`touched`, a ring runs over
-the water from there).
+The open menu also tells the scene behind it a few things: where the pointer is (`parX`, `parY`), how far the launcher's night
+has fallen (`nightfall`), and where something was chosen (`touched`, a ring runs over the water from there).
 
-**A trap:** when one menu takes over from another, `parX`, `parY` and `pulse` drop to 0 for a moment. Whoever reads them keeps
-the last values as long as `CarouselManager.transitioning` is true (`CosmicBackdropWindow` shows how). Otherwise the whole
-scene jumps at every change.
+**A trap:** when one menu takes over from another, `parX` and `parY` drop to 0 for a moment. Whoever reads them keeps the last
+values as long as `CarouselManager.transitioning` is true (`MenuBackdrop` shows how). Otherwise the whole scene jumps at every
+change.
 
 ## From one menu to the next
 
@@ -55,19 +54,16 @@ They share one clock. Both menus draw the very same one (`Dial`), each in its ow
 things on it turn by one hour (`DiscVeil`) and the little moon walks on. One can press again before the next menu is there,
 go back, or close in the middle: everything continues from what is seen at that moment.
 
-With the look "nebula" (Settings, Menus) there is no common clock. The menus fade into each other, and a comet wipes the new
-colours over the sky.
-
 ## The scene behind the menus
 
-`CosmicBackdropWindow` is one window for all menus and lets every click through. It holds the lake seen from above
-(`MenuLake`) or the nebula (`SpaceBackdrop`), each in the light of the menu's hour (`SkyHours`). It stays while the menus
-change, so the scene never starts again.
+`MenuBackdrop` is one window for all menus and lets every click through. It holds the lake seen from above (`MenuLake`), in the
+light of the menu's hour (`SkyHours`), or a picture of your own (`MenuPicture`). It stays while the menus change, so the scene
+never starts again.
 
 Learned the hard way about things that move by themselves:
 
 1. **Add up the time in QML** (`time += passed * speed`). A shader that multiplies the time by a speed jumps as soon as the speed changes.
-2. **New colours come from somewhere**: as light from the moon (`LightTurn`), or behind the comet. If everything changes
+2. **New colours come from somewhere**: as light from the moon (`LightTurn`). If everything changes
    colour at once, it looks as if the scene had started again.
 3. **What was pushed aside does not slide back.** That looks like a new start too.
 4. **What never ends moves in steps** (`SlowPhase` on the bar, `StepOnly` on wallpaper and screensaver). `loops: Animation.Infinite`

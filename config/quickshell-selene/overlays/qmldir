@@ -7,13 +7,10 @@ singleton JournalState 1.0 ../JournalState.qml
 StatusPopovers 1.0 StatusPopovers.qml
 PowerMenu 1.0 PowerMenu.qml
 PolkitDialog 1.0 PolkitDialog.qml
-DialRings 1.0 DialRings.qml
+SunMoon 1.0 SunMoon.qml
 DiscCrown 1.0 DiscCrown.qml
 Journal 1.0 Journal.qml
-SpaceBackdrop 1.0 SpaceBackdrop.qml
-AuroraLayer 1.0 AuroraLayer.qml
-CosmicBackdrop 1.0 CosmicBackdrop.qml
-CosmicBackdropWindow 1.0 CosmicBackdropWindow.qml
+MenuBackdrop 1.0 MenuBackdrop.qml
 LunarCalendar 1.0 LunarCalendar.qml
 WorkspaceOverview 1.0 WorkspaceOverview.qml
 singleton Workspaces 1.0 ../Workspaces.qml
@@ -38,15 +35,12 @@ singleton FlyoutManager 1.0 ../FlyoutManager.qml
 singleton CarouselManager 1.0 ../CarouselManager.qml
 singleton Dial 1.0 ../Dial.qml
 CarouselNav 1.0 CarouselNav.qml
-CarouselTransition 1.0 CarouselTransition.qml
 BarFlyout 1.0 BarFlyout.qml
 singleton WeatherData 1.0 WeatherData.qml
 Meteore 1.0 Meteore.qml
 singleton Motion 1.0 ../Motion.qml
 singleton SleepTimerState 1.0 ../SleepTimerState.qml
 HoverHalo 1.0 HoverHalo.qml
-EclipseFlash 1.0 EclipseFlash.qml
-DiscDecor 1.0 DiscDecor.qml
 PanelFrame 1.0 PanelFrame.qml
 ArcanumPreview 1.0 ArcanumPreview.qml
 CardGlint 1.0 CardGlint.qml
@@ -61,7 +55,6 @@ HoverLift 1.0 HoverLift.qml
 Stardust 1.0 Stardust.qml
 singleton NetState 1.0 ../NetState.qml
 singleton Ornaments 1.0 ../Ornaments.qml
-Engraved 1.0 Engraved.qml
 Glint 1.0 Glint.qml
 EngravedTitle 1.0 EngravedTitle.qml
 singleton CaptureState 1.0 CaptureState.qml
@@ -76,6 +69,7 @@ PaintedNight 1.0 PaintedNight.qml
 NightClock 1.0 NightClock.qml
 IdleNight 1.0 IdleNight.qml
 MenuLake 1.0 MenuLake.qml
+MenuPicture 1.0 MenuPicture.qml
 MoonWings 1.0 MoonWings.qml
 DialFace 1.0 DialFace.qml
 DiscVeil 1.0 DiscVeil.qml

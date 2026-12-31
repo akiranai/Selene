@@ -30,7 +30,7 @@ PanelWindow {
             id: plate
             shown: root.shown; atOnce: root.gave
             readonly property real fit: Math.min(1, root.height / 640)
-            x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2); width: 552; height: 552; radius: 276; scale: fit; frameOpacity: painted ? 0.9 : 0       // the earlier frames have corners
+            x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2); width: 552; height: 552; radius: 276; scale: fit
             EngravedTitle { anchors.horizontalCenter: parent.horizontalCenter; y: 56; text: { var x = OrbitState.loaded.find(function(l) { return l.name === root.name }); return x && x.item.title ? "" + x.item.title : root.name } }
             Item { anchors.centerIn: parent; anchors.verticalCenterOffset: 20; width: 380; height: 340; clip: true
                    Loader { anchors.fill: parent; focus: true; active: root.name !== ""; sourceComponent: root.name ? OrbitState.piece(root.name, "disc") : null } }

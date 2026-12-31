@@ -1,7 +1,7 @@
 #version 440
 // engrave-tint.frag — maps an engraved TONE map (grey = tone, alpha = coverage) through the
 // Theme gold ramp: shadow → body → highlight → pale crown (break points 0, .667, .843, 1).
-// Applied as a layer.effect by Engraved.qml, so the gold follows the accent colour live.
+// Applied as a layer.effect by EngravedTitle.qml, so the gold follows the accent colour live.
 // Bake: qsb --glsl "100es,120,150" --hlsl 50 --msl 12 -O -o engrave-tint.frag.qsb engrave-tint.frag
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;

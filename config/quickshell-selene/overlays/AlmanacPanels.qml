@@ -124,7 +124,7 @@ Item {
         remove: Transition { enabled: rs.live && Motion.on && root.awake; NumberAnimation { property: "opacity"; to: 0; duration: 120; easing.type: Easing.InOutSine } }
         displaced: Transition { enabled: rs.live && Motion.on && root.awake; NumberAnimation { property: "y"; duration: Motion.pace(220); easing.type: Easing.InOutSine } NumberAnimation { property: "opacity"; to: 1; duration: 120 } }
     }
-    component Leaf: Sheet { width: root.wide; y: root.edge(height); zoom: root.zoom; frameOpacity: 0.8; closeMs: Motion.shutDur / 2 }      // gone before the lake draws back from its place
+    component Leaf: Sheet { width: root.wide; y: root.edge(height); zoom: root.zoom; closeMs: Motion.shutDur / 2 }      // gone before the lake draws back from its place
     component Head: Text { textFormat: Text.PlainText; color: Theme.gold; font.family: Theme.fontSerif; font.pixelSize: Theme.textCard; font.weight: Theme.serifTitleWeight; elide: Text.ElideRight }
     component Small: Text { textFormat: Text.PlainText; color: Theme.textSecondary; font.family: Theme.fontSans; font.pixelSize: Theme.cfs(11) }
     component Digits: Text { textFormat: Text.PlainText; color: Theme.moonstone; font.family: Theme.fontMono; font.pixelSize: Theme.cfs(13); font.features: ({ "tnum": 1 }) }      // all as wide as each other: nothing beside them moves

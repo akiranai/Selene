@@ -52,7 +52,7 @@ Item {
     Watched { id: eyes }
     readonly property alias watched: eyes.open      // false: the screen is dark, and nothing here moves for nobody
     // On battery, and with "Lighter scenes": the same night drawn with less work, in thirty steps a second. What moves with it reads
-    // its time, else the window would still be drawn at every picture. (The tree took a laptop from 11 to 28 W; the nebula 14 W.)
+    // its time, else the window would still be drawn at every picture. (The tree took a laptop from 11 to 28 W.)
     readonly property bool lean: Motion.light || Config.lightScenes
     Timer { interval: 33; repeat: true; running: night.running && Motion.on && night.lean && !Painted.hushed && eyes.open; onTriggered: night._step() }
     property real heard: 0           // the music as the light drawing takes it: once a step

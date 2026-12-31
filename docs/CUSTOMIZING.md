@@ -12,7 +12,7 @@ Vision (`Super+G`) changes the 16 colours below; Settings, Appearance also makes
 | `midnight` | `#0c1230` | base panel surfaces |
 | `indigo` | `#141d44` | raised surfaces / cards |
 | `nebula` | `#3a2f6e` | cloud-sea, soft fills |
-| `astral` | `#5a4a9c` | nebula glow, secondary accent |
+| `astral` | `#5a4a9c` | haze of the sky, secondary accent |
 | `magenta` | `#9d5bd2` | aurora pop |
 | `crystal` | `#5b8fe6` | locked-card blue |
 | `cyan` | `#8fd0ff` | energy glow, comet body |
@@ -63,22 +63,10 @@ Besides the colours of the table they hold `muted` (quiet words) and `lavender` 
 | What | Where |
 |---|---|
 | Wallpapers | `~/Pictures/Wallpapers/Selene/`, one for each screen in Settings, Wallpaper. Also there: the wallpapers Selene paints itself, and those of Wallpaper Engine |
-| Look of the menus | Settings, Menus: the painted lake with its clock, or the nebula with its rings |
-| Sky of the menus, the window switcher and the lock screen | Settings, Menus, *Your pictures as sky*. Seen in place of the nebula; GIFs move |
-| Behind the lock screen | Settings, Lock and sleep: the tree by the lake with its season, weather and fireflies, your own picture, or the nebula |
+| Behind the menus | Settings, Menus: the painted lake, or your own picture |
+| Behind the lock screen | Settings, Lock and sleep: the tree by the lake with its season, weather and fireflies, or your own picture |
 | Above the password | Settings, Lock and sleep, *Picture in the middle*: a GIF or PNG |
 | Your portrait | `~/.face` |
-
-## Ornaments
-
-A folder of PNGs. Any of the three is enough, Selene draws what is missing:
-
-```
-~/.config/selene/decor/<name>/
-    disc-frame.png   rune-ring.png   sky.png
-```
-
-Then choose it in Settings, Menus, *Ornaments*.
 
 ## Sounds
 

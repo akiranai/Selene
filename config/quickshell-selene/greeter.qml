@@ -6,7 +6,7 @@ import Quickshell.Wayland
 import Quickshell.Services.Greetd
 import QtQuick
 
-// Selene login screen — the lock screen's nebula, chibi, clock and gold password dock, run by
+// Selene login screen — the lock screen's night, chibi, clock and login, run by
 // greetd (Quickshell 0.3's Greetd service) inside a minimal Hyprland (scripts/greeter/).
 // Not loaded by shell.qml: started as `qs -p <selene>/greeter.qml` by the greeter session.
 //   Enter logs in · Tab / Shift+Tab switch account · Esc / Ctrl+U clear.

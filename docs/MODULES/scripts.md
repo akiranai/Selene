@@ -24,7 +24,6 @@ script says at its top how it is called.
 | `pointer-theme.py`, `build-cursor-theme.sh` | Draw the mouse pointer and show it at once | `apply-palette.sh`, Settings |
 | `night-kit.sh`, `night-kit.qml` | The painted night as pictures for other programs, in `~/.config/selene/night` | `apply-palette.sh` |
 | `aurora-map.sh` | A filmed northern light in other colours, for skins of apps | `apply-palette.sh` |
-| `find-sky-moon.py` | Where is the moon in your sky picture? | `Config.qml` |
 
 ## Desktop
 
@@ -58,7 +57,7 @@ They made what lies in `assets/`, and only run again when a piece changes. `artk
 
 | Script | Makes |
 |---|---|
-| `build-ui-assets.py`, `build-decor-assets.py`, `build-switcher-assets.py`, `build-dial-assets.py` | Pieces that follow the palette. `Config.qml` runs these too, after a change of colours, into `~/.config/selene/themed-assets` |
+| `build-ui-assets.py`, `build-switcher-assets.py`, `build-dial-assets.py` | Pieces that follow the palette. `Config.qml` runs these too, after a change of colours, into `~/.config/selene/themed-assets` |
 | `build-engraved-assets.py` | The gold pieces |
 | `build-clockwork.py`, `build-moon-relief.py`, `build-cloud-banks.py`, `build-card-frames.py` | Wheels of the clock, ground of the moon, clouds over the lake, frames of the cards |
 | `build-bar-twig.py`, `build-bar-pane.py`, `build-dial-twig.py`, `build-dial-blossom.py`, `build-note-branch.py` | Twigs and blossoms |

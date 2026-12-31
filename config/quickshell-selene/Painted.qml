@@ -29,10 +29,11 @@ Singleton {
     // the moon's seas and its dark side: from the palette, or as chosen in Settings
     readonly property color moonSea: Config.changed("moonMaria") ? Config.moonMaria : Qt.tint(tones[1], Qt.alpha(sky[2], 0.40))
     readonly property color moonEarth: Config.changed("moonEarthshine") ? Config.moonEarthshine : Qt.tint(tones[0], Qt.alpha(tones[1], 0.42))
-    // Settings: Lock and sleep. "tree" the painted night, "picture" the user's own picture with the same clock and login,
-    // "nebula" the earlier lock screen.
-    readonly property string lockScene: Config.lockScene === "nebula" ? "nebula" : Config.lockScene === "picture" && Config.lockPicture !== "" ? "picture" : "tree"
+    // Settings: Lock and sleep. "tree" the painted night, "picture" the user's own picture with the same clock and login.
+    readonly property string lockScene: Config.lockScene === "picture" && Config.lockPicture !== "" ? "picture" : "tree"
     readonly property string lockPicture: Config.fileUrl(Config.lockPicture)
+    // Settings: Menus. A picture of the user's own behind them; "" the lake.
+    readonly property string menuPicture: Config.menuScene === "picture" ? Config.fileUrl(Config.menuPicture) : ""
     // Unlocking: a locked screen never shows what is behind it, so the lock lets go at once and LockDawn.qml
     // (an ordinary click-through layer with the same lake) parts above the real desktop.
     signal parted()
@@ -44,7 +45,7 @@ Singleton {
     function part(screen) { cover(screen, false); parted() }
     onReleased: covers = ({})
     function cover(screen, on) { var c = Object.assign({}, covers); c[screen] = on; covers = c }
-    readonly property bool covered: lockScene === "nebula" || !Config.animations || Object.keys(covers).every(function(s) { return covers[s] })
+    readonly property bool covered: !Config.animations || Object.keys(covers).every(function(s) { return covers[s] })
     property var farewells: ({})          // screen name → what was on its lock screen (LockFarewell)
     // The pictures from before are let go by hand: each one holds its callback and that one the list the picture is kept in, a ring nothing
     // would ever sweep up. They are as large as the screen: 30 to 70 MB stayed behind at every unlock.
@@ -55,7 +56,7 @@ Singleton {
     }
     // Locking, the same the other way round: LockDawn takes a still picture of every screen, the lock comes on beneath it,
     // and the night closes over the picture. "closing" is true until the lock screen itself is to be seen.
-    readonly property bool gentle: lockScene !== "nebula" && Config.animations
+    readonly property bool gentle: Config.animations
     signal freeze()
     signal unfreeze()
     property bool closing: false
@@ -66,7 +67,7 @@ Singleton {
     function open() { tooLong.stop(); same = false; if (closing) { closing = false; unfreeze() } }
     property bool same: false             // the screensaver already shows this night: nothing closes, clock and slips stay, only the login comes
     Timer { id: tooLong; interval: 2600; onTriggered: root.open() }      // whatever happens, the lock screen comes to the front
-    // the screen that Vision, the lake of a menu or the painted Win+Tab covers altogether: the wallpaper under it rests
+    // the screen that Vision, the scene of a menu or Win+Tab covers altogether: the wallpaper under it rests
     property string over: ""
     property string overMenu: ""
     property string overTab: ""

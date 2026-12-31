@@ -26,11 +26,9 @@ MoonWidget 1.0 bar/MoonWidget.qml
 StatusPopovers 1.0 overlays/StatusPopovers.qml
 ArcanumSwitcher 1.0 overlays/ArcanumSwitcher.qml
 ConstellationLauncher 1.0 overlays/ConstellationLauncher.qml
-CosmicBackdropWindow 1.0 overlays/CosmicBackdropWindow.qml
+MenuBackdrop 1.0 overlays/MenuBackdrop.qml
 TwigLine 1.0 overlays/TwigLine.qml
 HoverHalo 1.0 overlays/HoverHalo.qml
-EclipseFlash 1.0 overlays/EclipseFlash.qml
-DiscDecor 1.0 overlays/DiscDecor.qml
 PanelFrame 1.0 overlays/PanelFrame.qml
 ArcanumPreview 1.0 overlays/ArcanumPreview.qml
 LunarConsole 1.0 overlays/LunarConsole.qml
@@ -57,7 +55,6 @@ SkyChart 1.0 overlays/SkyChart.qml
 singleton FlyoutManager 1.0 FlyoutManager.qml
 singleton CarouselManager 1.0 CarouselManager.qml
 CarouselNav 1.0 overlays/CarouselNav.qml
-CarouselTransition 1.0 overlays/CarouselTransition.qml
 MediaComet 1.0 bar/MediaComet.qml
 SyncWidget 1.0 bar/SyncWidget.qml
 singleton SeleneSyncState 1.0 SeleneSyncState.qml
@@ -79,7 +76,6 @@ HoverLift 1.0 overlays/HoverLift.qml
 Stardust 1.0 overlays/Stardust.qml
 singleton NetState 1.0 NetState.qml
 singleton Ornaments 1.0 Ornaments.qml
-Engraved 1.0 overlays/Engraved.qml
 Glint 1.0 overlays/Glint.qml
 EngravedTitle 1.0 overlays/EngravedTitle.qml
 singleton Devices 1.0 Devices.qml

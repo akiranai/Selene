@@ -1,5 +1,5 @@
 import "."
-import ".."   // shell-root module — resolves HoverHalo / EclipseFlash from any subdir
+import ".."   // shell-root module
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
@@ -35,7 +35,7 @@ PanelWindow {
     }
 
     // called back while it goes: as it was
-    function open()   { closeAnim.stop(); eclipseGlow = 0; SystemTelemetry.start(); HistoryStore.load(); ModalState.requestOpen("astrolabe"); if (CarouselManager.styled) prog = 1; if (!visible) { focusIdx = -1; rowIdx = -1; prey = null; selectedKey = "" } begin(visible); visible = true; anim.restart(); keySink.forceActiveFocus() }
+    function open()   { closeAnim.stop(); SystemTelemetry.start(); HistoryStore.load(); ModalState.requestOpen("astrolabe"); if (CarouselManager.styled) prog = 1; if (!visible) { focusIdx = -1; rowIdx = -1; prey = null; selectedKey = "" } begin(visible); visible = true; anim.restart(); keySink.forceActiveFocus() }
     function close()  { if (closeAnim.running) return; anim.stop(); teller.stop(); ModalState.released("astrolabe"); closeAnim.start() }
     function toggle() { (visible && !closeAnim.running) ? close() : open() }   // mid-eclipse counts as closed
 
@@ -49,16 +49,11 @@ PanelWindow {
         teller.duration = Math.max(1, Math.round((1 - tale) * Motion.clockStoryDur * (Motion.clockStory ? 1 : 0.6))); teller.restart()
     }
     property real prog: 0
-    property real eclipseGlow: 0   // gold rim flash while the disc collapses
     NumberAnimation { id: anim; target: root; property: "prog"; to: 1; duration: Motion.summonDur + Motion.beat * 4; easing.type: Motion.easeOpen }
     SequentialAnimation { id: closeAnim
         ParallelAnimation {
             NumberAnimation { target: root; property: "prog"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: Motion.easeEclipse }
             NumberAnimation { target: root; property: "tale"; to: Motion.shutTo * root.tale; duration: Motion.shutDur }
-            SequentialAnimation {
-                NumberAnimation { target: root; property: "eclipseGlow"; to: Motion.shutTo ? 0 : 1; duration: Math.round(Motion.shutDur * 0.45); easing.type: Easing.OutCubic }
-                NumberAnimation { target: root; property: "eclipseGlow"; to: 0; duration: Math.round(Motion.shutDur * 0.55); easing.type: Easing.InCubic }
-            }
         }
         PauseAnimation { duration: Motion.tail }
         ScriptAction { script: { root.visible = false; root.prog = 0; SystemTelemetry.stop() } }
@@ -140,11 +135,6 @@ PanelWindow {
         { key: "gpu",  label: Config.t("astrolabe.card-gpu"),     ang: 130,  color: "aurora" },
         { key: "bat",  label: Config.t("astrolabe.card-bat"),    ang: 165,  color: "starlight" }
     ]
-    readonly property var constellations: [
-        { label: Config.t("astrolabe.group-system"),            color: "gold",      ang: -45, keys: ["cpu","ram","swap"] },
-        { label: Config.t("astrolabe.group-io"),  color: "aurora",    ang:  60, keys: ["net","disk"] },
-        { label: Config.t("astrolabe.group-hardware"),           color: "starlight", ang: 160, keys: ["temp","gpu","bat"] }
-    ]
     // a module is shown unless disabled in Config; the battery card also auto-hides on a
     // machine with no battery when astrolabeHideBattery is on.
     function moduleOn(key) {
@@ -163,18 +153,6 @@ PanelWindow {
             o.ang = -90 + (i + 0.5) * (360 / n)
             return o
         })
-    }
-    // constellation groups follow their members: label sits at the mid-angle of
-    // the group's (evenly distributed) cards
-    readonly property var activeConstellations: {
-        var ac = activeCards
-        function angOf(key) { for (var i = 0; i < ac.length; i++) if (ac[i].key === key) return ac[i].ang; return null }
-        return constellations.map(function(g){
-            var keys = g.keys.filter(function(k){ return root.moduleOn(k) })
-            var angs = keys.map(angOf).filter(function(a){ return a !== null })
-            var mid = angs.length ? angs.reduce(function(a, b){ return a + b }, 0) / angs.length : g.ang
-            return { label: g.label, color: g.color, ang: mid, keys: keys }
-        }).filter(function(g){ return g.keys.length > 0 })
     }
     property int focusIdx: -1   // focused card index into activeCards (-1 = none)
     property string selectedKey: ""   // a card's detail breakdown is open in the centre (""=activity panel)
@@ -310,46 +288,24 @@ PanelWindow {
         property int idx: 0
         readonly property bool focused: root.focusIdx === idx
         readonly property bool selected: root.selectedKey === mkey
-        width: crown.lake ? 78 : 92; height: crown.lake ? 78 : 58
-        // on the lake: a small moon of glass whose rim is the gauge
-        HouseMoon { visible: crown.lake; anchors.centerIn: parent; radius: 36; chosen: mc.focused || mc.selected; sel: chosen ? 1 : area.containsMouse ? 0.45 : 0; unit: scaleWrap.scale; accent: Theme.tint(mc.cardColor, 0.20); outward: mc.outward }
+        width: 78; height: 78
+        // a small moon of glass whose rim is the gauge
+        HouseMoon { anchors.centerIn: parent; radius: 36; chosen: mc.focused || mc.selected; sel: chosen ? 1 : area.containsMouse ? 0.45 : 0; unit: scaleWrap.scale; accent: Theme.tint(mc.cardColor, 0.20); outward: mc.outward }
         property real outward: 0
         readonly property real part: root.metricPart(mc.mkey)
         readonly property real from: mkey === "temp" ? 20 : 0
         readonly property real upTo: mkey === "net" ? 0 : 100
         property real shown: part
         Behavior on shown { enabled: Motion.on; NumberAnimation { duration: Motion.pace(700); easing.type: Easing.InOutSine } }
-        Shape { visible: crown.lake && mc.shown > 0; anchors.centerIn: parent; width: 90; height: 90; preferredRendererType: Shape.CurveRenderer
+        Shape { visible: mc.shown > 0; anchors.centerIn: parent; width: 90; height: 90; preferredRendererType: Shape.CurveRenderer
             ShapePath { strokeColor: mc.cardColor; strokeWidth: 2.6; fillColor: "transparent"; capStyle: ShapePath.RoundCap; PathAngleArc { centerX: 45; centerY: 45; radiusX: 32; radiusY: 32; startAngle: -90; sweepAngle: 360 * mc.shown } } }
-        Column { visible: crown.lake; anchors.centerIn: parent; spacing: 1
+        Column { anchors.centerIn: parent; spacing: 1
             Text { textFormat: Text.PlainText; anchors.horizontalCenter: parent.horizontalCenter; text: mc.label; color: mc.cardColor; font.family: Theme.fontSans; font.pixelSize: Math.min(9, Theme.textXS); font.weight: Font.Bold; font.letterSpacing: 0.4 }
             // the network's unit has a fixed place, its figure ends before it
             Item { readonly property bool pair: mc.mkey === "net" && SystemTelemetry.known; anchors.horizontalCenter: parent.horizontalCenter; width: 50; height: moonValue.height
                 Text { id: moonValue; x: parent.pair ? 28 - width : (parent.width - width) / 2; textFormat: Text.PlainText; text: root.metricValue(mc.mkey); color: root.valueColor(mc.mkey); font.family: Theme.fontMono; font.pixelSize: Theme.textMD; font.weight: Font.Bold; font.features: { "tnum": 1 } }
                 Text { visible: parent.pair; x: 30; anchors.baseline: moonValue.baseline; textFormat: Text.PlainText; text: root.rateUnit(root.netAll); color: Theme.textSecondary; font.family: Theme.fontSans; font.pixelSize: Math.min(9, Theme.textXS) } }
             CometSparkline { anchors.horizontalCenter: parent.horizontalCenter; width: 36; height: 13; head: 2.3; lo: mc.from; hi: mc.upTo; values: root.metricHistory(mc.mkey); color: mc.cardColor } }
-        // soft colour halo
-        Rectangle {
-            visible: !crown.lake; anchors.fill: parent; anchors.margins: -6; radius: 13
-            color: Qt.rgba(mc.cardColor.r, mc.cardColor.g, mc.cardColor.b, (mc.focused || mc.selected) ? 0.30 : 0.13)
-            Behavior on color { enabled: Motion.on; ColorAnimation { duration: 160 } }
-        }
-        Rectangle {
-            visible: !crown.lake; anchors.fill: parent; radius: 6
-            color: Theme.tint(Theme.ink, 0.92)
-            border.width: (mc.focused || mc.selected) ? 2 : 1
-            border.color: mc.selected ? Theme.moonstone : (mc.focused ? Theme.gold : mc.cardColor)
-            Behavior on border.color { enabled: Motion.on; ColorAnimation { duration: 140 } }
-            Column {
-                anchors.fill: parent; anchors.topMargin: 6; anchors.bottomMargin: 5; spacing: 1
-                Text { textFormat: Text.PlainText; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: mc.label
-                    color: mc.cardColor; font.family: Theme.fontSans; font.pixelSize: Theme.textXS; font.weight: Font.Bold; font.letterSpacing: 0.5 }
-                Text { textFormat: Text.PlainText; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: root.metricValue(mc.mkey) + (mc.mkey === "net" && SystemTelemetry.known ? " " + root.rateUnit(root.netAll) : "")
-                    color: root.valueColor(mc.mkey); font.family: Theme.fontMono; font.pixelSize: Theme.textMD; font.weight: Font.Bold; font.features: { "tnum": 1 } }
-                CometSparkline { width: parent.width - 12; anchors.horizontalCenter: parent.horizontalCenter
-                    height: 14; head: 2.6; lo: mc.from; hi: mc.upTo; values: root.metricHistory(mc.mkey); color: mc.cardColor }
-            }
-        }
         MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
             onEntered: if (root.selectedKey === "") root.focusIdx = mc.idx      // with details open the hand stays with them
             onClicked: root.toggleSelect(mc.mkey) }
@@ -417,15 +373,6 @@ PanelWindow {
             SoftShade {} }
     }
 
-    // eclipse flash — gold ring riding the collapsing rim as the disc closes
-    EclipseFlash {
-        anchors.centerIn: parent
-        width: 520; height: 520
-        z: 80
-        glow: root.eclipseGlow
-        discP: (0.6 + 0.4 * Math.min(1, root.prog * 2)) * root.prog
-    }
-
     // ════════════════════ the disc ════════════════════
     Item {
         id: disc
@@ -440,68 +387,18 @@ PanelWindow {
         // pointer-depth parallax — the disc drifts a touch opposite the cursor
         transform: [
             Translate { x: Dial.leanX; y: Dial.leanY },
-            // while menus change the things turn one hour (without the lake the whole disc tilts like a page)
-            Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: CarouselManager.lake ? 0 : 1; z: CarouselManager.lake ? 1 : 0 } angle: veil.tilt }
+            // while menus change the things turn one hour
+            Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: 0; z: 1 } angle: veil.tilt }
         ]
         function ax(r, a) { return cR + r * Math.cos(a * Math.PI/180) }
         function ay(r, a) { return cR + r * Math.sin(a * Math.PI/180) }
-
-        // decorative guide rings
-        Repeater {
-            model: [120, 192]
-            Rectangle { visible: !crown.lake; anchors.centerIn: parent; width: modelData*2; height: width; radius: width
-                color: "transparent"; border.color: Theme.tint(Theme.crystal, 0.10); border.width: 1 }
-        }
-        // decor pack ornaments (rune ring / frame) — rim hides when a frame PNG is active
-        DiscDecor { id: decor; visible: !crown.lake }
-        // outer gold rim
-        Rectangle { visible: !crown.lake && decor.frameUrl === ""; anchors.centerIn: parent; width: 516; height: 516; radius: 258
-            color: "transparent"; border.color: Theme.tint(Theme.gold, 0.78); border.width: 1 }
-        // rotating tick ring (clock-face: major every 30°) — baked as one image
-        // (build-ui-assets.py astrolabe-ticks; replaces 72 per-frame transforms)
-        Image {
-            visible: Config.astrolabeTickRing && !crown.lake
-            anchors.centerIn: parent; width: 516; height: 516
-            source: Config.assetUrl("ui/astrolabe-ticks.png")
-            sourceSize: Qt.size(1032, 1032)
-            smooth: true; asynchronous: true
-            RotationAnimation on rotation { running: root.visible && Config.astrolabeTickRing && !crown.lake && Config.animations; loops: Animation.Infinite; from: 0; to: 360; duration: 90000 }
-        }
-
-        // faint dotted lines connecting cards within each constellation
-        Canvas {
-            id: linkCanvas
-            anchors.fill: parent
-            visible: Config.astrolabeLinks && !crown.lake
-            Connections { target: root
-                function onProgChanged() { linkCanvas.requestPaint() }
-                function onActiveConstellationsChanged() { linkCanvas.requestPaint() }
-            }
-            Component.onCompleted: requestPaint()
-            onPaint: {
-                var ctx = getContext("2d"); ctx.reset(); ctx.setLineDash([1.5, 5]); ctx.lineWidth = 1
-                for (var c = 0; c < root.activeConstellations.length; c++) {
-                    var grp = root.activeConstellations[c], col = Theme.hue(grp.color)
-                    ctx.strokeStyle = Qt.rgba(col.r, col.g, col.b, 0.30)
-                    ctx.beginPath()
-                    for (var i = 0; i < grp.keys.length; i++) {
-                        var card = null
-                        for (var k = 0; k < root.activeCards.length; k++) if (root.activeCards[k].key === grp.keys[i]) card = root.activeCards[k]
-                        if (!card) continue
-                        var x = disc.ax(192, card.ang), y = disc.ay(192, card.ang)
-                        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
-                    }
-                    ctx.stroke()
-                }
-            }
-        }
 
         // ── the metric cards (enabled modules only) ──
         Repeater {
             model: root.activeCards
             MetricCard {
                 outward: modelData.ang + 90; mkey: modelData.key; label: modelData.label; cardColor: Theme.hue(modelData.color); idx: index
-                // staggered reveal: each card rises into its constellation seat on its beat
+                // staggered reveal: each card rises into its seat on its beat
                 property real rp: root.part(0.14 + index * 0.03, 0.36 + index * 0.03)
                 x: disc.ax(192 * (0.88 + 0.12 * rp), modelData.ang) - width/2
                 y: disc.ay(192 * (0.88 + 0.12 * rp), modelData.ang) - height/2
@@ -518,8 +415,6 @@ PanelWindow {
             readonly property bool detail: root.plateKey !== "" && root.plateKey !== "prey"
             // how wide a block may be that reaches from y0 to y1 (from the top of the plate) and stays inside its circle
             function room(y0, y1) { var far = Math.max(Math.abs(y0 - 142), Math.abs(y1 - 142)); return Math.min(208, 2 * Math.sqrt(Math.max(0, 17956 - far * far))) }
-            // the lake's clock has the plate already
-            Rectangle { visible: !crown.lake; anchors.centerIn: parent; width: 270; height: 270; radius: 135; color: Theme.tint(Theme.ink, 0.92); border.width: 1; border.color: Theme.tint(plate.detail ? Theme.hue(plate.meta.color) : Theme.gold, 0.40) }
             MouseArea { anchors.fill: parent; enabled: root.plateKey !== "" || Config.astrolabeActivity }      // a click beside a row does not close the menu
 
             // the busiest programs

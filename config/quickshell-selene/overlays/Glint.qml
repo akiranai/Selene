@@ -8,18 +8,16 @@ import QtQuick.Window
 // pulses in step; still when motion is off, behind games, hidden, or `live: false`.
 Item {
     id: root
-    property int size: 8          // 8 | 12 (display px of the star's long spike)
     property int seed: 0
     property bool live: true
     readonly property bool twinkling: Motion.on && tw.running
     readonly property int period: 3500 + ((seed * 977) % 2500)
     property alias t: tw.p
-    width: size * 2; height: size * 2
+    width: 16; height: 16
 
     Image {
-        anchors.centerIn: parent
-        width: root.size * 2; height: root.size * 2
-        source: Ornaments.url("glint-" + root.size)
+        anchors.fill: parent
+        source: Ornaments.url("glint-8")
         smooth: true; mipmap: true; asynchronous: true
         readonly property real s: 0.5 + 0.5 * Math.sin(2 * Math.PI * root.t)
         opacity: root.twinkling ? 0.55 + 0.45 * s : 1

@@ -913,28 +913,14 @@ hl.window_rule({
 -- Frosted bar comes from a SEPARATE backdrop surface (selene:barbg) that is exactly the
 -- 30px strip — no transparent zone, so it can be fully blurred with no bubble. The Bar
 -- content surface (moon/clusters) stays transparent + unblurred on top.
--- selene:switcher blur disabled (transparent over shared nebula — see selene:backdrop;
--- blurring it frosted the crisp nebula behind the arcanum cards into mush)
--- hl.layer_rule({ name = "selene-blur-switcher", ... }) — disabled (see selene:backdrop)
--- Carousel surfaces are now transparent over the shared selene:backdrop nebula window, so
--- compositor blur would blur the nebula (and its shooting stars). Blur disabled for them.
--- hl.layer_rule({ name = "selene-blur-console", ... }) — disabled (see selene:backdrop)
--- selene:launcher blur disabled (transparent over shared nebula — see selene:backdrop)
+-- The menus and the window switcher get no blur: they are transparent over the scene in
+-- selene:backdrop, and that is what it would blur.
 -- selene:notif reserves a full-height strip on the right for toasts but is transparent when
 -- empty. Without ignore_alpha, blur frosted the whole empty rectangle (a blurred box on the
 -- right). ignore_alpha 0.5 keeps the empty strip sharp; toast cards (bg 0.92) still frost.
 hl.layer_rule({ name = "selene-blur-notif",     match = { namespace = "^selene:notif$" },     blur = true, ignore_alpha = 0.5 })
 -- selene:popover: full-screen click-away surface is transparent; only the card (bg ~0.94)
 -- frosts. ignore_alpha 0.5 keeps the transparent area sharp (no whole-screen frost).
--- Carousel surfaces below: blur disabled (transparent over the shared selene:backdrop
--- nebula). selene:shortcuts keeps blur — it is NOT a carousel surface and draws its own
--- opaque backdrop.
--- hl.layer_rule selene:calendar  — disabled
--- hl.layer_rule selene:overview  — disabled
--- hl.layer_rule selene:settings  — disabled
--- hl.layer_rule selene:astrolabe — disabled
--- hl.layer_rule selene:skychart  — disabled
--- hl.layer_rule selene:meteore   — disabled
 -- The night that parts after unlocking (LockDawn.qml). Hyprland does not draw what lies behind a lock, so without
 -- above_lock it was not ready when the lock let go, and the desktop flashed. Empty until the password was right, no input.
 hl.layer_rule({ name = "selene-lockdawn", match = { namespace = "^selene:lockdawn$" }, above_lock = 1, no_anim = true })

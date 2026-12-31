@@ -1,5 +1,5 @@
 import "."
-import ".."   // shell-root module — resolves HoverHalo / EclipseFlash from any subdir
+import ".."   // shell-root module, from any subdir
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
@@ -443,7 +443,7 @@ PanelWindow {
     onQueryChanged: handleQuery()
 
     PointerSense { id: ptr }
-    function open()  { closeAnim.stop(); ptr.reset(); eclipseGlow = 0; ModalState.requestOpen("launcher"); swapArrival = CarouselManager.transitioning; surgeArmed = false; if (swapArrival || !Motion.on) dialProg = 1; if (CarouselManager.styled) { anim = 1; prog = 1 } dry = lake && Motion.on && !swapArrival && anim < 0.02 ? 120 : 0; mode = 0; results = []; rsel = 0; rebuild(); query = ""; visible = true; input.text = ""; input.forceActiveFocus(); focusDelay.restart(); openAnim.restart() }
+    function open()  { closeAnim.stop(); ptr.reset(); ModalState.requestOpen("launcher"); swapArrival = CarouselManager.transitioning; surgeArmed = false; if (swapArrival || !Motion.on) dialProg = 1; if (CarouselManager.styled) { anim = 1; prog = 1 } dry = Motion.on && !swapArrival && anim < 0.02 ? 120 : 0; mode = 0; results = []; rsel = 0; rebuild(); query = ""; visible = true; input.text = ""; input.forceActiveFocus(); focusDelay.restart(); openAnim.restart() }
 
     // open() gives the text field the focus at once, for letters that come before Qt calls the window active; once more when it surely is
     Timer { id: focusDelay; interval: 80; onTriggered: input.forceActiveFocus() }
@@ -461,12 +461,10 @@ PanelWindow {
     // ── open/close animation driver (0 = closed, 1 = open) ─────────────────
     property real anim: 0
     property real prog: 0           // linear reveal clock — staggers the house sweep-in
-    property real eclipseGlow: 0    // gold rim flash while the disc collapses
-    // the clock-dial story (DialRings + houses + ModalState.nightfall): 0 closed → 1 settled.
+    // the clock-dial story (SunMoon + houses + ModalState.nightfall): 0 closed → 1 settled.
     // Arriving by a carousel swap shows it settled (no replay); typing is never gated on it.
     property real dialProg: 0
     property bool swapArrival: false
-    readonly property bool lake: Config.menuScene !== "nebula"
     property bool surgeArmed: false  // rising edge = the rings' alignment "click" → rim surge
     readonly property int dialDur: Motion.pace(1200)
     // everything has its turn on that clock: lake, clock, programs, words, and last the keys at the foot. Closing runs it backwards
@@ -488,33 +486,17 @@ PanelWindow {
             NumberAnimation { target: root; property: "prog"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: CarouselManager.styled ? Easing.InExpo : Easing.InCubic }
             // reduced motion: the dial stays whole and fades with the disc (no dusk replay, no pop)
             NumberAnimation { target: root; property: "dialProg"; to: Motion.on ? Motion.shutTo : 1; duration: Motion.on ? Motion.shutDur : 0; easing.type: Easing.InCubic }
-            SequentialAnimation {
-                NumberAnimation { target: root; property: "eclipseGlow"; to: Motion.shutTo ? 0 : root.lake ? 0 : 1; duration: Math.round(Motion.shutDur * 0.45); easing.type: Easing.OutCubic }
-                NumberAnimation { target: root; property: "eclipseGlow"; to: 0; duration: Math.round(Motion.shutDur * 0.55); easing.type: Easing.InCubic }
-            }
         }
         PauseAnimation { duration: Motion.tail }
-        ScriptAction { script: { root.visible = false; root.prog = 0; root.anim = 0; root.query = ""; root.dialProg = 0; dial.drift = 0 } }
+        ScriptAction { script: { root.visible = false; root.prog = 0; root.anim = 0; root.query = ""; root.dialProg = 0 } }
     }
 
-    // ── shared ambience: pointer parallax (CosmicBackdropWindow reads ModalState) ──
+    // ── shared ambience: pointer parallax (MenuBackdrop reads ModalState) ──
     readonly property real parNX: parHover.hovered ? (parHover.point.position.x / width - 0.5) * 2 : 0
     readonly property real parNY: parHover.hovered ? (parHover.point.position.y / height - 0.5) * 2 : 0
     Binding { target: ModalState; property: "parX"; value: root.parNX; when: root.visible && Motion.on }
     Binding { target: ModalState; property: "parY"; value: root.parNY; when: root.visible && Motion.on }
     Binding { target: ModalState; property: "nightfall"; value: root.dialProg; when: root.visible }
-
-    // 8-pointed compass star, used by the static canvas
-    function drawStar(ctx, x, y, points, rOuter, rInner, fill) {
-        ctx.beginPath()
-        for (var i = 0; i < points * 2; i++) {
-            var r = (i % 2 === 0) ? rOuter : rInner
-            var a = (i * Math.PI / points) - Math.PI / 2
-            var px = x + r * Math.cos(a), py = y + r * Math.sin(a)
-            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py)
-        }
-        ctx.closePath(); ctx.fillStyle = fill; ctx.fill()
-    }
 
     // a wheel or two fingers, notch by notch
     component Wheel: WheelHandler {
@@ -574,7 +556,7 @@ PanelWindow {
         anchors.fill: parent
         HoverHandler { id: parHover; enabled: root.visible && Motion.on }
 
-        // backdrop is the shared CosmicBackdropWindow (continuous across carousel swaps)
+        // the scene behind it is MenuBackdrop, which stays while menus change
         MouseArea { anchors.fill: parent; onClicked: root.close() }
         Wheel { onTurned: function(d) { if (root.cmdMode) root.scroll(d); else root.step(d) } }
 
@@ -583,27 +565,12 @@ PanelWindow {
             id: veil; menu: "launcher"; shown: root.visible; prog: root.anim; closing: closeAnim.running; zoom: Theme.discScale("launcher", root.height)
             DiscCrown {
                 id: crown; host: veil; four: true; open: root.dialProg; choice: root.cmdMode || root.houses.length === 0 ? -1 : root.selIdx * 30
-                // soft elliptical drop shadow under the disc of the earlier scene. What only that one shows is not loaded on the lake
-                Loader {
-                    anchors.fill: parent; active: !root.lake
-                    sourceComponent: Canvas {
-                        onPaint: {
-                            var ctx = getContext("2d"); ctx.reset()
-                            var g = ctx.createRadialGradient(260, 278, 117, 260, 278, 260)
-                            g.addColorStop(0, "rgba(0,0,0,0.55)")
-                            g.addColorStop(1, "rgba(0,0,0,0)")
-                            ctx.fillStyle = g; ctx.fillRect(0, 0, 520, 520)
-                        }
-                    }
-                }
-                // the clock dial: engraved rings click into alignment, sun sets, moon crowns
-                DialRings {
+                // the sun sets, the moon crowns the clock
+                SunMoon {
                     id: dial
                     discSize: crown.size
                     prog: root.dialProg
-                    plain: root.lake
-                    walk: crown.lamp; moonHere: crown.holds; moonSize: Dial.on ? Dial.moon : 1; sunShare: Dial.on ? Dial.more : 1
-                    idle: root.visible && root.dialProg >= 1
+                    walk: crown.lamp; moonHere: crown.holds; sunShare: Dial.on ? Dial.more : 1
                     onSettleChanged: if (settle >= 0.98 && root.visible && !closeAnim.running && !root.surgeArmed) root.surgeArmed = true
                 }
             }
@@ -654,8 +621,8 @@ PanelWindow {
             // pointer-depth parallax — the disc drifts a touch opposite the cursor
             transform: [
                 Translate { x: Dial.leanX; y: Dial.leanY },
-                // while menus change the things turn one hour (without the lake the whole disc tilts like a page)
-                Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: CarouselManager.lake ? 0 : 1; z: CarouselManager.lake ? 1 : 0 } angle: veil.tilt }
+                // while menus change the things turn one hour
+                Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: 0; z: 1 } angle: veil.tilt }
             ]
 
             // launch flourish — stardust burst at the selected house as the disc closes
@@ -665,32 +632,6 @@ PanelWindow {
                 x: root.cx + root.appRadius * Math.cos(root.selIdx * 30 * Math.PI / 180 - Math.PI / 2)
                 y: root.cy + root.appRadius * Math.sin(root.selIdx * 30 * Math.PI / 180 - Math.PI / 2)
                 tint: Theme.gold; travel: 42; count: 10; life: 460
-            }
-
-            // static linework of the earlier scene: rings, hairlines, dotted search circle, star.
-            // Interior is TRANSPARENT (no fill): the shared backdrop shows through
-            Loader {
-                anchors.fill: parent; active: !root.lake
-                sourceComponent: Canvas {
-                    onPaint: {
-                        var ctx = getContext("2d"); ctx.reset()
-                        var cx = 260, cy = 260
-                        // cardinal hairlines (under everything)
-                        ctx.lineWidth = 0.5; ctx.strokeStyle = Theme.tint(Theme.gold, 0.18)
-                        ctx.beginPath(); ctx.moveTo(cx, 8); ctx.lineTo(cx, 512); ctx.moveTo(8, cy); ctx.lineTo(512, cy); ctx.stroke()
-                        // middle ring (icon radius)
-                        ctx.lineWidth = 0.5; ctx.strokeStyle = Theme.tint(Theme.gold, 0.22)
-                        ctx.beginPath(); ctx.arc(cx, cy, 195, 0, 2 * Math.PI); ctx.stroke()
-                        // (the r=248/258 rims now come from DialRings' engraved outer ring)
-                        // dotted search circle around the centre (r=44)
-                        ctx.setLineDash([2, 5]); ctx.lineWidth = 1
-                        ctx.strokeStyle = Theme.tint(Theme.gold, 0.45)
-                        ctx.beginPath(); ctx.arc(cx, cy, 44, 0, 2 * Math.PI); ctx.stroke()
-                        ctx.setLineDash([])
-                        // compass star
-                        root.drawStar(ctx, cx, cy, 8, 11, 4, Theme.tint(Theme.starlight, 0.70))
-                    }
-                }
             }
 
             // ── 12 app houses ─────────────────────────────────────────────
@@ -707,7 +648,7 @@ PanelWindow {
                     NumberAnimation { id: swap; target: house; property: "turn"; from: 0; to: 1; duration: 160; easing.type: Easing.InOutSine; onFinished: house.was = null }
                     onNowChanged: {
                         if (!now) return
-                        var other = app && app.id !== now.id && root.lake && Motion.on && root.visible && here > 0.02
+                        var other = app && app.id !== now.id && Motion.on && root.visible && here > 0.02
                         if (other && (!was || turn > 0.5)) was = app
                         app = now
                         if (other) swap.restart()
@@ -723,7 +664,7 @@ PanelWindow {
                     property bool sel: index === root.selIdx && !!now && !root.cmdMode
                     property real rest: root.cmdMode ? 1 : 0       // another search: the apps rest, their seats are dark
                     Behavior on rest { enabled: Motion.on; NumberAnimation { duration: Motion.pace(260); easing.type: Easing.InOutSine } }
-                    opacity: hp * here * (root.lake ? 1 : 1 - 0.65 * rest)
+                    opacity: hp * here
                     x: root.cx + root.appRadius * (0.85 + 0.15 * hp) * Math.cos(angle) - 23
                     y: root.cy + root.appRadius * (0.85 + 0.15 * hp) * Math.sin(angle) - 23
                     scale: (sel ? 1.18 : 1.0) * (0.7 + 0.3 * hp)
@@ -732,93 +673,10 @@ PanelWindow {
                     // gentle idle float, phase-offset per house (stops with the disc hidden)
                     transform: IdleBob { phase: index; amp: 3; turn: bob.p }
 
-                    // the seat of the earlier scene: crystal tile, glow, icon, name under it
-                    Loader {
-                        anchors.fill: parent; active: !root.lake
-                        sourceComponent: Item {
-                            // bloom — white-hot core like the Archives' glowing book
-                            GlowBloom { active: house.sel; pad: 16 }
-                            // soft gold halo (selected) — slow breathing pulse
-                            Item {
-                                anchors.centerIn: parent
-                                visible: house.sel
-                                Rectangle { anchors.centerIn: parent; width: 72; height: 72; radius: 36; color: Theme.tint(Theme.gold, 0.12) }
-                                Rectangle { anchors.centerIn: parent; width: 56; height: 56; radius: 28; color: Theme.tint(Theme.gold, 0.22) }
-                                SequentialAnimation on opacity {
-                                    running: house.sel && root.visible; loops: Animation.Infinite
-                                    NumberAnimation { from: 1.0; to: 0.4; duration: 1800; easing.type: Easing.InOutSine }
-                                    NumberAnimation { from: 0.4; to: 1.0; duration: 1800; easing.type: Easing.InOutSine }
-                                }
-                                SequentialAnimation on scale {
-                                    running: house.sel && root.visible; loops: Animation.Infinite
-                                    NumberAnimation { from: 1.0; to: 1.12; duration: 1800; easing.type: Easing.InOutSine }
-                                    NumberAnimation { from: 1.12; to: 1.0; duration: 1800; easing.type: Easing.InOutSine }
-                                }
-                            }
-                            // crystal seat — baked neutral tile art (idle/selected crossfade);
-                            // the gold border below stays procedural so palettes keep tracking
-                            Repeater {
-                                model: ["house-seat", "house-seat-selected"]
-                                Image {
-                                    required property string modelData
-                                    required property int index
-                                    anchors.centerIn: parent
-                                    width: 76; height: 76
-                                    source: Config.assetUrl("ui/" + modelData + ".png")
-                                    sourceSize: Qt.size(width, height)
-                                    smooth: true; asynchronous: true
-                                    opacity: house.sel === (index === 1) ? 1 : 0
-                                    Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 160 } }
-                                }
-                            }
-                            // tile — gold/crystal border + faint selection wash over the seat
-                            Rectangle {
-                                anchors.fill: parent; radius: 9
-                                color: house.sel ? Qt.rgba(36 / 255, 52 / 255, 108 / 255, 0.35) : "transparent"
-                                border.color: house.sel ? Theme.tint(Theme.gold, 0.85) : Theme.tint(Theme.crystal, 0.32)
-                                border.width: house.sel ? 1.8 : 1
-                                Behavior on border.color { enabled: Motion.on; ColorAnimation { duration: 200 } }
-                                Image {
-                                    id: ico
-                                    anchors.centerIn: parent; width: 26; height: 26
-                                    // check-mode (2nd arg true) → "" when the icon can't be resolved in the
-                                    // active theme, so we fall back to the letter instead of the magenta placeholder
-                                    source: house.app && house.app.icon ? Config.iconUrl(house.app.icon) : ""
-                                    fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
-                                    visible: status === Image.Ready
-                                }
-                                Text { textFormat: Text.PlainText
-                                    anchors.centerIn: parent
-                                    visible: ico.status !== Image.Ready
-                                    text: (house.app && house.app.name) ? house.app.name.charAt(0).toUpperCase() : "?"
-                                    color: house.sel ? Theme.gold : Theme.crystalGlow
-                                    font.family: Theme.fontSerif; font.pixelSize: Theme.cfs(18)
-                                }
-                                // favorite star badge (right-click an app to pin/unpin)
-                                Text {
-                                    visible: house.app && Config.isFavorite(house.app.id)
-                                    x: parent.width - width - 3; y: 2
-                                    text: "★"; color: Theme.gold; font.pixelSize: Theme.textXS
-                                }
-                            }
-                            // name caption under the hovered/selected house — ends the icon guessing (on the lake the title says it and the hand points here)
-                            Text { textFormat: Text.PlainText
-                                visible: house.sel
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                anchors.top: parent.bottom; anchors.topMargin: 5
-                                text: (house.app && house.app.name) || ""
-                                color: Theme.moonstone
-                                font.family: Theme.fontSans; font.pixelSize: Theme.textXS
-                                width: 92; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
-                                opacity: house.hp
-                            }
-                        }
-                    }
-
                     readonly property real unit: scaleWrap.scale * (root.screen ? root.screen.devicePixelRatio : 1) * 1.18
-                    Face { app: root.lake ? house.was : null; opacity: root.lake && house.was ? 1 : 0; chosen: house.sel; outward: index * 30; unit: house.unit }
-                    Face { app: root.lake ? house.app : null; opacity: root.lake ? house.turn : 0; chosen: house.sel; outward: index * 30; unit: house.unit }
-                    Rectangle { visible: root.lake && house.rest > 0; anchors.centerIn: parent; width: 52; height: 52; radius: 26; color: Painted.sky[0]; opacity: 0.66 * house.rest }
+                    Face { app: house.was; opacity: house.was ? 1 : 0; chosen: house.sel; outward: index * 30; unit: house.unit }
+                    Face { app: house.app; opacity: house.turn; chosen: house.sel; outward: index * 30; unit: house.unit }
+                    Rectangle { visible: house.rest > 0; anchors.centerIn: parent; width: 52; height: 52; radius: 26; color: Painted.sky[0]; opacity: 0.66 * house.rest }
                     MouseArea {
                         anchors.fill: parent; hoverEnabled: true; enabled: !root.cmdMode && !!house.now
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -849,7 +707,7 @@ PanelWindow {
             }
             Column {
                 anchors.centerIn: parent
-                anchors.verticalCenterOffset: root.lake ? (hubTag.height + spacing) / 2 * (1 - hubTag.opacity) : 0       // alone it stands in the middle; without the lake a star is there
+                anchors.verticalCenterOffset: (hubTag.height + spacing) / 2 * (1 - hubTag.opacity)       // alone it stands in the middle
                 spacing: 3
                 property real typed: input.text !== "" ? 1 : 0        // what one writes is there at once
                 Behavior on typed { enabled: Motion.on; NumberAnimation { duration: 90 } }
@@ -924,7 +782,7 @@ PanelWindow {
             }
         }
 
-        // ── what the search has found: a window beside the clock (on a narrow screen and without the lake: under it) ──
+        // ── what the search has found: a window beside the clock (on a narrow screen: under it) ──
         Sheet {
             id: drawer
             // it goes with the menu; when the menu changes into the next one the veil takes it along
@@ -933,10 +791,10 @@ PanelWindow {
             zoom: scaleWrap.scale
             // whole pixels on the screen, counted from its middle
             function whole(v) { return Math.round(v * zoom) / zoom }
-            // on the lake it stands beside the clock, if the screen is wide enough; else under the disc, on a short screen over its lower half.
+            // it stands beside the clock, if the screen is wide enough; else under the disc, on a short screen over its lower half.
             // Its upper edge has one place, whatever is found
             readonly property real roomRight: parent.width / 2 / zoom - 352 - 20
-            readonly property bool beside: root.lake && roomRight >= 380
+            readonly property bool beside: roomRight >= 380
             readonly property real lowest: parent.height / 2 + parent.height / 2 / zoom     // the screen's lower edge in here
             readonly property real tallest: header.height + 42 + 6 * 44 - 2
             y: parent.height / 2 + whole(beside ? -tallest / 2 : Math.min(disc.y + disc.height + 10, lowest - tallest - 24) - parent.height / 2)
@@ -1054,15 +912,6 @@ PanelWindow {
             }
         }
 
-        // eclipse flash — gold ring riding the collapsing rim (close only)
-        EclipseFlash {
-            anchors.centerIn: disc
-            width: root.discSize; height: root.discSize
-            glow: root.eclipseGlow
-            discP: (0.6 + 0.4 * Math.min(1, root.prog * 2)) * root.anim
-            minD: 80
-        }
-
         // ── inline footer hint (family style: '·' separators, no keycap boxes) ──
         HintLine {
             id: hint
@@ -1079,7 +928,7 @@ PanelWindow {
             }
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: parent.height / 2 * (1 - 1 / scaleWrap.scale) + (root.lake ? 22 : 55)
+            anchors.bottomMargin: parent.height / 2 * (1 - 1 / scaleWrap.scale) + 22
             opacity: root.drawerOn && !drawer.beside ? 0 : root.anim * root.wave(0.84, 1) * up       // the drawer may stand here
         }
         } }  // scaleWrap, veil

@@ -6,12 +6,10 @@ fixed gold filament only - accent colors stay procedural in QML, layered as
 borders/halos over these images.
 
 Outputs (2x assets; display geometry noted per builder):
-  orb-seat.png / orb-seat-armed.png   PowerMenu action orbs (84x84 display,
-                                      58px gem body under the QML accent ring)
-  house-seat.png / house-seat-selected.png   launcher app tiles (76x76 display,
-                                      46px rounded-square body under QML borders)
-  vision-gem.png     88x88 display: upright faceted moon-crystal diamond for
-                     Vision palette cards (accent halo stays procedural)
+  stardust-spark.png                  spark for Stardust.qml bursts
+  console-guides.png / meteore-guides.png   orbit guides of a disc surface
+  disc-rim.png, orb-rim/mask.png, shard-rim/mask.png   rim and mask inputs of
+                     the card-life shader
 Run once: python3 scripts/build-ui-assets.py
 """
 import math
@@ -32,33 +30,14 @@ OUT.mkdir(parents=True, exist_ok=True)
 # ── palette roles ──────────────────────────────────────────────────────────
 # Per the NEUTRAL-palette doctrine above, colours are derived from the active
 # palette by ROLE so they shift together when the scheme changes:
-#   surface (disc/tile body) ← void/midnight/indigo ladder
 #   crystal sheen / rims     ← crystal · starlight · cyan
-#   gold filament            ← gold (+ light/echo variants)
-#   nebula interior          ← astral · magenta · crystal
+#   gold filament            ← gold (+ light variant)
 pal = load_palette()
-GOLD        = pal.gold                               # filament
 GOLD_SOFT   = pal.tint("gold", 5)                    # ~ (230,192,116)
-GOLD_PALE   = pal.tint("gold", 42)                   # ~ (240,225,190) tip flare
 CRYSTAL     = pal.crystal
 CYAN        = pal.cyan
-STARLIGHT   = pal.starlight
 ICE         = pal.tint("starlight", 70)              # near-white icy rim / studs
 ICE_SOFT    = pal.tint("starlight", 38)
-GLOW_BLUE   = pal.tint("cyan", 38)                   # ~ (190,230,255) rim glow
-SHEEN       = pal.mix("crystal", "starlight", 55)    # hex ghost / soft crystal line
-RIM_IDLE    = pal.crystal                            # idle rim (low alpha)
-RIM_IDLE_HI = pal.tint("crystal", 28)
-FACET_BASE  = pal.mix("crystal", "starlight", 35)    # vision gem body
-# surface ladder (deep → lit) for disc/tile gradients
-SURF_DEEP   = pal.mix("void", "indigo", 72)          # deepest heart
-SURF_BODY   = pal.shade("indigo", 12)                # mid body
-SURF_LIT    = pal.mix("indigo", "crystal", 38)       # luminous limb / lit edge
-SURF_HI     = pal.mix("indigo", "crystal", 60)       # brightest step
-# nebula interior blobs (astral/magenta/crystal family)
-NEB1 = pal.mix("crystal", "astral", 45)
-NEB2 = pal.mix("cyan", "crystal", 30)
-NEB3 = pal.magenta
 
 
 # ── card-life rim/mask companions ──────────────────────────────────────────
@@ -105,144 +84,6 @@ def build_shard_mask(pad=24):
     poly = [((x + pad) * SS, (y + pad) * SS) for x, y in poly]
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ImageDraw.Draw(img).polygon(poly, fill=(255, 255, 255, 255))
-    return img
-
-
-def build_orb_seat(armed):
-    png = 168                        # shown at 84; gem body r=29 display
-    W = png * SS
-    c = W / 2
-    scale = W / 84
-    r = 29 * scale
-    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    body = ak.circle_poly(c, c, r)
-
-    # interior: deep heart, faintly luminous limb
-    img.alpha_composite(ak.clip(ak.radial_gradient((W, W), (c, c), r, [
-        (0.0, SURF_DEEP + (230,)),
-        (0.62, pal.shade("indigo", 18) + (228,)),
-        (0.88, SURF_LIT + (215,)),
-        (1.0, SURF_HI + (190,)),
-    ]), ak.poly_mask((W, W), body)))
-    img.alpha_composite(ak.nebula((W, W), body, [
-        (NEB1, 60), (NEB2, 48), (NEB3, 40),
-    ], seed_shift=11 if armed else 2))
-    img.alpha_composite(ak.star_specks((W, W), body, 4, seed=21 if armed else 6, ss=SS))
-
-    # inner facet table - a soft hexagon ghost inside the gem
-    hexa = [(c + r * 0.58 * math.cos(math.pi / 3 * k - math.pi / 2),
-             c + r * 0.58 * math.sin(math.pi / 3 * k - math.pi / 2)) for k in range(6)]
-    d = ImageDraw.Draw(img)
-    d.line(hexa + [hexa[0]], fill=SHEEN + (70,), width=SS, joint="curve")
-
-    # rim - subtle on idle (the QML accent ring sits right on top), bright when armed
-    if armed:
-        img.alpha_composite(ak.ring_glow((W, W), (c, c), r, GLOW_BLUE, int(1.5 * scale),
-                                         [(1.5 * scale, 170), (5 * scale, 100), (12 * scale, 55)]))
-        d = ImageDraw.Draw(img)
-        d.ellipse([c - r, c - r, c + r, c + r], outline=ICE + (230,),
-                  width=max(1, int(1.0 * scale)))
-        img.alpha_composite(ak.point_flare((W, W), (c, c - r), 6 * scale, ICE, 140))
-    else:
-        img.alpha_composite(ak.ring_glow((W, W), (c, c), r, RIM_IDLE, int(1.2 * scale),
-                                         [(2 * scale, 70), (6 * scale, 38)]))
-        d = ImageDraw.Draw(img)
-        d.ellipse([c - r, c - r, c + r, c + r], outline=RIM_IDLE_HI + (110,),
-                  width=max(1, int(0.7 * scale)))
-
-    # crown light: small specular arc upper-left inside the rim
-    d.arc([c - r * 0.82, c - r * 0.82, c + r * 0.82, c + r * 0.82], 195, 250,
-          fill=ICE_SOFT + (120 if armed else 80,), width=max(1, int(0.9 * scale)))
-    return img
-
-
-def rounded_glow(size, box, rad, color, width, blur_radii):
-    """blur-stack glow for a rounded-rectangle outline (artkit ring_glow kin)."""
-    from PIL import ImageFilter, ImageChops
-    acc = Image.new("RGBA", size, (0, 0, 0, 0))
-    for r, alpha in blur_radii:
-        layer = Image.new("RGBA", size, (0, 0, 0, 0))
-        ImageDraw.Draw(layer).rounded_rectangle(box, radius=rad,
-                                                outline=color + (alpha,), width=width)
-        acc = ImageChops.add(acc, layer.filter(ImageFilter.GaussianBlur(r)))
-    return acc
-
-
-def build_house_seat(selected):
-    png = 152                        # shown at 76; tile body 46x46, radius 9
-    W = png * SS
-    scale = W / 76
-    m = 15 * scale                   # glow margin
-    box = [m, m, W - m, W - m]
-    rad = 9 * scale
-    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-
-    # interior: vertical crystal gradient + wisps, clipped to the rounded tile
-    tile_mask = Image.new("L", (W, W), 0)
-    ImageDraw.Draw(tile_mask).rounded_rectangle(box, radius=rad, fill=255)
-    body_poly = [(m, m), (W - m, m), (W - m, W - m), (m, W - m)]
-    img.alpha_composite(ak.clip(ak.vertical_gradient((W, W), body_poly, [
-        (0.0, SURF_HI + (215,)),
-        (0.30, pal.shade("indigo", 6) + (222,)),
-        (0.72, pal.shade("indigo", 16) + (222,)),
-        (1.0, SURF_LIT + (210,)),
-    ]), tile_mask))
-    img.alpha_composite(ak.clip(ak.nebula((W, W), body_poly, [
-        (NEB1, 55), (NEB2, 42), (NEB3, 36),
-    ], seed_shift=9 if selected else 4), tile_mask))
-    img.alpha_composite(ak.clip(
-        ak.star_specks((W, W), body_poly, 3, seed=14 if selected else 8, ss=SS), tile_mask))
-
-    # rim: icy whisper idle, bright white when selected (gold stays procedural)
-    if selected:
-        img.alpha_composite(rounded_glow((W, W), box, rad, GLOW_BLUE,
-                                         int(1.4 * scale),
-                                         [(1.5 * scale, 160), (5 * scale, 95), (11 * scale, 50)]))
-        d = ImageDraw.Draw(img)
-        d.rounded_rectangle(box, radius=rad, outline=ICE + (215,),
-                            width=max(1, int(0.9 * scale)))
-        img.alpha_composite(ak.point_flare((W, W), (W / 2, m), 5 * scale, ICE, 130))
-    else:
-        img.alpha_composite(rounded_glow((W, W), box, rad, RIM_IDLE,
-                                         int(1.1 * scale),
-                                         [(2 * scale, 60), (6 * scale, 32)]))
-        d = ImageDraw.Draw(img)
-        d.rounded_rectangle(box, radius=rad, outline=RIM_IDLE_HI + (95,),
-                            width=max(1, int(0.6 * scale)))
-    return img
-
-
-def build_vision_gem():
-    png = 176                        # shown at 88; gem body ~62 + glow margin
-    W = png * SS
-    c = W / 2
-    scale = W / 88
-    R = 31 * scale
-    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-
-    # octagonal diamond: cardinal points at R, diagonals pulled in
-    outline = []
-    for k in range(8):
-        ang = math.pi / 4 * k - math.pi / 2
-        r = R if k % 2 == 0 else R * 0.80
-        outline.append((c + r * math.cos(ang), c + r * math.sin(ang)))
-    table = [(c + (p[0] - c) * 0.45, c + (p[1] - c) * 0.45) for p in outline]
-
-    # faint nebula caught inside, then the facet work
-    img.alpha_composite(ak.nebula((W, W), outline, [
-        (NEB1, 70), (NEB2, 55), (NEB3, 45),
-    ], seed_shift=6))
-    img.alpha_composite(ak.facet_gem((W, W), outline, table, light_deg=235,
-                                     base=FACET_BASE, seed=17, ss=SS))
-
-    # rim glow + sharp rim + flares at the cardinal points
-    img.alpha_composite(ak.glow_line((W, W), outline, CYAN, int(2 * scale),
-                                     [(1.5 * scale, 130), (5 * scale, 75), (11 * scale, 40)]))
-    d = ImageDraw.Draw(img)
-    d.line(outline + [outline[0]], fill=ICE_SOFT + (235,),
-           width=max(1, int(1.0 * scale)), joint="curve")
-    img.alpha_composite(ak.point_flare((W, W), outline[0], 7 * scale, ICE, 150))
-    img.alpha_composite(ak.point_flare((W, W), outline[4], 5 * scale, ICE_SOFT, 110))
     return img
 
 
@@ -306,42 +147,11 @@ def build_disc_guides(inner, arcs):
     return img
 
 
-def build_astrolabe_ticks():
-    """1032x1032 (shown 516) - the rotating 72-tick clock ring as one baked
-    image (replaces 72 per-frame Rectangle transforms); majors every 30°."""
-    pw = 1032
-    W = pw * SS
-    k = W / 516
-    c = W / 2
-    img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    from PIL import ImageChops, ImageFilter
-    layer = Image.new("RGBA", (W, W), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    for i in range(72):
-        major = i % 6 == 0
-        a = math.radians(i * 5 - 90)
-        r0 = 258 * k
-        r1 = (258 - (7 if major else 3)) * k
-        col = GOLD + ((150 if major else 80),)
-        d.line([(c + r0 * math.cos(a), c + r0 * math.sin(a)),
-                (c + r1 * math.cos(a), c + r1 * math.sin(a))], fill=col, width=max(2, SS))
-    img = ImageChops.add(img, layer)
-    img = ImageChops.add(img, layer.filter(ImageFilter.GaussianBlur(1.2 * SS)).point(lambda p: p * 0.5))
-    return img
-
-
-ak.save(build_orb_seat(False), OUT / "orb-seat.png", SS)
-ak.save(build_orb_seat(True), OUT / "orb-seat-armed.png", SS)
-ak.save(build_house_seat(False), OUT / "house-seat.png", SS)
-ak.save(build_house_seat(True), OUT / "house-seat-selected.png", SS)
-ak.save(build_vision_gem(), OUT / "vision-gem.png", SS)
 ak.save(build_stardust_spark(), OUT / "stardust-spark.png", SS)
 ak.save(build_disc_guides(78, True), OUT / "console-guides.png", SS)
 ak.save(build_disc_guides(94, False), OUT / "meteore-guides.png", SS)
-ak.save(build_astrolabe_ticks(), OUT / "astrolabe-ticks.png", SS)
 # card-life rim/mask companions (alpha-only inputs for shaders/card-life.frag)
 ak.save(build_ring_rim(700, 258, 2), OUT / "disc-rim.png", 2)
-ak.save(build_ring_mask(700, 252, 2), OUT / "disc-mask.png", 2)
 ak.save(build_ring_rim(168, 29, SS), OUT / "orb-rim.png", SS)
 ak.save(build_ring_mask(168, 27, SS), OUT / "orb-mask.png", SS)
 ak.save(build_shard_rim(), OUT / "shard-rim.png", SS)

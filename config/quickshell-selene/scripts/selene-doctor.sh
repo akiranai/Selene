@@ -110,7 +110,7 @@ else pass "Selene-cursors is built"; fi
 # ── 5. committed assets present & non-empty ─────────────────────────────────
 section "Assets"
 crit=( "assets/painted/moon-relief.png" "overlays/StarCatalog.js" )
-for d in assets/ui assets/decor/selene assets/switcher assets/sounds; do
+for d in assets/ui assets/switcher assets/painted assets/sounds; do
     n=$(find "$SHELL_DIR/$d" -type f 2>/dev/null | wc -l)
     if [ "$n" -gt 0 ]; then pass "$d ($n files)"; else fail "$d empty or missing"; fi
 done
@@ -168,7 +168,6 @@ printf '  %s●%s found:  %s\n' "$GRN" "$RST" "${found#, }"
 info "absent tools switch off their feature - not a failure."
 for f in DMSerifDisplay-Regular DMSans SpaceGrotesk; do [ -s "$SHELL_DIR/assets/fonts/$f.ttf" ] || fail "bundled font missing: assets/fonts/$f.ttf"; done
 have python3 && { python3 -c 'import PIL' 2>/dev/null && info "python-pillow present (themed-asset regen OK)" || warn "python-pillow missing - palette regen of themed assets will fail (bundled assets still work)"; }
-have python3 && { python3 -c 'import numpy' 2>/dev/null && info "python-numpy present (sky moon finder OK)" || warn "python-numpy missing - the aurora crown can't find the moon in a sky picture"; }
 
 # ── verdict ─────────────────────────────────────────────────────────────────
 section "Summary"

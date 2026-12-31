@@ -3,7 +3,7 @@ import QtQuick
 
 // Opening surge for the disc family — a gold flare laps the 520px disc rim once
 // as the surface summons (the card-life shader driven surge-only: fire, plume,
-// smoke and breath all zeroed). Mirrors EclipseFlash's close. Anchor over the
+// smoke and breath all zeroed). Anchor over the
 // disc Item and feed `trigger`; a rising edge fires one lap, and the whole item
 // is only visible while the lap runs — zero idle cost.
 Item {
@@ -23,8 +23,6 @@ Item {
 
     Image { id: rimSrc;  visible: false; anchors.fill: shaderQuad
             source: Config.assetUrl("ui/disc-rim.png");  sourceSize: Qt.size(350, 350); asynchronous: true }
-    Image { id: maskSrc; visible: false; anchors.fill: shaderQuad
-            source: Config.assetUrl("ui/disc-mask.png"); sourceSize: Qt.size(350, 350); asynchronous: true }
     ShaderEffect {
         id: shaderQuad
         // the baked canvas is 700px for a 520px disc — margins place the rim on the disc's
@@ -46,6 +44,6 @@ Item {
         property color astralC: Theme.astral
         property color crystalC: Theme.crystal
         property var rimTex: rimSrc
-        property var maskTex: maskSrc
+        property var maskTex: rimSrc      // for fire and smoke, which are 0 here
     }
 }

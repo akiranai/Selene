@@ -66,4 +66,3 @@ reco|rsvg-convert|librsvg|repo|Selene's pointer in older programs
 reco|xcursorgen|xorg-xcursorgen|repo|Selene's pointer in older programs
 opt||hyprcursor|repo|Cursor theme format
 opt||python-pillow|repo|Themed-asset rendering (PIL)
-opt||python-numpy|repo|Finds the moon in a sky picture (aurora crown)

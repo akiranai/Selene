@@ -1,5 +1,5 @@
 import "."
-import ".."   // shell-root module — resolves HoverHalo / EclipseFlash from any subdir
+import ".."   // shell-root module
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
@@ -79,7 +79,7 @@ PanelWindow {
 
     // called back while it closes: as it was
     function open() {
-        closeAnim.stop(); eclipseGlow = 0
+        closeAnim.stop()
         if (!visible) { following = true; found = null; hovered = null; nameWay = ({}); closeSearch(); SkyData.observerTime = new Date(); SkyData.fetchTLE() }
         ModalState.requestOpen("skychart"); if (CarouselManager.styled) prog = 1; begin(visible); visible = true; anim.restart(); keySink.forceActiveFocus()
     }
@@ -111,16 +111,11 @@ PanelWindow {
     }
     property real prog: 0
     NumberAnimation { id: anim; target: root; property: "prog"; to: 1; duration: Motion.summonDur; easing.type: Motion.easeOpen }
-    property real eclipseGlow: 0   // gold rim flash while the dome collapses
     SequentialAnimation {
         id: closeAnim
         ParallelAnimation {
             NumberAnimation { target: root; property: "prog"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: Motion.easeEclipse }
             NumberAnimation { target: root; property: "tale"; to: Motion.shutTo * root.tale; duration: Motion.shutDur }
-            SequentialAnimation {
-                NumberAnimation { target: root; property: "eclipseGlow"; to: Motion.shutTo ? 0 : 1; duration: Math.round(Motion.shutDur * 0.45); easing.type: Easing.OutCubic }
-                NumberAnimation { target: root; property: "eclipseGlow"; to: 0; duration: Math.round(Motion.shutDur * 0.55); easing.type: Easing.InCubic }
-            }
         }
         PauseAnimation { duration: Motion.tail }
         ScriptAction { script: { root.visible = false; root.prog = 0 } }
@@ -186,7 +181,7 @@ PanelWindow {
         return best
     }
 
-    // backdrop is the shared CosmicBackdropWindow (continuous across carousel swaps);
+    // the scene behind it is MenuBackdrop, which stays while menus change;
     // its own dark hour — SkyHours "skychart" — now settles the sky so the real catalogue reads clean (the old
     // full-screen scrim popped in at the carousel's map moment and blinked the whole screen on every swap here)
     MouseArea { anchors.fill: parent; onClicked: root.close() }
@@ -217,7 +212,7 @@ PanelWindow {
     // everything below scales together as one unit (per-menu scale)
     DiscVeil {
         id: veil; menu: "skychart"; shown: root.visible; prog: root.prog; closing: closeAnim.running; zoom: Theme.discScale("skychart", root.height)
-        DiscCrown { id: crown; host: veil; discSize: 560; hub: 0; wheels: 0; marks: false; letters: 8; clockHand: false; visible: lake }
+        DiscCrown { id: crown; host: veil; discSize: 560; hub: 0; wheels: 0; marks: false; letters: 8; clockHand: false }
     Item {
         id: scaleWrap
         anchors.fill: parent; scale: veil.zoom
@@ -227,7 +222,7 @@ PanelWindow {
     // ── title ──
     Column {
         anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height/2 - (crown.lake ? 318 : 294) - height   // sits on the rim, whatever the text size
+        y: parent.height/2 - 318 - height   // sits on the rim, whatever the text size
         spacing: 2; opacity: root.prog * root.part(0.36, 0.50) * veil.clear(0)
         Text { anchors.horizontalCenter: parent.horizontalCenter; text: Config.t("skychart.title"); color: Theme.moonstone; font.family: Theme.fontSerif; font.pixelSize: Theme.textTitle; font.weight: Theme.serifTitleWeight }
         Row {
@@ -242,22 +237,13 @@ PanelWindow {
     }
     // live indicator
     Row {
-        x: parent.width/2 + 175; y: parent.height/2 - (crown.lake ? 361 : 337); spacing: 5; opacity: root.prog * root.part(0.40, 0.54) * on
+        x: parent.width/2 + 175; y: parent.height/2 - 361; spacing: 5; opacity: root.prog * root.part(0.40, 0.54) * on
         property real on: root.following ? 1 : 0.35
         Behavior on on { enabled: Motion.on; NumberAnimation { duration: Theme.durFast } }
         // by the shared slow clock: endless animations have the whole window drawn at the screen's full rate. 0.864: at 144 Hz Qt ran them that much faster than written
         SlowPhase { id: pulse; period: 1800 * 0.864; running: root.visible && root.following && Motion.on }
         Rectangle { width: 7; height: 7; radius: 3.5; anchors.verticalCenter: parent.verticalCenter; color: Theme.aurora; opacity: Motion.on ? 1 - 0.65 * pulse.wave : 1 }
         Text { text: Config.t("skychart.live"); color: Theme.aurora; font.family: Theme.fontSans; font.pixelSize: Theme.textXS; font.letterSpacing: 1; SoftShade {} }
-    }
-
-    // eclipse flash — gold ring riding the collapsing rim as the dome closes
-    EclipseFlash {
-        anchors.centerIn: parent
-        width: 520; height: 520
-        z: 80
-        glow: root.eclipseGlow
-        discP: (0.6 + 0.4 * Math.min(1, root.prog * 2)) * root.prog
     }
 
     // ════════════════════ the dome ════════════════════
@@ -271,11 +257,11 @@ PanelWindow {
         // pointer-depth parallax — the dome drifts a touch opposite the cursor
         transform: [
             Translate { x: Dial.leanX; y: Dial.leanY },
-            // while menus change the things turn one hour (without the lake the whole disc tilts like a page)
-            Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: CarouselManager.lake ? 0 : 1; z: CarouselManager.lake ? 1 : 0 } angle: veil.tilt }
+            // while menus change the things turn one hour
+            Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: 0; z: 1 } angle: veil.tilt }
         ]
 
-        // on the lake the clock's enamel band is the horizon: the map lies in its glass
+        // the clock's enamel band is the horizon: the map lies in its glass
 
         // the sky behind the map, night, and day over it. Painted once for each palette
         Repeater {
@@ -299,7 +285,7 @@ PanelWindow {
         // intensity scaled by the local Bortle class (1 = pristine/invisible, 9 = inner-city).
         Canvas {
             id: lpCanvas
-            readonly property real strength: (Math.max(1, Math.min(9, Config.skychartBortle)) - 1) / 8 * (crown.lake ? 0.3 : 1) * 0.34
+            readonly property real strength: (Math.max(1, Math.min(9, Config.skychartBortle)) - 1) / 8 * 0.3 * 0.34
             readonly property color ink: Painted.warm
             anchors.fill: parent; opacity: 1 - root.day; visible: opacity > 0
             onStrengthChanged: requestPaint()
@@ -311,22 +297,20 @@ PanelWindow {
             }
         }
 
-        // altitude guide circles (30°, 60°) + gold horizon rim
+        // altitude guide circles (30°, 60°)
         Repeater {
             model: [30, 60]
             Rectangle { anchors.centerIn: parent
                 width: 2 * SkyData.radius(modelData); height: width; radius: width/2
                 color: "transparent"; border.color: Theme.tint(Theme.crystal, 0.13); border.width: 1 }
         }
-        Rectangle { anchors.centerIn: parent; width: 2*SkyData.domeR; height: width; radius: SkyData.domeR
-            color: "transparent"; border.color: Theme.tint(Theme.gold, 0.7); border.width: crown.lake ? 0 : 1 }
 
         // cardinal directions (static — horizon-fixed view, N always at top)
         Repeater {
             model: [ {t:Config.t("skychart.dir_n"),az:0,big:true}, {t:Config.t("skychart.dir_e"),az:90,big:true}, {t:Config.t("skychart.dir_s"),az:180,big:true}, {t:Config.t("skychart.dir_o"),az:270,big:true},
                      {t:Config.t("skychart.dir_ne"),az:45}, {t:Config.t("skychart.dir_se"),az:135}, {t:Config.t("skychart.dir_so"),az:225}, {t:Config.t("skychart.dir_no"),az:315} ]
             Text { textFormat: Text.PlainText
-                property real rr: crown.lake ? 265 : SkyData.domeR + (modelData.big ? 16 : 13)
+                property real rr: 265
                 x: 260 + rr*Math.sin(modelData.az*Math.PI/180) - width/2
                 y: 260 - rr*Math.cos(modelData.az*Math.PI/180) - height/2
                 text: modelData.t
@@ -749,7 +733,7 @@ PanelWindow {
 
     // ── search pill — top-right of the dome ──
     Column {
-        x: parent.width/2 + 260 + (crown.lake ? 64 : 36) + 20 * (1 - root.rightP)
+        x: parent.width/2 + 260 + 64 + 20 * (1 - root.rightP)
         y: parent.height/2 - 285
         spacing: 4; opacity: root.prog * root.rightP
         Rectangle {
@@ -812,7 +796,7 @@ PanelWindow {
             Behavior on opacity { enabled: Motion.on; NumberAnimation { duration: 110 } }
             x: 12; text: Config.t("skychart.search_none")
             color: Theme.tint(Theme.cyan, 0.75); font.family: Theme.fontSans; font.pixelSize: Theme.textXS; font.italic: true
-            SoftShade { visible: crown.lake }
+            SoftShade {}
         }
     }
 
@@ -820,7 +804,7 @@ PanelWindow {
     // fighting the light-pollution glow for legibility) ──
     Column {
         id: night
-        x: parent.width/2 - 260 - (crown.lake ? 270 : 230) - 20 * (1 - root.leftP)
+        x: parent.width/2 - 260 - 270 - 20 * (1 - root.leftP)
         y: parent.height/2 + 140
         width: 210
         spacing: 2; opacity: root.prog * root.leftP * on; visible: on > 0
@@ -837,7 +821,7 @@ PanelWindow {
     Item {
         id: slider
         anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height/2 + (crown.lake ? 330 : 285); width: 480; height: 30; opacity: root.prog * root.part(0.56, 0.72)
+        y: parent.height/2 + 330; width: 480; height: 30; opacity: root.prog * root.part(0.56, 0.72)
         property real frac: { var t = SkyData.observerTime; return (t.getHours()*3600 + t.getMinutes()*60 + t.getSeconds())/86400 }
         Behavior on frac { enabled: SkyData.turns && !track.drags; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }      // under the hand it does not lag
         SoftShade { height: 44; strength: 0.5 }
@@ -883,7 +867,7 @@ PanelWindow {
     // ── footer ──
     HintLine {
         anchors.horizontalCenter: parent.horizontalCenter
-        y: parent.height/2 + (crown.lake ? 374 : 330); opacity: root.prog * root.part(0.70, 0.84) * veil.clear(180) * root.footP
+        y: parent.height/2 + 374; opacity: root.prog * root.part(0.70, 0.84) * veil.clear(180) * root.footP
         text: Config.t(root.footSearch ? "skychart.footer_search" : "skychart.footer")
     }
     } }  // scaleWrap, veil

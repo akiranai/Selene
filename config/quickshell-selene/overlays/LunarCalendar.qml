@@ -1,5 +1,5 @@
 import "."
-import ".."   // shell-root module — resolves HoverHalo / EclipseFlash from any subdir
+import ".."   // shell-root module
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
@@ -41,7 +41,7 @@ PanelWindow {
 
     function open() {
         var back = visible                              // called back while it closes: it turns round, everything on it stays as it was
-        closeAnim.stop(); eclipseGlow = 0
+        closeAnim.stop()
         if (!back) {
             ringTurn.stop(); today = new Date(); selectedDay = today; displayedMonth = shownMonth = firstOf(today); ringP = bandP = wave = 1
             leaves.reset(); AlmanacState.readSky()
@@ -103,16 +103,9 @@ PanelWindow {
 
     property real prog: 0
     NumberAnimation { id: anim; target: root; property: "prog"; to: 1; duration: Motion.summonDur; easing.type: Motion.easeOpen }
-    property real eclipseGlow: 0   // gold rim flash while the disc collapses
     SequentialAnimation {
         id: closeAnim
-        ParallelAnimation {
-            NumberAnimation { target: root; property: "prog"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: Motion.easeEclipse }
-            SequentialAnimation {
-                NumberAnimation { target: root; property: "eclipseGlow"; to: Motion.shutTo ? 0 : 1; duration: Math.round(Motion.shutDur * 0.45); easing.type: Easing.OutCubic }
-                NumberAnimation { target: root; property: "eclipseGlow"; to: 0; duration: Math.round(Motion.shutDur * 0.55); easing.type: Easing.InCubic }
-            }
-        }
+        NumberAnimation { target: root; property: "prog"; to: Motion.shutTo; duration: Motion.shutDur; easing.type: Motion.easeEclipse }
         PauseAnimation { duration: Motion.tail }
         ScriptAction { script: { root.visible = false; root.prog = 0 } }
     }
@@ -204,15 +197,6 @@ PanelWindow {
         onKey: function(e) { root.press(e) }
     }
 
-    // eclipse flash — gold ring riding the collapsing rim as the disc closes
-    EclipseFlash {
-        anchors.centerIn: parent
-        width: 520; height: 520
-        z: 80
-        glow: root.eclipseGlow
-        discP: (0.6 + 0.4 * Math.min(1, root.prog * 2)) * root.prog
-    }
-
     // ════════════════════ the disc ════════════════════
     Item {
         id: disc
@@ -233,8 +217,8 @@ PanelWindow {
         // pointer-depth parallax — the disc drifts a touch opposite the cursor
         transform: [
             Translate { x: Dial.leanX; y: Dial.leanY },
-            // while menus change the things turn one hour (without the lake the whole disc tilts like a page)
-            Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: CarouselManager.lake ? 0 : 1; z: CarouselManager.lake ? 1 : 0 } angle: veil.tilt }
+            // while menus change the things turn one hour
+            Rotation { origin.x: 260; origin.y: 260; axis { x: 0; y: 0; z: 1 } angle: veil.tilt }
         ]
         function px(r, deg) { return 260 + r * Math.sin(deg*Math.PI/180) }
         function py(r, deg) { return 260 - r * Math.cos(deg*Math.PI/180) }
@@ -244,20 +228,6 @@ PanelWindow {
             model: [105, 165, 210]
             Rectangle { anchors.centerIn: parent; width: modelData*2; height: width; radius: width/2; color: "transparent"; border.color: Theme.tint(Theme.crystal, 0.10); border.width: 1 }
         }
-        // decor pack ornaments (rune ring / frame) — rim hides when a frame PNG is active
-        DiscDecor { id: decor; visible: !crown.lake }
-        // outer gold rim + rotating ticks
-        Rectangle { visible: !crown.lake && decor.frameUrl === ""; anchors.centerIn: parent; width: 516; height: 516; radius: 258; color: "transparent"; border.color: Theme.tint(Theme.gold, 0.78); border.width: 1 }
-        Item {
-            anchors.centerIn: parent; width: 516; height: 516
-            visible: !crown.lake
-            RotationAnimation on rotation { running: root.visible && Motion.on; loops: Animation.Infinite; from: 0; to: 360; duration: 60000 }
-            Repeater {
-                model: 72
-                Rectangle { width: 1; height: index%6===0?6:3; color: Theme.tint(Theme.gold, index%6===0?0.5:0.25); x: 258-width/2; y: 0; transform: Rotation { origin.x: 0.5; origin.y: 258; angle: index*5 } }
-            }
-        }
-
         // running timers: one ring each, emptying (three at most, the focus first). One that ends goes out, the others close up
         Repeater {
             model: 3
@@ -276,8 +246,8 @@ PanelWindow {
                 opacity: now ? root.part(0.36, 0.50) : 0; visible: opacity > 0
                 Behavior on opacity { enabled: Motion.on && root.tale === 1; NumberAnimation { duration: Motion.pace(260); easing.type: Easing.InOutSine } }
                 ShapePath {
-                    strokeColor: !tring.timer ? "transparent" : tring.timer.kind === "focus" ? Theme.rose : tring.timer.kind === "break" ? Theme.aurora : Theme.gold; strokeWidth: crown.lake ? 1.6 : 2.5; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                    PathAngleArc { centerX: 260; centerY: 260; radiusX: crown.lake ? 172 + tring.index * 5 : 176 - tring.index * 9; radiusY: radiusX; startAngle: -90; sweepAngle: tring.sweep }
+                    strokeColor: !tring.timer ? "transparent" : tring.timer.kind === "focus" ? Theme.rose : tring.timer.kind === "break" ? Theme.aurora : Theme.gold; strokeWidth: 1.6; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                    PathAngleArc { centerX: 260; centerY: 260; radiusX: 172 + tring.index * 5; radiusY: radiusX; startAngle: -90; sweepAngle: tring.sweep }
                 }
             }
         }
@@ -305,10 +275,10 @@ PanelWindow {
             color: "transparent"; border.color: Theme.moonstone; border.width: 1.5; opacity: 0.9 * lit * root.ringP * root.entry(day)
         }
         // today is larger and pulled inward; larger too on the day of one of the moon's faces
-        function orbit(today) { return (today ? 216 : 222) - (crown.lake ? 7 : 0) }
+        function orbit(today) { return today ? 209 : 215 }
         function moonR(day, today) { return today ? 12 : root.faces[day] !== undefined ? 9 : 8 }
 
-        // ── day moons orbit (r=222) ──
+        // ── day moons orbit (r=215) ──
         // by the shared slow clock: endless animations have the whole window drawn at the screen's full rate. 0.864: at 144 Hz Qt ran them that much faster than written
         SlowPhase { id: drift; wrap: false; rate: 1 / 0.864; running: root.visible && Motion.on }      // seconds
         SlowPhase { id: breath; period: 3600 * 0.864; running: drift.running }
@@ -330,7 +300,7 @@ PanelWindow {
                 Behavior on free { enabled: Motion.on && root.visible; NumberAnimation { duration: 180; easing.type: Easing.InOutSine } }
                 readonly property real entry: root.entry(day)
                 opacity: entry * root.ringP
-                property real r: disc.orbit(isToday) + lift * free + (crown.lake ? 0 : (1 - entry) * 70)       // on the lake they roll in along the rim, not over the numbers
+                property real r: disc.orbit(isToday) + lift * free       // they roll in along the rim, not over the numbers
                 property real dang: ang - (1 - entry) * 14 * root.dir
                 x: disc.px(r, dang); y: disc.py(r, dang)
 
@@ -356,7 +326,7 @@ PanelWindow {
                 // day number — just outside the moon, toward the rim, so the ring
                 // reads as an actual calendar. Chosen or today it is gold, under the pointer it lights up
                 Text { textFormat: Text.PlainText
-                    property real nr: crown.lake ? 246 : dm.r + dm.moonR + 10     // on the lake in the enamel band
+                    property real nr: 246     // in the enamel band
                     x: disc.px(nr, dm.ang) - dm.x - width / 2
                     y: disc.py(nr, dm.ang) - dm.y - height / 2
                     text: dm.day; opacity: root.story === 2 ? root.part(0.75, 0.83) : 1

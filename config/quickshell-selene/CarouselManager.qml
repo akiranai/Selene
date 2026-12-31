@@ -2,48 +2,36 @@ pragma Singleton
 import QtQuick
 import "."
 
-// The way from one menu to the next. Ctrl+◂/▸ inside any open disc surface
-// cycles to the sibling surface. Selene's surfaces are independent PanelWindows: ModalState.call opens
-// the target, which closes the current one (mutual exclusion). This singleton owns the order + progress clock.
+// The way from one menu to the next. Ctrl+◂/▸ inside any menu goes to the one beside it. The menus are independent PanelWindows:
+// ModalState.call opens the target, which closes the current one (mutual exclusion). This singleton owns the order and the clock of the change.
 QtObject {
     id: mgr
 
-    // carousel order + per-surface signature colours
+    // the order, and the colour of each one's arrow (CarouselNav)
     readonly property var surfaces: [
-        { name: "launcher",  label: Config.t("carousel.launcher"),  a: "gold",      b: "starlight" },
-        { name: "calendar",  label: Config.t("carousel.calendar"),  a: "moonstone", b: "gold" },
-        { name: "console",   label: Config.t("carousel.console"),   a: "crystal",   b: "starlight" },
-        { name: "overview",  label: Config.t("carousel.overview"),  a: "crystal",   b: "aurora" },
-        { name: "power",     label: Config.t("carousel.power"),     a: "rose",      b: "magenta" },
-        { name: "astrolabe", label: Config.t("carousel.astrolabe"), a: "aurora",    b: "gold" },
-        { name: "skychart",  label: Config.t("carousel.skychart"),  a: "starlight", b: "nebula" },
-        { name: "meteore",   label: Config.t("carousel.meteore"),   a: "gold",      b: "crystal" },
-        { name: "settings",  label: Config.t("carousel.settings"),  a: "gold",      b: "moonstone" }
+        { name: "launcher",  label: Config.t("carousel.launcher"),  tone: "gold" },
+        { name: "calendar",  label: Config.t("carousel.calendar"),  tone: "moonstone" },
+        { name: "console",   label: Config.t("carousel.console"),   tone: "crystal" },
+        { name: "overview",  label: Config.t("carousel.overview"),  tone: "crystal" },
+        { name: "power",     label: Config.t("carousel.power"),     tone: "rose" },
+        { name: "astrolabe", label: Config.t("carousel.astrolabe"), tone: "aurora" },
+        { name: "skychart",  label: Config.t("carousel.skychart"),  tone: "starlight" },
+        { name: "meteore",   label: Config.t("carousel.meteore"),   tone: "gold" },
+        { name: "settings",  label: Config.t("carousel.settings"),  tone: "gold" }
     ]
     function indexOf(name) { for (var i = 0; i < surfaces.length; i++) if (surfaces[i].name === name) return i; return -1 }
 
     property int  fromIdx: 0
     property int  toIdx: 0
-    property int  navDir: 1            // +1 = next (left→right comet), -1 = prev
-    property real cometSeed: 0         // re-rolled each swap → random comet path/brightness
-    property real progress: 0          // 0..1, drives both shaders
+    property int  navDir: 1            // +1 = next, -1 = prev
+    property real progress: 0          // 0..1
     property bool transitioning: false
-    readonly property bool reduced: !Config.animations    // reduced-motion → cross-fade, no particles
+    readonly property bool reduced: !Config.animations    // nothing moves: the next menu simply takes the place of this one
+    onProgressChanged: if (queued !== 0 && progress >= ready) { var q = queued; queued = 0; call(indexOf(ModalState.active), q) }
 
-    // comet lifecycle for the backdrop shader, in SECONDS since the swap began.
-    // The streak ends with the flight; the backdrop's tint wipe trails it at ~half
-    // speed, so the clock keeps counting past the flight until the wipe lands. -1 = idle.
-    readonly property real flightSec: Math.max(0.25, Config.carouselDuration / 1000)
-    property real sweepValue: -1
-    onProgressChanged: {
-        if (transitioning && !reduced) sweepValue = progress * flightSec
-        if (queued !== 0 && progress >= ready) { var q = queued; queued = 0; call(indexOf(ModalState.active), q) }
-    }
-
-    // The painted menus are one clock. It stays while the things on it turn one hour, its wheels run on and its little moon walks to the next
+    // The menus are one clock. It stays while the things on it turn one hour, its wheels run on and its little moon walks to the next
     // menu's hour. It can be called on to another menu at any moment: everything goes on from where it is (Dial.qml, overlays/DiscVeil.qml).
-    readonly property bool lake: Config.menuScene !== "nebula" && !reduced
-    readonly property bool styled: transitioning && lake
+    readonly property bool styled: transitioning && !reduced
     readonly property int styleDur: Math.round(Config.carouselDuration * 1.12)
     readonly property real eased: progress * progress * (3 - 2 * progress)
     signal hold()                      // `progress` is about to start again: keep what follows from it
@@ -58,20 +46,18 @@ QtObject {
     // ModalState: another menu was called by its own key while one is open (or still closing): the same change, the short way round
     function across(from, to) {
         var a = indexOf(from), b = indexOf(to), n = surfaces.length
-        if (!lake || a < 0 || b < 0 || a === b || transitioning && b === toIdx) return
+        if (reduced || a < 0 || b < 0 || a === b || transitioning && b === toIdx) return
         var d = ((b - a) % n + n) % n
         begin(a, b, d * 2 > n ? d - n : d)
     }
     function begin(a, b, steps) {
         hold()
         fromIdx = a; toIdx = b; navDir = steps < 0 ? -1 : 1
-        cometSeed = Math.random() * 997.0
         transitioning = true
-        settleAnim.stop()
-        sweepValue = reduced ? -1 : 0
+        sweep.stop()
         progress = 0
         anim.restart()
-        if (!lake) return
+        if (reduced) return
         if (!Dial.on) { lampGlide.enabled = false; lampTo = a * 40; lamp = lampTo; lampGlide.enabled = Qt.binding(function() { return Motion.on }); ahead = 0 }      // from rest: the moon stands at the hour of the menu that leaves
         queued = 0; walk(steps - ahead); ahead = 0
         Dial.change(surfaces[a].name, surfaces[b].name)
@@ -86,10 +72,10 @@ QtObject {
     readonly property real ready: 0.34
     function navigate(dir) {
         var cur = indexOf(ModalState.active)
-        if (cur < 0) return            // not on a carousel surface → ignore (keep Ctrl+arrow free for the surface)
+        if (cur < 0) return            // not on one of these menus → ignore (keep Ctrl+arrow free for the window)
         if (!transitioning) { call(cur, dir); return }
         if (reduced) { call(swapTimer.running ? toIdx : cur, dir); return }     // nothing moves: every press counts at once
-        if (!lake || Math.abs(queued + dir) >= surfaces.length) return
+        if (Math.abs(queued + dir) >= surfaces.length) return
         if (progress >= ready) { call(cur, dir); return }
         queued += dir; ahead += dir; walk(dir)
     }
@@ -97,7 +83,7 @@ QtObject {
         var n = surfaces.length, to = ((cur + h) % n + n) % n
         if (to === cur) { ahead = 0; return }
         begin(cur, to, h)
-        if (lake) ModalState.call(surfaces[to].name); else swapTimer.restart()
+        if (reduced) swapTimer.restart(); else ModalState.call(surfaces[to].name)
     }
     // to one menu by name, from a key inside another
     function go(name) {
@@ -112,46 +98,20 @@ QtObject {
         halted()
         finish()
     }
-
-    // 3D orrery-page tilt — Y-axis degrees for a surface's disc during a swap (0 idle), without the lake.
-    // The outgoing page tilts away with progress; the incoming counter-tilts and settles.
-    function tiltFor(name) {
-        if (!transitioning || reduced || lake) return 0
-        var i = indexOf(name)
-        if (i === fromIdx && i !== toIdx) return -12 * navDir * progress
-        if (i === toIdx) return 12 * navDir * (1 - progress)
-        return 0
-    }
     function finish() {
         hold()
         transitioning = false; progress = 0
-        if (reduced) { sweepValue = -1; return }
-        // keep the seconds clock counting (same 1 s/s rate) until the trailing tint
-        // wipe completes — the shader's wipe ends at sweep = 2.2 × flight (+ margin)
-        settleAnim.from = flightSec
-        settleAnim.to = flightSec * 2.4
-        settleAnim.duration = Math.round(flightSec * 1.4 * 1000)
-        settleAnim.restart()
+        if (!reduced) sweep.restart()
     }
-    property NumberAnimation settleAnim: NumberAnimation {
-        target: mgr; property: "sweepValue"
-        easing.type: Easing.Linear
-        // gc once the choreography is fully settled — swaps generate ~1MB of JS
-        // garbage each and the engine won't collect on its own until pressured
-        onFinished: { mgr.sweepValue = -1; gc() }
-    }
+    // once all is at rest: a change leaves about 1 MB of JS garbage behind, and the engine would not collect it by itself for a long time
+    property Timer sweep: Timer { interval: Math.round(Math.max(250, Config.carouselDuration) * 1.4); onTriggered: gc() }
 
-    // progress clock — duration from Config (reduced motion uses a quick cross-fade)
     property NumberAnimation anim: NumberAnimation {
         target: mgr; property: "progress"; from: 0; to: 1
-        duration: mgr.reduced ? 220 : mgr.lake ? mgr.styleDur : Config.carouselDuration
-        easing.type: mgr.lake ? Easing.Linear : Easing.OutCubic
+        duration: mgr.reduced ? 220 : mgr.styleDur
+        easing.type: mgr.reduced ? Easing.OutCubic : Easing.Linear
         onFinished: mgr.finish()
     }
-    // without the lake: open the target ~a third in, so the outgoing disc is still fading out as the incoming
-    // fades in → the two discs cross-dissolve (particles are now just a light accent on top).
-    property Timer swapTimer: Timer {
-        interval: mgr.reduced ? 60 : Math.round(Config.carouselDuration * 0.32)
-        onTriggered: ModalState.call(mgr.surfaces[mgr.toIdx].name)
-    }
+    // without animations: a moment later, so that a press that follows at once still counts
+    property Timer swapTimer: Timer { interval: 60; onTriggered: ModalState.call(mgr.surfaces[mgr.toIdx].name) }
 }

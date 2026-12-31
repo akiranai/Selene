@@ -5,10 +5,9 @@ import "almanac-logic.js" as Almanac
 import "."
 
 // Ornaments — the colours of the engraved ornaments.
-// Gold pieces in assets/ui/engraved/ are TONE maps; Engraved.qml tints them with the four
-// colours below (derived from Theme, so the set follows the accent live). Star pieces
-// (glint-*, moon-*) are cold colour. Pieces always load from the bundle: they're palette-
-// independent, and a themed-assets dir made before this set has none of them.
+// The cartouche in assets/ui/engraved/ is a TONE map; EngravedTitle.qml tints it with the four
+// colours below (derived from Theme, so it follows the accent live). The star (Glint.qml) is cold
+// colour. Both always load from the bundle: they need no other picture for another palette.
 QtObject {
     id: root
 

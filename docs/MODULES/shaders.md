@@ -38,6 +38,7 @@ not baked again, when two halves differ, and when a value is asked for that nobo
 |---|---|---|
 | `menu-lake` | `MenuLake.qml` | The lake from above |
 | `moon-wings` | `MoonWings.qml` | Butterflies of light over it |
+| `menu-picture` | `MenuPicture.qml` | Your own picture instead of the lake: darkened as far as its own brightness asks, more under the clock |
 | `dial-face` | `DialFace.qml` | The clock. Its wheels are pictures of their relief (`scripts/build-clockwork.py`), lit here |
 | `disc-veil` | `DiscVeil.qml` | The first opening of a day: the shadow of an eclipse moves off |
 | `moon-dust` | `DiscCrown.qml` | Silver dust round the moon in the middle |
@@ -45,11 +46,8 @@ not baked again, when two halves differ, and when a value is asked for that nobo
 | `dial-twig`, `dial-bloom` | `TwigLine.qml` | A level: the wood, and its blossoms with what drifts about them (all in one mesh). Pieces: `scripts/build-dial-twig.py`, `scripts/build-dial-blossom.py` |
 | `panel-rim` | `PanelFrame.qml` | The frame of a window: the band of the clock made narrow |
 | `sheet` | `Sheet.qml` | How a window opens and closes |
-| `engrave-tint` | `Engraved.qml` | Gold pieces in the accent of the palette |
+| `engrave-tint` | `EngravedTitle.qml` | Gold pieces in the accent of the palette |
 | `vision-light`, `vision-star` | `VisionNight.qml` | A palette as a light on the water, a colour as a star |
-| `cosmic-backdrop` | `CosmicBackdrop.qml` | The nebula. `iTime` is time that QML has already multiplied by the speed; `sweep` the seconds of the comet between two menus. `cometWipe()` and `carouselComet()` have to stay alike: the colours follow the comet |
-| `aurora`, `sky-grade` | `AuroraLayer.qml`, `SpaceBackdrop.qml` | Northern light over the nebula; your own picture in the colours of the hour |
-| `carousel-anchor` | `CarouselTransition.qml` | The light in the middle of a change (nebula only) |
 
 ## Window switcher and screensaver
 

@@ -8,7 +8,7 @@ Column {
     id: page
     required property var ctl
     spacing: 6
-    readonly property bool tree: Config.lockScene === "tree"
+    readonly property bool tree: Config.lockScene !== "picture"
     Head { text: Config.t("control.idleTitle") }
     ToggleRow { key: "screensaver"; label: Config.t("control.screensaver") }
     PickRow { key: "saverScene"; live: Config.screensaver; label: Config.t("control.saverScene"); hint: Config.t(Config.saverScene === "night" ? "control.saverSceneNightHint" : "control.saverSceneWindowsHint")
@@ -22,14 +22,14 @@ Column {
     PickRow { holds: true; label: Config.t("control.keepAwakeFor"); options: [{ key: "30", label: "30 min" }, { key: "60", label: "1 h" }, { key: "120", label: "2 h" }, { key: "240", label: "4 h" }]; onPicked: function(k) { LunarConsoleState.keepAwakeFor(+k) } }
 
     Head { text: Config.t("control.lockTitle") }
-    PickRow { key: "lockScene"; label: Config.t("control.lockScene"); hint: Config.t(page.tree ? "control.lockSceneTreeHint" : Config.lockScene === "picture" ? "control.lockScenePictureHint" : "control.lockSceneNebulaHint")
-              options: [{ key: "tree", label: Config.t("control.lockSceneTree") }, { key: "picture", label: Config.t("control.lockScenePicture") }, { key: "nebula", label: Config.t("control.lockSceneNebula") }] }
+    PickRow { key: "lockScene"; label: Config.t("control.lockScene"); hint: Config.t(page.tree ? "control.lockSceneTreeHint" : "control.lockScenePictureHint")
+              options: [{ key: "tree", label: Config.t("control.lockSceneTree") }, { key: "picture", label: Config.t("control.lockScenePicture") }] }
     PickRow { key: "lockSeason"; shown: page.tree; label: Config.t("control.lockSeason"); options: [{ key: "turn", label: Config.t("control.lockSeasonTurn") }, { key: "year", label: Config.t("control.lockSeasonYear") }, { key: "blossom", label: Config.t("control.lockSeasonBlossom") }] }
     ToggleRow { key: "lockWeather"; shown: page.tree; label: Config.t("control.lockWeather"); hint: Config.t("control.lockWeatherHint") }
     ToggleRow { key: "lockFireflies"; shown: page.tree; label: Config.t("control.lockFireflies"); hint: Config.t("control.lockFirefliesHint") }
     ToggleRow { key: "lockSurprises"; shown: page.tree; label: Config.t("control.lockSurprises"); hint: Config.t("control.lockSurprisesHint") }
-    PathRow { key: "lockPicture"; ctl: page.ctl; shown: Config.lockScene === "picture"; label: Config.t("control.lockPicture") }
-    Flow { visible: Config.lockScene === "picture"; width: parent.width; spacing: 6
+    PathRow { key: "lockPicture"; ctl: page.ctl; shown: !page.tree; label: Config.t("control.lockPicture") }
+    Flow { visible: !page.tree; width: parent.width; spacing: 6
         Repeater { model: ctl.wallpapers; WallThumb { required property string modelData; path: ctl.wpDir + modelData; sel: path === Config.lockPicture; onAct: Config.put("lockPicture", path) } } }
     SliderRow { key: "lockBackdropBright"; label: Config.t("control.lockBright"); from: 0.4; to: 1.6; suffix: "×" }
     PathRow { key: "lockChibi"; ctl: page.ctl; label: Config.t("control.lockChibi"); hint: Config.t("control.lockChibiHint") }

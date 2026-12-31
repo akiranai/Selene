@@ -8,10 +8,8 @@ import json, os, shutil, sys
 
 # Only the look: no place, app, history or rule goes into a file outside the account.
 LOOK = """accent activePalette paletteTokens fontSerif fontSans fontMono fontScale uiLocale animations animSpeed
-animFps barClock24 cosmicBackdrop cosmicIntensity cosmicDrift cosmicStars cosmicStarDensity cosmicMeteors cosmicDetail
-cosmicHeart cosmicAurora cosmicAuroraColor cosmicAuroraSpeed cosmicVibrance cosmicVignette cosmicMeteorBright
-cosmicMeteorTrail moonGlow moonHaloSpeed moonPulse moonMaria moonEarthshine moonGlowColor lockBackdropBright lockScene
-lockSeason lockSurprises lockFireflies lightScenes""".split()
+animFps barClock24 moonGlow moonHaloSpeed moonPulse moonMaria moonEarthshine moonGlowColor
+lockBackdropBright lockScene lockSeason lockSurprises lockFireflies lightScenes""".split()
 
 src, out = sys.argv[1:]
 env = os.environ

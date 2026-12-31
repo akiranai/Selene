@@ -107,7 +107,7 @@ PanelWindow {
 
         Row { id: title
             x: panel.pad; y: 18; spacing: 8
-            Glint { size: 8; seed: 83; anchors.verticalCenter: parent.verticalCenter }
+            Glint { seed: 83; anchors.verticalCenter: parent.verticalCenter }
             Text { textFormat: Text.PlainText
                 text: Config.t("sigils.title")
                 color: Theme.moonstone; font.family: Theme.fontSerif; font.pixelSize: Theme.textPanel; font.weight: Theme.serifTitleWeight

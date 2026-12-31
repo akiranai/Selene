@@ -24,11 +24,12 @@ What they are made of:
 | File | |
 |---|---|
 | `DiscVeil` | One whole menu, its clock and the things on it. Turns the things by an hour when the next menu comes |
-| `DiscCrown`, `DialFace` | The clock itself: enamel band with the faces of the moon, wheels, a hand for the choice, one for the time. With the look "nebula" an engraved ring, for the launcher three (`DialRings`) |
+| `DiscCrown`, `DialFace` | The clock itself: enamel band with the faces of the moon, wheels, a hand for the choice, one for the time. |
+| `SunMoon` | While the launcher opens the sun sinks and the little moon rises to crown its clock |
 | `HouseMoon` | The round glass an icon sits in |
 | `TwigLine` | A level as a blossoming twig, on the circle of a clock or straight. Give it `value`, `row`, `startA`, `held`, `rim`; `brisk` where it is seen for a moment only |
-| `CosmicBackdropWindow` | The scene behind all of them: `MenuLake`, the lake from above, with `MoonWings`, its butterflies of light; or the nebula (`SpaceBackdrop`, `CosmicBackdrop`, `AuroraLayer`) |
-| `CarouselNav`, `CarouselTransition` | The arrows at the sides; the target `carousel` and the light in the middle of a change (nebula only) |
+| `MenuBackdrop` | The scene behind all of them: `MenuLake`, the lake from above, with `MoonWings`, its butterflies of light; or `MenuPicture`, a picture of your own |
+| `CarouselNav` | The arrows at the sides, and the target `carousel` |
 
 ## Small windows
 
@@ -91,9 +92,9 @@ off while it is shaken. If the pointer jumps, the pen is lifted: nothing is draw
 |---|---|
 | Buttons, switches, sliders | `SelButton`, `MoonToggle`, `StarSlider` |
 | A field to type in, a long list, the small buttons in a row | `SelField`, `ScrollMark`, `RowTool` |
-| Frames and gold | `PanelFrame`, `Engraved`, `EngravedTitle`, `Glint`, `DiscDecor` (pieces of a decor pack) |
+| Frames and gold | `PanelFrame`, `EngravedTitle`, `Glint` |
 | Words on a moving scene | `WordPlate`, `SoftShade`, `SoftEdges`, `HintLine` (the line of keys under a clock) |
-| Light and movement | `HoverHalo`, `HoverLift`, `Cascade`, `IdleBob`, `Stardust`, `CardGlint`, `GlowBloom`, `EclipseFlash`, `DiscSurge` |
+| Light and movement | `HoverHalo`, `HoverLift`, `Cascade`, `IdleBob`, `Stardust`, `CardGlint`, `GlowBloom`, `DiscSurge` |
 | One page or text gives way to another | `PageTurn`; `DipText` in the main folder |
 | Is it the hand or a resting mouse? | `PointerSense`: a menu that opens under the pointer must not choose anything |
 | Saving work | `Lighter` (draws a costly scene smaller), `StepOnly` (nothing between two steps), `Watched` (does anybody see it?) |

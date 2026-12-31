@@ -1,5 +1,5 @@
 import "."
-import ".."   // shell-root module — resolves HoverHalo / EclipseFlash from any subdir
+import ".."   // shell-root module — resolves HoverHalo and others from any subdir
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland

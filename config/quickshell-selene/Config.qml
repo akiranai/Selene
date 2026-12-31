@@ -39,7 +39,7 @@ QtObject {
     property alias fontScale:     data.fontScale       // console/text scale (the settings-driven size)
     property alias uiLocale:      data.uiLocale        // UI language — picks ~/.config/selene/lexicon.<uiLocale>.json (see t())
     property alias uiScrollSpeed: data.uiScrollSpeed   // wheel-scroll multiplier in Settings (contentY moves angleDelta×this)
-    property alias assetVersion:  data.assetVersion    // cache-bust counter for palette-themed assets (see assetUrl/decorUrl)
+    property alias assetVersion:  data.assetVersion    // cache-bust counter for palette-themed assets (see assetUrl)
     property alias themedAssetsReady: data.themedAssetsReady  // true once a palette regen has produced ~/.config/selene/themed-assets
     property alias animations:    data.animations      // master motion switch
     property alias effectsExclusions: data.effectsExclusions // appIds that keep effects alive while fullscreen (substring match)
@@ -146,21 +146,8 @@ QtObject {
     property alias audioFollowBt: data.audioFollowBt   // Bluetooth headphones take the sound when they connect
     property alias recordTarget:  data.recordTarget    // recording target: focused | all | region
     property alias menuScales:    data.menuScales      // per-menu UI scale { "<menu key>": <real> } — 1.0 = native (see Theme.menuScale)
-    property alias cosmicBackdrop:  data.cosmicBackdrop   // animated nebula behind menu surfaces (else static dark)
-    property alias cosmicIntensity: data.cosmicIntensity  // nebula brightness 0..1
-    property alias cosmicDrift:     data.cosmicDrift       // nebula drift-speed multiplier 0..2 (0 = still)
-    property alias cosmicStars:     data.cosmicStars       // twinkling procedural stars in the nebula
-    property alias cosmicStarDensity: data.cosmicStarDensity // star-field crowding 0..2
-    property alias cosmicMeteors:   data.cosmicMeteors     // shooting-star frequency 0..2 (0 = none)
-    property alias cosmicDetail:    data.cosmicDetail      // nebula cloud fineness 0.5..2
-    property alias cosmicHeart:     data.cosmicHeart       // magenta spine strength 0..1
-    property alias cosmicAurora:    data.cosmicAurora      // aurora-ribbon strength 0..2
-    property alias cosmicAuroraColor: data.cosmicAuroraColor // aurora curtain hue (hex)
-    property alias cosmicAuroraSpeed: data.cosmicAuroraSpeed // aurora drift speed 0..2
-    property alias cosmicVibrance:  data.cosmicVibrance    // master nebula saturation 0..2
-    property alias cosmicVignette:  data.cosmicVignette    // centre-calm vignette strength 0..1
-    property alias cosmicMeteorBright: data.cosmicMeteorBright // meteor brightness scale 0..2
-    property alias cosmicMeteorTrail:  data.cosmicMeteorTrail  // meteor tail-length scale 0..2
+    property alias cosmicBackdrop:  data.cosmicBackdrop   // a scene behind the menus (else a plain dark ground)
+    property alias cosmicAuroraColor: data.cosmicAuroraColor // colour of the northern light (hex)
     property alias moonGlow:        data.moonGlow          // moon outer-bloom strength 0..1
     property alias moonHaloSpeed:   data.moonHaloSpeed     // moon halo breathing speed 0.5..2
     property alias moonPulse:       data.moonPulse         // moon music-reactivity intensity 0..2
@@ -175,7 +162,6 @@ QtObject {
     property alias consoleAlbumArt: data.consoleAlbumArt // tint the Console aura by the current track's cover art
     property alias consoleParticles: data.consoleParticles // beat-flare + particle trails in the Console
     property alias lunaison:        data.lunaison        // moon-phase auto-accent (off by default; manual palette wins)
-    property alias weatherReactive: data.weatherReactive // nebula backdrop reacts to live weather
     // ── SkyChart / SkyData astronomy ──
     property alias skychartPrecession:    data.skychartPrecession    // precess the J2000 star catalogue to the epoch of date
     property alias skychartStereographic: data.skychartStereographic // true stereographic dome projection (else zenith-equidistant)
@@ -188,9 +174,7 @@ QtObject {
     property alias astrolabeTopSort:     data.astrolabeTopSort     // activity panel sort: cpu | mem
     property alias astrolabeTempUnit:    data.astrolabeTempUnit    // celsius | fahrenheit
     property alias astrolabeColorLoad:   data.astrolabeColorLoad   // colour GPU/network by utilisation (else flat)
-    property alias astrolabeTickRing:    data.astrolabeTickRing    // rotating graduated tick ring
     property alias astrolabeActivity:    data.astrolabeActivity    // central activity (top-process) panel
-    property alias astrolabeLinks:       data.astrolabeLinks       // constellation connector lines
     property alias astrolabeHideBattery: data.astrolabeHideBattery // hide the BAT card when no battery present
     property alias screensaver:   data.screensaver     // idle screensaver enabled
     property alias idleGameHold:  data.idleGameHold    // no screensaver, lock or screen off while a game is in front
@@ -212,37 +196,20 @@ QtObject {
     property alias deviceBattery:    data.deviceBattery    // wireless mouse, keyboard…: level in the bar, low warnings
     property alias batteryLight:     data.batteryLight     // on battery: slower bar motion, live wallpaper paused
     property alias lightScenes:      data.lightScenes      // painted scenes drawn smaller and in calmer steps, for a small graphics chip (Lighter.qml)
-    property alias menuIcons:        data.menuIcons        // apps in the painted launcher: "colour" | "silver" (colour only when chosen)
-    property alias clockOpening:     data.clockOpening     // how the painted clock opens: "both" (starlight, now and then an eclipse) | "starlight" | "eclipse"
-    property alias menuScene:        data.menuScene        // behind the menus: "lake" (painted, seen from above) | "nebula"
-    property alias lockScene:        data.lockScene        // lock-screen background: "tree" (painted night) | "picture" (own) | "nebula" (lockSky)
+    property alias menuIcons:        data.menuIcons        // apps in the launcher: "colour" | "silver" (colour only when chosen)
+    property alias clockOpening:     data.clockOpening     // how the clock opens: "both" (starlight, now and then an eclipse) | "starlight" | "eclipse"
+    property alias menuScene:        data.menuScene        // behind the menus: "lake" (painted, seen from above) | "picture" (own)
+    property alias menuPicture:      data.menuPicture      // the own picture: absolute path
+    property alias menuPictureBright: data.menuPictureBright // its brightness 0.4–1.6
+    property alias lockScene:        data.lockScene        // lock-screen background: "tree" (painted night) | "picture" (own)
     property alias lockSeason:       data.lockSeason       // the painted tree: "turn" (through the year while you watch) | "year" (the calendar) | "blossom"
     property alias lockWeather:      data.lockWeather      // the real weather in the painted scene
     property alias lockFireflies:    data.lockFireflies    // fireflies that follow the music
     property alias lockSurprises:    data.lockSurprises    // now and then a shooting star, a heron
     property alias lockPicture:      data.lockPicture      // the own picture: absolute path
-    property alias lockChibi:        data.lockChibi        // lock-screen centerpiece: absolute path to a chibi GIF/PNG ("" = breathing-moon fallback)
-    property alias discSky:          data.discSky          // surfaces backdrop sky image: absolute path ("" = generated default)
-    property alias switcherSky:      data.switcherSky      // Alt-Tab switcher sky image: absolute path ("" = generated default)
-    property alias discSkyTint:      data.discSkyTint      // tint layer over the surfaces sky (hex)
-    property alias discSkyTintAmount: data.discSkyTintAmount   // tint opacity 0..1 (0 = off)
-    property alias switcherSkyTint:  data.switcherSkyTint  // tint layer over the switcher sky (hex)
-    property alias switcherSkyTintAmount: data.switcherSkyTintAmount // tint opacity 0..1 (0 = off)
-    property alias lockSky:          data.lockSky          // lock/screensaver sky ("" = follow the surfaces sky)
-    property alias lockSkyTint:      data.lockSkyTint      // tint layer over the lock sky (hex)
-    property alias lockSkyTintAmount: data.lockSkyTintAmount // tint opacity 0..1
-    property alias discSkyBlur:      data.discSkyBlur      // sky blur 0..1 (0 = sharp)
-    property alias switcherSkyBlur:  data.switcherSkyBlur  // sky blur 0..1
-    property alias lockSkyBlur:      data.lockSkyBlur      // sky blur 0..1
-    property alias discSkyMoon:      data.discSkyMoon      // the sky picture's moon "x,y,r" (image fractions; "" = none) — the aurora crown rises from it
-    property alias switcherPainted:  data.switcherPainted  // Alt-Tab: painted cloud sea, stars and burning cards (off = panorama + crystal row)
+    property alias lockChibi:        data.lockChibi        // lock-screen centerpiece: absolute path to a chibi GIF/PNG ("" = none)
     property alias switcherShow:     data.switcherShow     // Alt-Tab: long opening at the first use after login
-    property alias switcherSkyMoon:  data.switcherSkyMoon
-    property alias lockSkyMoon:      data.lockSkyMoon
-    property alias skyDrift:         data.skyDrift         // living sky: slow Ken-Burns + pointer parallax
-    property alias cosmicOverlayStrength: data.cosmicOverlayStrength // nebula strength over a custom sky 0..2
-    property alias lockBackdropBright: data.lockBackdropBright  // lock-screen nebula/backdrop brightness 0.4–1.6
-    property alias decorPack:        data.decorPack        // active decor pack name ("" = procedural drawing only)
+    property alias lockBackdropBright: data.lockBackdropBright  // lock-screen background brightness 0.4–1.6
     property alias barShape:         data.barShape         // "line" (default) | "panes": the bar on three panes of glass
     property alias barNet:           data.barNet           // bar net-rate pill (↓/↑ + IP on hover)
     property alias barClaude:        data.barClaude        // bar marks for the Claude sessions on this PC
@@ -401,21 +368,8 @@ QtObject {
         property int    glyphTone: 0
         property var    calcHistory: []
         property var    colourHistory: []
-        property bool   cosmicBackdrop: true        // animated nebula behind menu surfaces
-        property real   cosmicIntensity: 0.9        // nebula brightness 0..1
-        property real   cosmicDrift: 1.0            // nebula drift-speed multiplier 0..2
-        property bool   cosmicStars: true           // twinkling procedural stars
-        property real   cosmicStarDensity: 1.0      // star-field crowding 0..2
-        property real   cosmicMeteors: 1.0          // shooting-star frequency 0..2
-        property real   cosmicDetail: 1.0           // nebula cloud fineness 0.5..2
-        property real   cosmicHeart: 0.55           // magenta spine strength 0..1
-        property real   cosmicAurora: 0.7           // aurora-ribbon strength 0..2
-        property string cosmicAuroraColor: "#7fdcb0" // aurora curtain hue (default = aurora token)
-        property real   cosmicAuroraSpeed: 1.0       // aurora drift speed 0..2
-        property real   cosmicVibrance: 1.0          // master nebula saturation 0..2
-        property real   cosmicVignette: 1.0          // centre-calm vignette strength 0..1
-        property real   cosmicMeteorBright: 1.0      // meteor brightness scale 0..2
-        property real   cosmicMeteorTrail: 1.0       // meteor tail-length scale 0..2
+        property bool   cosmicBackdrop: true        // a scene behind the menus
+        property string cosmicAuroraColor: "#7fdcb0" // colour of the northern light (default = aurora token)
         property real   moonGlow: 0.22               // moon outer-bloom strength 0..1
         property real   moonHaloSpeed: 1.0           // moon halo breathing speed 0.5..2
         property real   moonPulse: 1.0               // moon music-reactivity intensity 0..2
@@ -430,7 +384,6 @@ QtObject {
         property bool   consoleAlbumArt: true
         property bool   consoleParticles: true
         property bool   lunaison: false
-        property bool   weatherReactive: false
         property bool   skychartPrecession: true
         property bool   skychartStereographic: true
         property int    skychartBortle: 6
@@ -441,9 +394,7 @@ QtObject {
         property string astrolabeTopSort: "cpu"
         property string astrolabeTempUnit: "celsius"
         property bool   astrolabeColorLoad: false
-        property bool   astrolabeTickRing: true
         property bool   astrolabeActivity: true
-        property bool   astrolabeLinks: true
         property bool   astrolabeHideBattery: true
         property bool   screensaver: true
         property bool   idleGameHold: true
@@ -457,38 +408,18 @@ QtObject {
         property bool   deviceBattery: true
         property string menuIcons: "colour"
         property string clockOpening: "both"        // both | starlight | eclipse
-        property string menuScene: "lake"           // lake | nebula
-        property string lockScene: "tree"           // tree | picture | nebula
+        property string menuScene: "lake"           // lake | picture
+        property string menuPicture: ""             // own picture behind the menus ("" = the lake)
+        property real   menuPictureBright: 1.0      // 0.4–1.6
+        property string lockScene: "tree"           // tree | picture
         property string lockSeason: "turn"          // turn | year | blossom
         property bool lockWeather: true
         property bool lockFireflies: true
         property bool lockSurprises: true
         property string lockPicture: ""             // own lock picture path ("" = the tree)
-        property string lockChibi: ""               // lock centerpiece image/GIF path ("" = moon fallback)
-        property string discSky: ""                 // surfaces backdrop sky override ("" = generated default)
-        property string switcherSky: ""             // switcher sky override ("" = generated default)
-        property string discSkyTint: "#060818"      // tint layer over the surfaces sky (void = darkener)
-        property real   discSkyTintAmount: 0        // tint opacity 0..1 (0 = off)
-        property string switcherSkyTint: "#060818"  // tint layer over the switcher sky
-        property real   switcherSkyTintAmount: 0    // tint opacity 0..1 (0 = off)
-        property string lockSky: ""                 // lock/screensaver sky ("" = follow the surfaces sky)
-        property string lockSkyTint: "#060818"      // tint layer over the lock sky
-        property real   lockSkyTintAmount: 0        // tint opacity 0..1
-        property real   discSkyBlur: 0              // sky blur 0..1 (0 = sharp)
-        property real   switcherSkyBlur: 0          // sky blur 0..1
-        property real   lockSkyBlur: 0              // sky blur 0..1
-        property string discSkyMoon: ""             // moon anchor "x,y,r" of the surfaces sky ("" = none)
-        property bool   switcherPainted: true
+        property string lockChibi: ""               // lock centerpiece image/GIF path ("" = none)
         property bool   switcherShow: true
-        property string switcherSkyMoon: ""         // moon anchor of the switcher sky
-        property string lockSkyMoon: ""             // moon anchor of the lock sky
-        property string discSkyMoonFor: ""          // the sky path each anchor was scanned from
-        property string switcherSkyMoonFor: ""
-        property string lockSkyMoonFor: ""
-        property bool   skyDrift: true              // living sky: Ken-Burns breathe + pointer parallax
-        property real   cosmicOverlayStrength: 1.0  // nebula strength over a custom sky 0..2
-        property real   lockBackdropBright: 1.0      // lock nebula/backdrop brightness 0.4–1.6
-        property string decorPack: ""               // decor pack name ("" = none/procedural)
+        property real   lockBackdropBright: 1.0      // lock background brightness 0.4–1.6
         property string barShape: "line"            // the bar: "line" | "panes"
         property bool   barNet: false               // bar net-rate pill
         property bool   barClaude: true             // marks for Claude sessions (nothing shows without any)
@@ -528,9 +459,9 @@ QtObject {
                                    trailMistThick: [0.2, 2], trailMistCurls: [0, 1], trailNorthHigh: [0.3, 2], trailNorthLively: [0, 2], trailTwigFlowers: [0, 2], trailTwigSide: [0, 2], cursorDustMany: [0.2, 2] })
     readonly property var kinds: ({ cursorLook: ["aurora", "golden"], cursorTrailStyle: ["season", "blossom", "fireflies", "mist", "aurora", "twig", "braid", "comet"],
                                     cursorTrailTint: ["palette", "own", "sky"], trailPetalsWind: ["none", "light", "real"], trailPetalsShape: ["petal", "flower", "leaf"], trailMistRise: ["still", "breath", "rises"],
-                                    cursorClick: ["none", "petals", "sparks", "ring"], cursorDustKind: ["stars", "season"], barShape: ["line", "panes"],
+                                    cursorClick: ["none", "petals", "sparks", "ring"], cursorDustKind: ["stars", "season"], barShape: ["line", "panes"], menuScene: ["lake", "picture"], lockScene: ["tree", "picture"],
                                     blurStyle: ["kawase", "frost", "acrylic", "prism", "water", "aurora", "haze", "drops", "ripple", "heat_shimmer", "fluid_jar"], cursorDynMode: ["rotate", "tilt", "stretch", "none"] })      // these two go on to Hyprland, which lays its complaint over the bar
-    readonly property var colours: ["accent", "cursorLightColor", "cursorLightColor2", "cursorBodyColor", "cursorOutlineColor", "cursorTrailColor", "cursorTrailColor2", "cosmicAuroraColor", "moonMaria", "moonEarthshine", "moonGlowColor", "discSkyTint", "switcherSkyTint", "lockSkyTint"]
+    readonly property var colours: ["accent", "cursorLightColor", "cursorLightColor2", "cursorBodyColor", "cursorOutlineColor", "cursorTrailColor", "cursorTrailColor2", "cosmicAuroraColor", "moonMaria", "moonEarthshine", "moonGlowColor"]
     function guard() {
         var off = false      // put right in the file too: hyprland.lua and the scripts read it by themselves
         function set(k, v) { data[k] = v; off = true }
@@ -541,6 +472,20 @@ QtObject {
         var m = data.menuScales || ({}), n = Object.keys(m).filter(function(k) { return !(m[k] >= 0.3 && m[k] <= 3) })
         if (n.length) { m = Object.assign({}, m); n.forEach(function(k) { delete m[k] }); set("menuScales", m) }
         if (off) save()
+    }
+    // Settings of an earlier version (`all`: the file as it is written). The wallpaper it came with is gone: the painted moon gate takes its
+    // place, or the screen stays empty. So is its look "nebula": who had a picture of their own as that sky has it as "Your picture" now, on
+    // the screen only where it was to be seen; for all else guard() puts in the lake and the tree.
+    function carry(all) {
+        ["wallpapersByScreen", "wallHours", "wallFavs"].forEach(function(k) {
+            var now = JSON.stringify(all[k] || null), put = now.replace(/"[^"]*\/assets\/wallpaper-deep-void\.png"/g, '"selene:moon-gate"')
+            if (put !== now) { data[k] = JSON.parse(put); if (data.wallpaper === "wallpaper-deep-void.png") data.wallpaper = ""; save() }
+        })
+        if (all.menuPicture !== undefined) return      // this version has written it
+        var menus = all.discSky || "", lock = all.lockSky || menus
+        if (menus) { data.menuPicture = menus; if (all.menuScene === "nebula") data.menuScene = "picture" }
+        if (lock && all.lockScene === "nebula") { data.lockPicture = lock; data.lockScene = "picture" }
+        if (menus || lock) save()
     }
 
     // ── launcher favorites / recents ────────────────────────────────────────
@@ -601,7 +546,7 @@ QtObject {
         applyPalette(p)                       // applyPalette saves
     }
 
-    // Regenerate the palette-themed PNGs (assets/ui + assets/decor + assets/switcher) into
+    // Regenerate the palette-themed PNGs (assets/ui + assets/switcher) into
     // ~/.config/selene/themed-assets, then bump assetVersion so Images reload in
     // place. Runs ONLY on a palette commit (apply/reset), never on live preview.
     // A default (empty-tokens) palette needs no themed build → fall back to bundled.
@@ -621,14 +566,13 @@ QtObject {
         property bool anew: false        // another palette was chosen meanwhile
         command: ["nice", "-n", "15", "sh", "-c",
             "O=\"$HOME/.config/selene/themed-assets\"; mkdir -p \"$O\"; S='" + Quickshell.shellPath("scripts") + "'; " +
-            "SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-ui-assets.py\" && SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-decor-assets.py\" && SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-switcher-assets.py\" && SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-dial-assets.py\""]
+            "SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-ui-assets.py\" && SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-switcher-assets.py\" && SELENE_ASSET_OUT=\"$O\" python3 \"$S/build-dial-assets.py\""]
         onExited: function(code, status) {
             if (anew) { anew = false; running = true; return }
             // the palette may have been reset while this ran: then the bundled pictures are the right ones
             if (code === 0) data.themedAssetsReady = Object.keys(data.paletteTokens || {}).length > 0
             data.assetVersion = (data.assetVersion || 1) + 1
             root.save()
-            root.rescanDecor()
         }
     }
 
@@ -675,14 +619,8 @@ QtObject {
         onLoadFailed: root.wordsReady = true
     }
 
-    // ── decor pack resolver ────────────────────────────────────────────────
-    // Resolve an ornament NAME ("rune-ring", "disc-frame", "sky") to a file:// URL from the active pack (decorPack), or ""
-    // when the pack is off / that file is absent — hosts then fall back to
-    // their procedural drawing. Packs are folders of optional PNGs: the
-    // bundled assets/decor/<name>/ is scanned first, the user's
-    // ~/.config/selene/decor/<name>/ second (user file wins per name).
     // ── themed asset resolver ──────────────────────────────────────────────
-    // Generated PNGs (assets/ui, assets/decor) follow the active palette: a
+    // Generated PNGs (assets/ui, assets/switcher) follow the active palette: a
     // palette apply regenerates them into ~/.config/selene/themed-assets and bumps
     // assetVersion. assetUrl() prefers the themed copy once ready, else the bundled
     // default; the ?v=<assetVersion> query busts Qt's by-URL Image cache so the
@@ -693,113 +631,6 @@ QtObject {
                                      : ("file://" + Quickshell.shellPath("assets/" + rel))
         return base + "?v=" + assetVersion
     }
-
-    property var decorFiles: ({})
-    function decorUrl(name) {
-        var u = (decorFiles && decorFiles[name]) ? decorFiles[name] : ""
-        return u ? (u + "?v=" + assetVersion) : ""
-    }
-    // sky backdrop resolvers — a user-picked image (Settings ▸ Surfaces) wins over the
-    // generated/themed/bundled sky; "" falls back per kind. Kinds: "disc" (SpaceBackdrop
-    // behind every surface), "switcher" (Alt-Tab panorama), "lock" (lock + screensaver;
-    // when no lock sky is set it FOLLOWS the disc sky, incl. its tint & blur).
-    function skyEffKind(kind) { return (kind === "lock" && !data.lockSky) ? "disc" : kind }
-    function skyImage(kind) {
-        var k = skyEffKind(kind)
-        var p = data[k + "Sky"] || ""
-        if (p) return fileUrl(p) + "?v=" + assetVersion
-        return k === "switcher" ? assetUrl("switcher/switcher-sky.png") : decorUrl("sky")
-    }
-    function skyTintColor(kind)  { return data[skyEffKind(kind) + "SkyTint"] }
-    function skyTintAmount(kind) { return data[skyEffKind(kind) + "SkyTintAmount"] }
-    function skyBlur(kind)       { return data[skyEffKind(kind) + "SkyBlur"] }
-    // the moon in a sky picture, "x,y,r" (x, y: fractions of the image; r: of its height) or
-    // "" — found by scripts/find-sky-moon.py whenever a sky is picked
-    function skyMoon(kind)       { return data[skyEffKind(kind) + "SkyMoon"] || "" }
-    // set/clear a sky override; bump assetVersion unconditionally so Qt reloads the Image
-    // even when the same path is re-picked or the file was edited in place.
-    function setSky(kind, path) {
-        if (kind === "lock") data.lockSky = path
-        else if (kind === "switcher") data.switcherSky = path
-        else data.discSky = path
-        var mk = (kind === "lock" || kind === "switcher" ? kind : "disc") + "SkyMoon"
-        data[mk] = ""                                  // a stale moon is worse than none
-        data[mk + "For"] = ""
-        data.assetVersion = (data.assetVersion || 1) + 1
-        save()
-        if (path) findSkyMoon(kind === "lock" || kind === "switcher" ? kind : "disc", path)
-    }
-    // locate the moon of a picked sky (async); the aurora's crown rises from it
-    function findSkyMoon(kind, path) {
-        skyMoonProc.running = false
-        skyMoonProc.kind = kind; skyMoonProc.path = path; skyMoonProc.buf = ""
-        skyMoonProc.command = ["python3", Quickshell.shellPath("scripts/find-sky-moon.py"), path]
-        skyMoonProc.running = true
-    }
-    property Process skyMoonProc: Process {
-        property string kind: ""
-        property string path: ""
-        property string buf: ""
-        stdout: SplitParser { onRead: function(l) { skyMoonProc.buf += l } }
-        onExited: function(code) {
-            var k = skyMoonProc.kind
-            // only if the sky wasn't changed again meanwhile
-            if ((data[k + "Sky"] || "") === skyMoonProc.path) {
-                var v = skyMoonProc.buf.trim()
-                if (code === 0 && (/^-?[0-9.]+,-?[0-9.]+,[0-9.]+$/.test(v) || v === "")) data[k + "SkyMoon"] = v
-                data[k + "SkyMoonFor"] = skyMoonProc.path   // scanned (found or not): never again for this sky
-                root.save()
-            }
-            skyMoonQueue.restart()
-        }
-    }
-    // a sky that has never been scanned for its moon (picked before the anchor existed, or set by
-    // hand in selene.json) — scanned once, one picture at a time, shortly after the settings load
-    function _needsMoon(sky, moonFor) { return !!sky && sky !== moonFor }
-    property Timer skyMoonQueue: Timer {
-        interval: 1500
-        onTriggered: {
-            if (skyMoonProc.running) return
-            var ks = ["disc", "switcher", "lock"]
-            for (var i = 0; i < ks.length; i++) {
-                var k = ks[i]
-                if (root._needsMoon(data[k + "Sky"] || "", data[k + "SkyMoonFor"] || "")) { root.findSkyMoon(k, data[k + "Sky"]); return }
-            }
-        }
-    }
-    function rescanDecor() {
-        var p = ("" + (data.decorPack || "")).replace(/[^A-Za-z0-9_-]/g, "")   // sanitized for sh
-        if (!p) { root.decorFiles = ({}); return }
-        if (decorScanProc.running) { decorScanProc.anew = true; return }       // else this one would be lost
-        decorScanProc.buf = ""
-        // scan order (later wins): bundled assets/decor → user pack → the copies in the colours of the palette, while they are the right ones
-        decorScanProc.command = ["sh", "-c",
-            "for d in '" + Quickshell.shellPath("assets/decor") + "/" + p + "' \"$HOME/.config/selene/decor/" + p + "\"" + (data.themedAssetsReady ? " \"$HOME/.config/selene/themed-assets/decor/" + p + "\"" : "") + "; do " +
-            "[ -d \"$d\" ] || continue; for f in \"$d\"/*.png; do [ -e \"$f\" ] || continue; b=$(basename \"$f\"); printf '%s\\t%s\\n' \"${b%.png}\" \"$f\"; done; done"]
-        decorScanProc.running = true
-    }
-    property Process decorScanProc: Process {
-        property string buf: ""
-        property bool anew: false
-        stdout: SplitParser { onRead: function(l) { decorScanProc.buf += l + "\n" } }
-        onExited: {
-            if (anew) { anew = false; root.rescanDecor(); return }
-            var m = ({})
-            var lines = decorScanProc.buf.split("\n")
-            for (var i = 0; i < lines.length; i++) {
-                var tab = lines[i].indexOf("\t"); if (tab < 0) continue
-                m[lines[i].substring(0, tab)] = "file://" + lines[i].substring(tab + 1)
-            }
-            root.decorFiles = data.decorPack ? m : ({})        // taken away while it was looking
-            decorScanProc.buf = ""
-        }
-    }
-    property Connections _decorWatch: Connections {
-        target: data
-        function onDecorPackChanged() { root.rescanDecor() }
-        function onThemedAssetsReadyChanged() { root.rescanDecor() }
-    }
-    property Timer _decorInit: Timer { interval: 200; running: true; onTriggered: root.rescanDecor() }
 
     // ── settings profiles — named snapshots of selene.json ──────────────────
     // Save the whole current config under ~/.config/selene/profiles/<name>.json;
@@ -968,9 +799,9 @@ QtObject {
                     preload = false; preload = true; mine.forEach(function(m) { data[m[0]] = m[1] })
                 }
                 if (!read) Qt.callLater(root.finishThemed); read = true; lost = false; keep.good = text(); keep.restart()
+                root.carry(all)
             } catch (e) { console.warn("selene.json is not valid JSON, backup left alone:", e); if (!read && !lost) { lost = true; rescue.running = true } }
             if (read) root.guard()      // at once: the menus are built right after this
-            skyMoonQueue.restart()
         }
         // no file: on the first run it is made. Later an editor may only be putting a new one in its place (vim does): look again before writing over that
         onLoadFailed: { if (!adapter) root._saved(); if (read && !again.asked) again.restart(); else { again.asked = false; root.save() } }

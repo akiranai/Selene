@@ -4,13 +4,13 @@ In the main folder unless a folder is named.
 
 | Singleton | Owns | Background work |
 |---|---|---|
-| `Config.qml` | User prefs (accent, fonts, bar modules, palettes, decor pack, i18n) — hot-reloads `~/.config/selene/selene.json` via FileView | decor scan + icon-resolve processes (one-shot, debounced) |
+| `Config.qml` | User prefs (accent, fonts, bar modules, palettes, i18n) — hot-reloads `~/.config/selene/selene.json` via FileView | icon-resolve process (one-shot, debounced) |
 | `Theme.qml` | Palette tokens, sizes, corners; 420ms global color crossfade. `textXS…textLG`, `textCard/Panel/Title` are already scaled by the text-size setting; any other size goes through `cfs()`. `mist` (quiet words), `ink`, `panelFill`, `radius/radiusCard/radiusSm/radiusTab` | — |
 | `Ornaments.qml` | The colours of the engraved ornaments | — |
 | `NetState.qml` | Network status for the bar, the console and the Wi-Fi card | NetworkManager events, no polling |
 | `AlmanacState.qml` | Local events, timers, stopwatch, focus sessions. Stored in `calendar-local.json` | one timer to the next moment |
 | `CaptureState.qml` | Pictures, films, text and codes taken from the screen | `capture.sh`, only while capturing |
-| `SkyHours.qml` | The sky's nine hours: each surface's colour, stars and aurora | — |
+| `SkyHours.qml` | The nine hours of the night, one for each menu, and the colours of their northern light | — |
 | `SeleneSyncState.qml` | Bridge to the SeleneSync lights app | its socket, only with `Config.barSync` |
 | `Laptop.qml` | Battery, warnings, power profile, charge limit, keyboard light; `present` is false on a desktop. `SELENE_FAKE_BATTERY=37` pretends | UPower events; `laptop` IPC |
 | `Devices.qml` | Microphone and camera in use, batteries of wireless mouse, keyboard and headset | PipeWire, `scripts/devices.sh`, BlueZ |

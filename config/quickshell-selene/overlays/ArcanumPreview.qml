@@ -82,7 +82,7 @@ Item {
             id: prev
             paintCursor: false
             // landscape window fills the hex width in the upper-middle band;
-            // the crystal's points keep showing the nebula beneath
+            // the crystal's points keep showing what lies beneath
             anchors.horizontalCenter: parent.horizontalCenter
             y: (root.cardMode ? parent.height * 0.44 : parent.height * 0.5) - height / 2
             width: parent.width

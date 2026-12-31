@@ -214,7 +214,7 @@ PanelWindow {
     }
     function open()   {
         closeAnim.stop()   // (no eclipseGlow here — settings has no rim-flash channel)
-        ModalState.requestOpen("settings"); loadWallpapers(); loadLiveWallpapers(); refreshLwe(); loadLocales(); loadDecorPacks(); Effects.probeDynCursors(); loadSysVersions()
+        ModalState.requestOpen("settings"); loadWallpapers(); loadLiveWallpapers(); refreshLwe(); loadLocales(); Effects.probeDynCursors(); loadSysVersions()
         visible = true
         if (CarouselManager.styled && prog < 0.02) late.restart(); else { late.stop(); up = true }
         focusItem.forceActiveFocus()
@@ -657,19 +657,6 @@ for p in sorted(glob.glob(glob.escape(sys.argv[1]) + "/*/project.json")):
         var r = parseInt(hex.substr(1, 2), 16) / 255, g = parseInt(hex.substr(3, 2), 16) / 255, b = parseInt(hex.substr(5, 2), 16) / 255
         return r.toFixed(6) + " " + g.toFixed(6) + " " + b.toFixed(6)
     }
-    // ── decor packs: bundled assets/decor/* + user ~/.config/selene/decor/* ──
-    property var decorPacks: []
-    property Process decorListProc: Process {
-        property var _l: []
-        command: ["sh", "-c", "ls -1 '" + Quickshell.shellPath("assets/decor") + "' 2>/dev/null; ls -1 \"$HOME/.config/selene/decor\" 2>/dev/null"]
-        stdout: SplitParser { onRead: function(l){ if (l.trim()) root.decorListProc._l.push(l.trim()) } }
-        onExited: function(){
-            var seen = ({}), out = []
-            for (var i = 0; i < decorListProc._l.length; i++) { var n = decorListProc._l[i]; if (!seen[n]) { seen[n] = true; out.push(n) } }
-            root.decorPacks = out; decorListProc._l = []
-        }
-    }
-    function loadDecorPacks() { decorListProc.running = true }
     readonly property string wpDir: Quickshell.env("HOME") + "/Pictures/Wallpapers/Selene/"
 
     // ── per-screen wallpaper ──────────────────────────────────────────────
@@ -697,7 +684,7 @@ for p in sorted(glob.glob(glob.escape(sys.argv[1]) + "/*/project.json")):
         away = visible && !closeAnim.running; if (away) close(); proc.running = true
     }
     function comeBack() {
-        if (wpImportProc.running || skyPickProc.running || palImportProc.running) return      // another file window is still up: not over it
+        if (wpImportProc.running || picPickProc.running || palImportProc.running) return      // another file window is still up: not over it
         var b = away; away = false; if (b && ModalState.active === "") open()
     }
 
@@ -727,58 +714,26 @@ for p in sorted(glob.glob(glob.escape(sys.argv[1]) + "/*/project.json")):
             "mkdir -p \"$HOME/Pictures/Wallpapers/Selene\"; cd \"$HOME/Pictures/Wallpapers/Selene\" || exit 1; n=1; s=\"$b\"; while [ -e \"$b\" ] && ! cmp -s \"$f\" \"$b\"; do n=$((n+1)); b=\"${s%.*}-$n.${s##*.}\"; done; cp -f \"$f\" \"$b\" && echo \"$b\""]
         fileWindow(wpImportProc)
     }
-    // pick a sky background via zenity → store its ABSOLUTE path as an override (no copy;
-    // Config.skyImage() makes it win over the generated sky). kind: "disc" | "switcher" | "lock" | "lockPicture" | "lockChibi".
-    property string skyPickKind: ""
-    property Process skyPickProc: Process {
+    // look for a picture of one's own (PathRow): its place goes into the setting `key`, the file stays where it is
+    property string picPickKey: ""
+    property Process picPickProc: Process {
         property string _path: ""
-        stdout: SplitParser { onRead: function(l){ if (l) root.skyPickProc._path = l.trim() } }
+        stdout: SplitParser { onRead: function(l){ if (l) root.picPickProc._path = l.trim() } }
         onExited: function(){
             root.comeBack()
-            var p = root.skyPickProc._path; root.skyPickProc._path = ""
-            if (p !== "") root.applySkyPick(root.skyPickKind, p)
+            var p = root.picPickProc._path; root.picPickProc._path = ""
+            if (p !== "") Config.put(root.picPickKey, p)
         }
     }
-    function pickSky(kind) {
-        if (skyPickProc.running) return
-        skyPickKind = kind; skyPickProc._path = ""
+    function pickPicture(key) {
+        if (picPickProc.running) return
+        picPickKey = key; picPickProc._path = ""
         var imgFilter = Config.t("control.importImageFilter") + " | *.png *.jpg *.jpeg *.webp *.gif *.PNG *.JPG *.JPEG *.WEBP *.GIF"
-        skyPickProc.command = ["sh","-c",
+        picPickProc.command = ["sh","-c",
             "f=$(zenity --file-selection --title=" + root.shq(Config.t("control.importImageTitle")) + " " +
             "--file-filter=" + root.shq(imgFilter) + " 2>/dev/null); " +
             "[ -z \"$f\" ] && exit 0; echo \"$f\""]
-        fileWindow(skyPickProc)
-    }
-    // shared apply for every sky-pick path (zenity, gallery thumb, wallpaper chip):
-    // set the override, then — if imagemagick is present — measure the image's mean
-    // luminance and auto-suggest a darkening tint amount so a bright pick stays readable.
-    property string skyLumaKind: ""
-    property Process skyLumaProc: Process {
-        property string _v: ""
-        stdout: SplitParser { onRead: function(l){ if (l) root.skyLumaProc._v = l.trim() } }
-        onExited: {
-            var m = parseFloat(root.skyLumaProc._v); root.skyLumaProc._v = ""
-            if (isNaN(m)) return
-            var amt = Math.round(Math.max(0, Math.min(0.6, (m - 0.45) * 1.5)) * 20) / 20
-            var key = root.skyLumaKind === "lock" ? "lockSkyTintAmount"
-                    : root.skyLumaKind === "switcher" ? "switcherSkyTintAmount" : "discSkyTintAmount"
-            if (Config[key] !== amt) { Config[key] = amt; Config.save() }
-        }
-    }
-    function applySkyPick(kind, path) {
-        if (kind === "lockPicture" || kind === "lockChibi") { Config.put(kind, path); return }      // the lock screen's own pictures
-        Config.setSky(kind, path)
-        if (path && Config.has("magick")) {
-            skyLumaKind = kind
-            skyLumaProc.command = ["sh","-c","magick " + root.shq(path) + "[0] -resize 64x64 -colorspace Gray -format '%[fx:mean]' info: 2>/dev/null"]
-            skyLumaProc.running = true
-        }
-    }
-    // first static wallpaper currently applied (per-monitor map first, global fallback)
-    function currentWallpaperPath() {
-        var m = Config.wallpapersByScreen || ({})
-        for (var k in m) { var v = m[k]; if (WallpaperState.painted(v)) return WallpaperState.preview(v).slice(7); if (v && !WallpaperState.live(v)) return v }
-        var w = WallpaperState.current(""); return WallpaperState.painted(w) ? WallpaperState.preview(w).slice(7) : w
+        fileWindow(picPickProc)
     }
 
     // ── colour palettes (import .gpl / base16 / from wallpaper) ────────────

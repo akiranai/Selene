@@ -25,7 +25,4 @@ Column {
 
     Head { text: Config.t("control.astroDecor") }
     ToggleRow { key: "astrolabeColorLoad"; label: Config.t("control.astroColorLoadLabel"); hint: Config.t("control.astroColorLoadHint") }
-    // the painted clock has its own ring and no lines between the stars (Astrolabe.qml)
-    ToggleRow { key: "astrolabeTickRing"; shown: Config.menuScene === "nebula"; label: Config.t("control.astroTickRingLabel"); hint: Config.t("control.astroTickRingHint") }
-    ToggleRow { key: "astrolabeLinks"; shown: Config.menuScene === "nebula"; label: Config.t("control.astroLinks") }
 }
